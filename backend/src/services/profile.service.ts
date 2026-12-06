@@ -1,0 +1,427 @@
+import { prisma } from '../config/prisma.js';
+import type { PrismaClient } from '../generated/prisma/client.js';
+import { NotFoundError } from '../utils/appError.js';
+import { extractTextFromPdf } from '../utils/pdf.js';
+import type {
+  ExtractedProfileInput,
+  UpdateProfileInput,
+} from '../validators/profile.validator.js';
+import {
+  extractProfileFromCvText,
+  type ExtractProfileOptions,
+} from './nemotron.service.js';
+
+export const PROFILE_INCLUDE = {
+  profileLinks: true,
+  educations: true,
+  skills: true,
+  projects: true,
+  experiences: true,
+  achievements: true,
+  interests: true,
+  researchWorks: true,
+  leadershipRoles: true,
+  extracurriculars: true,
+  competitiveProfiles: true,
+} as const;
+
+type SkillInput = {
+  name: string;
+  category: string | null;
+  evidenceType?: 'demonstrated' | 'claimed' | null;
+};
+
+type InterestInput = {
+  name: string;
+};
+
+type ProfileLinkInput = {
+  platform: string;
+  label: string | null;
+  url: string;
+};
+
+type CompetitiveProfileInput = {
+  platform: string;
+  handle: string | null;
+  profileUrl: string | null;
+  problemsSolved: number | null;
+  rating: number | null;
+  details: string | null;
+};
+
+function deduplicateSkills(skills: SkillInput[]): Array<{
+  name: string;
+  category: string | null;
+  evidenceType: string | null;
+}> {
+  const seen = new Map<
+    string,
+    { name: string; category: string | null; evidenceType: string | null }
+  >();
+
+  for (const skill of skills) {
+    const trimmedName = skill.name.trim();
+    const key = trimmedName.toLowerCase();
+    const existing = seen.get(key);
+    const nextEvidence = skill.evidenceType ?? null;
+
+    if (!existing) {
+      seen.set(key, {
+        name: trimmedName,
+        category: skill.category ?? null,
+        evidenceType: nextEvidence,
+      });
+    } else {
+      // Preserve demonstrated evidence if either occurrence is demonstrated
+      const mergedEvidence =
+        existing.evidenceType === 'demonstrated' || nextEvidence === 'demonstrated'
+          ? 'demonstrated'
+          : (existing.evidenceType ?? nextEvidence);
+      seen.set(key, {
+        name: existing.name,
+        category: existing.category ?? skill.category ?? null,
+        evidenceType: mergedEvidence,
+      });
+    }
+  }
+
+  return Array.from(seen.values());
+}
+
+function deduplicateInterests(interests: InterestInput[]): Array<{ name: string }> {
+  const seen = new Map<string, { name: string }>();
+  for (const interest of interests) {
+    const trimmedName = interest.name.trim();
+    const key = trimmedName.toLowerCase();
+    if (!seen.has(key)) {
+      seen.set(key, { name: trimmedName });
+    }
+  }
+  return Array.from(seen.values());
+}
+
+function deduplicateProfileLinks(links: ProfileLinkInput[]): Array<{
+  platform: string;
+  label: string | null;
+  url: string;
+}> {
+  const seen = new Map<string, { platform: string; label: string | null; url: string }>();
+  for (const link of links) {
+    const trimmedUrl = link.url.trim();
+    const key = trimmedUrl.toLowerCase();
+    if (!seen.has(key)) {
+      seen.set(key, {
+        platform: link.platform.trim().toLowerCase(),
+        label: link.label ?? null,
+        url: trimmedUrl,
+      });
+    }
+  }
+  return Array.from(seen.values());
+}
+
+function deduplicateCompetitiveProfiles(
+  profiles: CompetitiveProfileInput[],
+): Array<CompetitiveProfileInput> {
+  const seen = new Map<string, CompetitiveProfileInput>();
+  for (const item of profiles) {
+    const trimmedPlatform = item.platform.trim();
+    const key = trimmedPlatform.toLowerCase();
+    if (!seen.has(key)) {
+      seen.set(key, {
+        platform: trimmedPlatform,
+        handle: item.handle ?? null,
+        profileUrl: item.profileUrl ?? null,
+        problemsSolved: item.problemsSolved ?? null,
+        rating: item.rating ?? null,
+        details: item.details ?? null,
+      });
+    }
+  }
+  return Array.from(seen.values());
+}
+
+const NEON_TRANSACTION_OPTIONS = {
+  maxWait: 15000,
+  timeout: 30000,
+};
+
+export async function saveExtractedProfile(
+  data: ExtractedProfileInput,
+  db: PrismaClient = prisma,
+) {
+  const dedupedLinks = deduplicateProfileLinks(data.profileLinks);
+  const dedupedSkills = deduplicateSkills(data.skills);
+  const dedupedInterests = deduplicateInterests(data.interests);
+  const dedupedCompetitiveProfiles = deduplicateCompetitiveProfiles(data.competitiveProfiles);
+
+  return db.$transaction(async (tx) => {
+    const existing = await tx.profile.findFirst({
+      orderBy: { createdAt: 'asc' },
+      select: { id: true },
+    });
+
+    if (existing) {
+      return tx.profile.update({
+        where: { id: existing.id },
+        data: {
+          fullName: data.fullName,
+          email: data.email,
+          phone: data.phone,
+          location: data.location,
+          headline: data.headline,
+          summary: data.summary,
+          profileLinks: {
+            deleteMany: {},
+            create: dedupedLinks,
+          },
+          educations: {
+            deleteMany: {},
+            create: data.educations,
+          },
+          skills: {
+            deleteMany: {},
+            create: dedupedSkills,
+          },
+          projects: {
+            deleteMany: {},
+            create: data.projects,
+          },
+          experiences: {
+            deleteMany: {},
+            create: data.experiences,
+          },
+          achievements: {
+            deleteMany: {},
+            create: data.achievements,
+          },
+          interests: {
+            deleteMany: {},
+            create: dedupedInterests,
+          },
+          researchWorks: {
+            deleteMany: {},
+            create: data.researchWorks,
+          },
+          leadershipRoles: {
+            deleteMany: {},
+            create: data.leadershipRoles,
+          },
+          extracurriculars: {
+            deleteMany: {},
+            create: data.extracurriculars,
+          },
+          competitiveProfiles: {
+            deleteMany: {},
+            create: dedupedCompetitiveProfiles,
+          },
+        },
+        include: PROFILE_INCLUDE,
+      });
+    }
+
+    return tx.profile.create({
+      data: {
+        fullName: data.fullName,
+        email: data.email,
+        phone: data.phone,
+        location: data.location,
+        headline: data.headline,
+        summary: data.summary,
+        profileLinks: { create: dedupedLinks },
+        educations: { create: data.educations },
+        skills: { create: dedupedSkills },
+        projects: { create: data.projects },
+        experiences: { create: data.experiences },
+        achievements: { create: data.achievements },
+        interests: { create: dedupedInterests },
+        researchWorks: { create: data.researchWorks },
+        leadershipRoles: { create: data.leadershipRoles },
+        extracurriculars: { create: data.extracurriculars },
+        competitiveProfiles: { create: dedupedCompetitiveProfiles },
+      },
+      include: PROFILE_INCLUDE,
+    });
+  }, NEON_TRANSACTION_OPTIONS);
+}
+
+export interface ProcessCvDependencies {
+  db?: PrismaClient;
+  aiOptions?: ExtractProfileOptions;
+  extractText?: (buffer: Buffer) => Promise<string>;
+  extractProfile?: (
+    text: string,
+    options?: ExtractProfileOptions,
+  ) => Promise<ExtractedProfileInput>;
+}
+
+export async function processUploadedCv(
+  buffer: Buffer,
+  deps: ProcessCvDependencies = {},
+) {
+  const extractText = deps.extractText ?? extractTextFromPdf;
+  const extractProfile = deps.extractProfile ?? extractProfileFromCvText;
+  const db = deps.db ?? prisma;
+
+  const cvText = await extractText(buffer);
+  const structuredProfile = await extractProfile(cvText, deps.aiOptions);
+  return saveExtractedProfile(structuredProfile, db);
+}
+
+export async function getCurrentProfile(db: PrismaClient = prisma) {
+  const profile = await db.profile.findFirst({
+    orderBy: { createdAt: 'asc' },
+    include: PROFILE_INCLUDE,
+  });
+
+  if (!profile) {
+    throw new NotFoundError(
+      'No profile found. Upload a CV to create your profile.',
+      'PROFILE_NOT_FOUND',
+    );
+  }
+
+  return profile;
+}
+
+export async function updateCurrentProfile(
+  input: UpdateProfileInput,
+  db: PrismaClient = prisma,
+) {
+  const existing = await db.profile.findFirst({
+    orderBy: { createdAt: 'asc' },
+    select: { id: true },
+  });
+
+  if (!existing) {
+    throw new NotFoundError(
+      'No profile found. Upload a CV before updating your profile.',
+      'PROFILE_NOT_FOUND',
+    );
+  }
+
+  return db.$transaction(async (tx) => {
+    return tx.profile.update({
+      where: { id: existing.id },
+      data: {
+        ...(input.fullName !== undefined ? { fullName: input.fullName } : {}),
+        ...(input.email !== undefined ? { email: input.email } : {}),
+        ...(input.phone !== undefined ? { phone: input.phone } : {}),
+        ...(input.location !== undefined ? { location: input.location } : {}),
+        ...(input.headline !== undefined ? { headline: input.headline } : {}),
+        ...(input.summary !== undefined ? { summary: input.summary } : {}),
+        ...(input.profileLinks !== undefined
+          ? {
+              profileLinks: {
+                deleteMany: {},
+                create: deduplicateProfileLinks(input.profileLinks),
+              },
+            }
+          : {}),
+        ...(input.educations !== undefined
+          ? {
+              educations: {
+                deleteMany: {},
+                create: input.educations,
+              },
+            }
+          : {}),
+        ...(input.skills !== undefined
+          ? {
+              skills: {
+                deleteMany: {},
+                create: deduplicateSkills(input.skills),
+              },
+            }
+          : {}),
+        ...(input.projects !== undefined
+          ? {
+              projects: {
+                deleteMany: {},
+                create: input.projects,
+              },
+            }
+          : {}),
+        ...(input.experiences !== undefined
+          ? {
+              experiences: {
+                deleteMany: {},
+                create: input.experiences,
+              },
+            }
+          : {}),
+        ...(input.achievements !== undefined
+          ? {
+              achievements: {
+                deleteMany: {},
+                create: input.achievements,
+              },
+            }
+          : {}),
+        ...(input.interests !== undefined
+          ? {
+              interests: {
+                deleteMany: {},
+                create: deduplicateInterests(input.interests),
+              },
+            }
+          : {}),
+        ...(input.researchWorks !== undefined
+          ? {
+              researchWorks: {
+                deleteMany: {},
+                create: input.researchWorks,
+              },
+            }
+          : {}),
+        ...(input.leadershipRoles !== undefined
+          ? {
+              leadershipRoles: {
+                deleteMany: {},
+                create: input.leadershipRoles,
+              },
+            }
+          : {}),
+        ...(input.extracurriculars !== undefined
+          ? {
+              extracurriculars: {
+                deleteMany: {},
+                create: input.extracurriculars,
+              },
+            }
+          : {}),
+        ...(input.competitiveProfiles !== undefined
+          ? {
+              competitiveProfiles: {
+                deleteMany: {},
+                create: deduplicateCompetitiveProfiles(input.competitiveProfiles),
+              },
+            }
+          : {}),
+      },
+      include: PROFILE_INCLUDE,
+    });
+  }, NEON_TRANSACTION_OPTIONS);
+}
+
+export async function getCurrentProfileSkills(db: PrismaClient = prisma) {
+  const profile = await db.profile.findFirst({
+    orderBy: { createdAt: 'asc' },
+    select: {
+      id: true,
+      skills: {
+        orderBy: { name: 'asc' },
+      },
+    },
+  });
+
+  if (!profile) {
+    throw new NotFoundError(
+      'No profile found. Upload a CV to extract skills.',
+      'PROFILE_NOT_FOUND',
+    );
+  }
+
+  return profile.skills;
+}
