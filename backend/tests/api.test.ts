@@ -200,6 +200,7 @@ describe('API endpoints (/api/v1)', () => {
 
     const uploadRes = await agent
       .post('/api/v1/profile/cv')
+      .set('Origin', 'http://localhost:3000')
       .attach('cv', pdfBuffer, { filename: 'meera-cv.pdf', contentType: 'application/pdf' });
 
     expect(uploadRes.status).toBe(201);
@@ -223,6 +224,7 @@ describe('API endpoints (/api/v1)', () => {
 
     const patchRes = await agent
       .patch('/api/v1/profile')
+      .set('Origin', 'http://localhost:3000')
       .send({
         location: 'Bengaluru, India',
         interests: [{ name: 'Compilers' }, { name: 'Distributed Databases' }],
@@ -239,24 +241,31 @@ describe('API endpoints (/api/v1)', () => {
     const pdfBuffer = createSimplePdfBuffer(['Meera Iyer Computer Science Student']);
     await agent
       .post('/api/v1/profile/cv')
+      .set('Origin', 'http://localhost:3000')
       .attach('cv', pdfBuffer, { filename: 'cv.pdf', contentType: 'application/pdf' });
 
-    const emptyRes = await agent.patch('/api/v1/profile').send({});
+    const emptyRes = await agent
+      .patch('/api/v1/profile')
+      .set('Origin', 'http://localhost:3000')
+      .send({});
     expect(emptyRes.status).toBe(400);
     expect(emptyRes.body.error.code).toBe('VALIDATION_ERROR');
 
     const badEmailRes = await agent
       .patch('/api/v1/profile')
+      .set('Origin', 'http://localhost:3000')
       .send({ email: 'not-valid' });
     expect(badEmailRes.status).toBe(400);
 
     const tamperIdRes = await agent
       .patch('/api/v1/profile')
+      .set('Origin', 'http://localhost:3000')
       .send({ id: 'hijacked-id', fullName: 'Changed' });
     expect(tamperIdRes.status).toBe(400);
 
     const tamperUserIdRes = await agent
       .patch('/api/v1/profile')
+      .set('Origin', 'http://localhost:3000')
       .send({ userId: 'other-user-id', fullName: 'Changed' });
     expect(tamperUserIdRes.status).toBe(400);
   });

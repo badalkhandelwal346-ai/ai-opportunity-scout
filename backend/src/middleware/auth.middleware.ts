@@ -12,6 +12,10 @@ export function getAuthCookieName(explicitName?: string): string {
   return configured && configured.trim().length > 0 ? configured.trim() : 'aos_token';
 }
 
+/**
+ * Extracts the authentication JWT strictly from the configured HttpOnly cookie.
+ * Bearer Authorization header fallback is intentionally disabled.
+ */
 export function extractAuthToken(req: Request, cookieName?: string): string | null {
   const resolvedCookieName = getAuthCookieName(cookieName);
   const cookies = req.cookies as Record<string, unknown> | undefined;
@@ -19,14 +23,6 @@ export function extractAuthToken(req: Request, cookieName?: string): string | nu
 
   if (typeof cookieToken === 'string' && cookieToken.trim().length > 0) {
     return cookieToken.trim();
-  }
-
-  const authHeader = req.headers.authorization;
-  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
-    const bearerToken = authHeader.slice('Bearer '.length).trim();
-    if (bearerToken.length > 0) {
-      return bearerToken;
-    }
   }
 
   return null;

@@ -9,7 +9,67 @@
 * 🟢 You can import this file directly.
 */
 
+export const SourceProviderType = {
+  GREENHOUSE: 'GREENHOUSE',
+  LEVER: 'LEVER',
+  ASHBY: 'ASHBY',
+  SMARTRECRUITERS: 'SMARTRECRUITERS',
+  USAJOBS: 'USAJOBS',
+  EURAXESS: 'EURAXESS',
+  RSS_ATOM: 'RSS_ATOM',
+  GITHUB_REPO: 'GITHUB_REPO',
+  CURATED_PROGRAM: 'CURATED_PROGRAM',
+  OTHER: 'OTHER'
+} as const
+
+export type SourceProviderType = (typeof SourceProviderType)[keyof typeof SourceProviderType]
 
 
-// This file is empty because there are no enums in the schema.
-export {}
+export const IngestionRunStatus = {
+  RUNNING: 'RUNNING',
+  SUCCESS: 'SUCCESS',
+  PARTIAL: 'PARTIAL',
+  FAILED: 'FAILED'
+} as const
+
+export type IngestionRunStatus = (typeof IngestionRunStatus)[keyof typeof IngestionRunStatus]
+
+
+export const OpportunityCategory = {
+  INTERNSHIP: 'INTERNSHIP',
+  FELLOWSHIP: 'FELLOWSHIP',
+  OTHER: 'OTHER',
+  UNKNOWN: 'UNKNOWN'
+} as const
+
+export type OpportunityCategory = (typeof OpportunityCategory)[keyof typeof OpportunityCategory]
+
+
+export const OpportunityWorkMode = {
+  REMOTE: 'REMOTE',
+  ONSITE: 'ONSITE',
+  HYBRID: 'HYBRID',
+  UNKNOWN: 'UNKNOWN'
+} as const
+
+export type OpportunityWorkMode = (typeof OpportunityWorkMode)[keyof typeof OpportunityWorkMode]
+
+
+export const OpportunityStatus = {
+  OPEN: 'OPEN',
+  CLOSED: 'CLOSED',
+  EXPIRED: 'EXPIRED',
+  UNKNOWN: 'UNKNOWN'
+} as const
+
+export type OpportunityStatus = (typeof OpportunityStatus)[keyof typeof OpportunityStatus]
+
+
+export const SourceRecordAvailability = {
+  ACTIVE: 'ACTIVE',
+  MISSING: 'MISSING',
+  CLOSED: 'CLOSED',
+  ERROR: 'ERROR'
+} as const
+
+export type SourceRecordAvailability = (typeof SourceRecordAvailability)[keyof typeof SourceRecordAvailability]

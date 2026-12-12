@@ -43,6 +43,7 @@ describe('Upload validation & PDF extraction', () => {
 
     const res = await request(app)
       .post('/api/v1/profile/cv')
+      .set('Origin', 'http://localhost:3000')
       .set('Cookie', [cookieHeader]);
 
     expect(res.status).toBe(400);
@@ -60,6 +61,7 @@ describe('Upload validation & PDF extraction', () => {
 
     const res = await request(app)
       .post('/api/v1/profile/cv')
+      .set('Origin', 'http://localhost:3000')
       .set('Cookie', [cookieHeader])
       .attach('cv', pdfBuffer, { filename: 'resume.txt', contentType: 'application/pdf' });
 
@@ -78,6 +80,7 @@ describe('Upload validation & PDF extraction', () => {
 
     const res = await request(app)
       .post('/api/v1/profile/cv')
+      .set('Origin', 'http://localhost:3000')
       .set('Cookie', [cookieHeader])
       .attach('cv', pdfBuffer, { filename: 'resume.pdf', contentType: 'text/plain' });
 
@@ -96,6 +99,7 @@ describe('Upload validation & PDF extraction', () => {
 
     const res = await request(app)
       .post('/api/v1/profile/cv')
+      .set('Origin', 'http://localhost:3000')
       .set('Cookie', [cookieHeader])
       .attach('cv', fakePdf, { filename: 'fake.pdf', contentType: 'application/pdf' });
 
@@ -117,6 +121,7 @@ describe('Upload validation & PDF extraction', () => {
 
     const res = await request(app)
       .post('/api/v1/profile/cv')
+      .set('Origin', 'http://localhost:3000')
       .set('Cookie', [cookieHeader])
       .attach('cv', oversized, { filename: 'huge.pdf', contentType: 'application/pdf' });
 
@@ -135,6 +140,7 @@ describe('Upload validation & PDF extraction', () => {
 
     const res = await request(app)
       .post('/api/v1/profile/cv')
+      .set('Origin', 'http://localhost:3000')
       .set('Cookie', [cookieHeader])
       .attach('cv', corrupted, { filename: 'corrupted.pdf', contentType: 'application/pdf' });
 
@@ -153,6 +159,7 @@ describe('Upload validation & PDF extraction', () => {
 
     const res = await request(app)
       .post('/api/v1/profile/cv')
+      .set('Origin', 'http://localhost:3000')
       .set('Cookie', [cookieHeader])
       .attach('cv', blankPdf, { filename: 'blank.pdf', contentType: 'application/pdf' });
 

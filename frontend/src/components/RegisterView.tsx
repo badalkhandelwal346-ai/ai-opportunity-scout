@@ -34,6 +34,11 @@ export function RegisterView() {
       return;
     }
 
+    if (new TextEncoder().encode(password).length > 72) {
+      setErrorMessage('Password must be at most 72 bytes in UTF-8 encoding.');
+      return;
+    }
+
     setSubmitting(true);
     try {
       await register({

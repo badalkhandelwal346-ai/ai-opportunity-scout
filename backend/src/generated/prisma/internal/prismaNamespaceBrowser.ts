@@ -63,7 +63,12 @@ export const ModelName = {
   ResearchWork: 'ResearchWork',
   LeadershipRole: 'LeadershipRole',
   ExtracurricularActivity: 'ExtracurricularActivity',
-  CompetitiveProgrammingProfile: 'CompetitiveProgrammingProfile'
+  CompetitiveProgrammingProfile: 'CompetitiveProgrammingProfile',
+  SourceDefinition: 'SourceDefinition',
+  IngestionRun: 'IngestionRun',
+  Opportunity: 'Opportunity',
+  OpportunitySkill: 'OpportunitySkill',
+  OpportunitySourceRecord: 'OpportunitySourceRecord'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -250,12 +255,124 @@ export const CompetitiveProgrammingProfileScalarFieldEnum = {
 export type CompetitiveProgrammingProfileScalarFieldEnum = (typeof CompetitiveProgrammingProfileScalarFieldEnum)[keyof typeof CompetitiveProgrammingProfileScalarFieldEnum]
 
 
+export const SourceDefinitionScalarFieldEnum = {
+  id: 'id',
+  sourceKey: 'sourceKey',
+  name: 'name',
+  provider: 'provider',
+  baseUrl: 'baseUrl',
+  boardUrl: 'boardUrl',
+  enabled: 'enabled',
+  pollIntervalMinutes: 'pollIntervalMinutes',
+  config: 'config',
+  lastAttemptedRunAt: 'lastAttemptedRunAt',
+  lastSuccessfulRunAt: 'lastSuccessfulRunAt',
+  consecutiveFailures: 'consecutiveFailures',
+  lastErrorSummary: 'lastErrorSummary',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type SourceDefinitionScalarFieldEnum = (typeof SourceDefinitionScalarFieldEnum)[keyof typeof SourceDefinitionScalarFieldEnum]
+
+
+export const IngestionRunScalarFieldEnum = {
+  id: 'id',
+  sourceId: 'sourceId',
+  startedAt: 'startedAt',
+  finishedAt: 'finishedAt',
+  status: 'status',
+  completedCompletely: 'completedCompletely',
+  fetchedCount: 'fetchedCount',
+  createdCount: 'createdCount',
+  updatedCount: 'updatedCount',
+  skippedCount: 'skippedCount',
+  failedCount: 'failedCount',
+  errorSummary: 'errorSummary',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type IngestionRunScalarFieldEnum = (typeof IngestionRunScalarFieldEnum)[keyof typeof IngestionRunScalarFieldEnum]
+
+
+export const OpportunityScalarFieldEnum = {
+  id: 'id',
+  dedupeKey: 'dedupeKey',
+  title: 'title',
+  organization: 'organization',
+  category: 'category',
+  description: 'description',
+  applicationUrl: 'applicationUrl',
+  canonicalApplicationUrl: 'canonicalApplicationUrl',
+  countryCode: 'countryCode',
+  location: 'location',
+  workMode: 'workMode',
+  employmentType: 'employmentType',
+  eligibilityCriteria: 'eligibilityCriteria',
+  degreeRequirements: 'degreeRequirements',
+  graduationYears: 'graduationYears',
+  applicationDeadline: 'applicationDeadline',
+  sourceDeadlineText: 'sourceDeadlineText',
+  publishedAt: 'publishedAt',
+  firstDiscoveredAt: 'firstDiscoveredAt',
+  lastVerifiedAt: 'lastVerifiedAt',
+  status: 'status',
+  statusReason: 'statusReason',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type OpportunityScalarFieldEnum = (typeof OpportunityScalarFieldEnum)[keyof typeof OpportunityScalarFieldEnum]
+
+
+export const OpportunitySkillScalarFieldEnum = {
+  id: 'id',
+  opportunityId: 'opportunityId',
+  name: 'name',
+  normalizedName: 'normalizedName',
+  createdAt: 'createdAt'
+} as const
+
+export type OpportunitySkillScalarFieldEnum = (typeof OpportunitySkillScalarFieldEnum)[keyof typeof OpportunitySkillScalarFieldEnum]
+
+
+export const OpportunitySourceRecordScalarFieldEnum = {
+  id: 'id',
+  opportunityId: 'opportunityId',
+  sourceId: 'sourceId',
+  externalId: 'externalId',
+  sourceTitle: 'sourceTitle',
+  sourceUrl: 'sourceUrl',
+  sourcePublishedAt: 'sourcePublishedAt',
+  sourceUpdatedAt: 'sourceUpdatedAt',
+  rawPayload: 'rawPayload',
+  rawChecksum: 'rawChecksum',
+  availability: 'availability',
+  consecutiveMissingRuns: 'consecutiveMissingRuns',
+  firstSeenAt: 'firstSeenAt',
+  lastSeenAt: 'lastSeenAt',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type OpportunitySourceRecordScalarFieldEnum = (typeof OpportunitySourceRecordScalarFieldEnum)[keyof typeof OpportunitySourceRecordScalarFieldEnum]
+
+
 export const SortOrder = {
   asc: 'asc',
   desc: 'desc'
 } as const
 
 export type SortOrder = (typeof SortOrder)[keyof typeof SortOrder]
+
+
+export const NullableJsonNullValueInput = {
+  DbNull: DbNull,
+  JsonNull: JsonNull
+} as const
+
+export type NullableJsonNullValueInput = (typeof NullableJsonNullValueInput)[keyof typeof NullableJsonNullValueInput]
 
 
 export const QueryMode = {
@@ -272,4 +389,13 @@ export const NullsOrder = {
 } as const
 
 export type NullsOrder = (typeof NullsOrder)[keyof typeof NullsOrder]
+
+
+export const JsonNullValueFilter = {
+  DbNull: DbNull,
+  JsonNull: JsonNull,
+  AnyNull: AnyNull
+} as const
+
+export type JsonNullValueFilter = (typeof JsonNullValueFilter)[keyof typeof JsonNullValueFilter]
 

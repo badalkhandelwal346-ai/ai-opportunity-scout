@@ -8,7 +8,12 @@ async function startServer(): Promise<void> {
   await prisma.$queryRaw`SELECT 1`;
   console.log('Connected to Neon PostgreSQL database.');
 
-  const app = createApp({ frontendUrl: env.FRONTEND_URL });
+  const app = createApp({
+    frontendUrl: env.FRONTEND_URL,
+    jwtSecret: env.JWT_SECRET,
+    jwtExpiresIn: env.JWT_EXPIRES_IN,
+    cookieName: env.AUTH_COOKIE_NAME,
+  });
   const server = app.listen(env.PORT, () => {
     console.log(
       `Backend listening on http://localhost:${env.PORT} (env=${env.NODE_ENV}, cors=${env.FRONTEND_URL})`,

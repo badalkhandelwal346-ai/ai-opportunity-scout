@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import { z } from 'zod';
+import { parseDurationToMs } from '../utils/duration.js';
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const localEnvPath = path.resolve(process.cwd(), '.env');
@@ -46,7 +47,14 @@ const envSchema = z.object({
     .string()
     .trim()
     .min(32, 'JWT_SECRET must be at least 32 characters'),
-  JWT_EXPIRES_IN: z.string().trim().min(1).default('24h'),
+  JWT_EXPIRES_IN: z
+    .string()
+    .trim()
+    .default('24h')
+    .refine(
+      (value) => parseDurationToMs(value) !== null,
+      'JWT_EXPIRES_IN must be a valid positive duration such as 15m, 24h, or 7d',
+    ),
   AUTH_COOKIE_NAME: z.string().trim().min(1).default('aos_token'),
 });
 

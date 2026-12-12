@@ -9,11 +9,17 @@ import { loginSchema, registerSchema } from '../validators/auth.validator.js';
 export interface CreateAuthRouterOptions {
   authService?: AuthServiceLike;
   jwtSecret?: string;
+  jwtExpiresIn?: string;
   cookieName?: string;
   rateLimiter?: RequestHandler;
+  registerRateLimiter?: RequestHandler;
+  loginRateLimiter?: RequestHandler;
 }
 
-export function createAuthRateLimiter(maxRequests = 20): RequestHandler {
+export function createAuthRateLimiter(
+  maxRequests = 20,
+  message = 'Too many authentication attempts. Please try again later.',
+): RequestHandler {
   return rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: maxRequests,
@@ -24,7 +30,7 @@ export function createAuthRateLimiter(maxRequests = 20): RequestHandler {
         success: false,
         error: {
           code: 'TOO_MANY_REQUESTS',
-          message: 'Too many authentication attempts. Please try again later.',
+          message,
         },
       });
     },
@@ -36,15 +42,25 @@ export function createAuthRouter(options: CreateAuthRouterOptions = {}): Router 
   const controller = createAuthController({
     authService: options.authService,
     cookieName: options.cookieName,
+    jwtExpiresIn: options.jwtExpiresIn,
   });
   const requireAuthMiddleware = createRequireAuth({
     jwtSecret: options.jwtSecret,
     cookieName: options.cookieName,
   });
-  const authLimiter = options.rateLimiter ?? createAuthRateLimiter();
 
-  router.post('/register', authLimiter, validateBody(registerSchema), controller.register);
-  router.post('/login', authLimiter, validateBody(loginSchema), controller.login);
+  // Independent limiter instances so traffic on /login never consumes /register quota or vice versa.
+  const registerLimiter =
+    options.registerRateLimiter ??
+    options.rateLimiter ??
+    createAuthRateLimiter(20, 'Too many registration attempts. Please try again later.');
+  const loginLimiter =
+    options.loginRateLimiter ??
+    options.rateLimiter ??
+    createAuthRateLimiter(20, 'Too many login attempts. Please try again later.');
+
+  router.post('/register', registerLimiter, validateBody(registerSchema), controller.register);
+  router.post('/login', loginLimiter, validateBody(loginSchema), controller.login);
   router.post('/logout', controller.logout);
   router.get('/me', requireAuthMiddleware, controller.me);
 

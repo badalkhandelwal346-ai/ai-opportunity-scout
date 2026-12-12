@@ -84,6 +84,34 @@ describe('Frontend Authentication Flow (M2)', () => {
     expect(pushMock).toHaveBeenCalledWith('/');
   });
 
+  it('rejects multibyte passwords exceeding the 72-byte bcrypt limit on RegisterView', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(api, 'fetchCurrentUser').mockResolvedValue(null);
+    const registerSpy = vi.spyOn(api, 'registerUser');
+
+    render(
+      <AuthProvider>
+        <RegisterView />
+      </AuthProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Create your account' })).toBeInTheDocument();
+    });
+
+    await user.type(screen.getByLabelText('Email address'), 'emoji@example.com');
+    await user.type(
+      screen.getByLabelText('Password'),
+      `A1${'😀'.repeat(18)}`,
+    );
+    await user.click(screen.getByRole('button', { name: 'Create Account' }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Password must be at most 72 bytes in UTF-8 encoding.',
+    );
+    expect(registerSpy).not.toHaveBeenCalled();
+  });
+
   it('displays server authentication error on failed login and logs in on valid credentials', async () => {
     const user = userEvent.setup();
     vi.spyOn(api, 'fetchCurrentUser').mockResolvedValue(null);

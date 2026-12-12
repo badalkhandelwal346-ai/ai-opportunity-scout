@@ -3,6 +3,7 @@ import cors from 'cors';
 import express, { type Express, type RequestHandler } from 'express';
 import helmet from 'helmet';
 import type { ProfileServiceLike } from './controllers/profile.controller.js';
+import { createCsrfOriginProtection } from './middleware/csrf.middleware.js';
 import { errorHandler, notFoundHandler } from './middleware/error.middleware.js';
 import { createAuthRouter } from './routes/auth.routes.js';
 import { createProfileRouter } from './routes/profile.routes.js';
@@ -13,8 +14,11 @@ export interface CreateAppOptions {
   profileService?: ProfileServiceLike;
   authService?: AuthServiceLike;
   jwtSecret?: string;
+  jwtExpiresIn?: string;
   cookieName?: string;
   authRateLimiter?: RequestHandler;
+  registerRateLimiter?: RequestHandler;
+  loginRateLimiter?: RequestHandler;
   cvUploadRateLimiter?: RequestHandler;
 }
 
@@ -22,6 +26,8 @@ export function createApp(options: CreateAppOptions = {}): Express {
   const app = express();
   const allowedOrigin = options.frontendUrl ?? process.env.FRONTEND_URL ?? 'http://localhost:3000';
 
+  // Intentionally do not enable `trust proxy` blindly; configure explicit trusted hops
+  // in deployment once the reverse proxy topology is known so X-Forwarded-For cannot be spoofed.
   app.disable('x-powered-by');
   app.use(helmet());
   app.use(
@@ -29,10 +35,16 @@ export function createApp(options: CreateAppOptions = {}): Express {
       origin: allowedOrigin,
       credentials: true,
       methods: ['GET', 'POST', 'PATCH', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization'],
+      allowedHeaders: ['Content-Type'],
     }),
   );
   app.use(cookieParser());
+  app.use(
+    createCsrfOriginProtection({
+      allowedOrigin,
+      cookieName: options.cookieName,
+    }),
+  );
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/api/v1/health', (_req, res) => {
@@ -50,8 +62,11 @@ export function createApp(options: CreateAppOptions = {}): Express {
     createAuthRouter({
       authService: options.authService,
       jwtSecret: options.jwtSecret,
+      jwtExpiresIn: options.jwtExpiresIn,
       cookieName: options.cookieName,
       rateLimiter: options.authRateLimiter,
+      registerRateLimiter: options.registerRateLimiter,
+      loginRateLimiter: options.loginRateLimiter,
     }),
   );
   app.use(

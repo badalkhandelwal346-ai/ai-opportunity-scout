@@ -2,13 +2,13 @@ import type { CookieOptions, Request, Response } from 'express';
 import { getAuthCookieName } from '../middleware/auth.middleware.js';
 import { defaultAuthService, type AuthServiceLike } from '../services/auth.service.js';
 import { UnauthorizedError } from '../utils/appError.js';
+import { parseDurationToMs } from '../utils/duration.js';
 import type { LoginInput, RegisterInput } from '../validators/auth.validator.js';
-
-const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
 
 export interface AuthControllerOptions {
   authService?: AuthServiceLike;
   cookieName?: string;
+  jwtExpiresIn?: string;
 }
 
 function getBaseCookieOptions(): CookieOptions {
@@ -20,16 +20,26 @@ function getBaseCookieOptions(): CookieOptions {
   };
 }
 
+function resolveCookieMaxAgeMs(jwtExpiresIn?: string): number {
+  const configured = jwtExpiresIn ?? process.env.JWT_EXPIRES_IN?.trim() ?? '24h';
+  const durationMs = parseDurationToMs(configured);
+  if (durationMs === null) {
+    throw new Error(`Invalid JWT_EXPIRES_IN configuration for cookie maxAge: "${configured}"`);
+  }
+  return durationMs;
+}
+
 export function createAuthController(options: AuthControllerOptions = {}) {
   const authService = options.authService ?? defaultAuthService;
   const cookieName = getAuthCookieName(options.cookieName);
+  const cookieMaxAgeMs = resolveCookieMaxAgeMs(options.jwtExpiresIn);
 
   return {
     async register(req: Request, res: Response): Promise<void> {
       const { user, token } = await authService.register(req.body as RegisterInput);
       res.cookie(cookieName, token, {
         ...getBaseCookieOptions(),
-        maxAge: TWENTY_FOUR_HOURS_MS,
+        maxAge: cookieMaxAgeMs,
       });
       res.status(201).json({
         success: true,
@@ -41,7 +51,7 @@ export function createAuthController(options: AuthControllerOptions = {}) {
       const { user, token } = await authService.login(req.body as LoginInput);
       res.cookie(cookieName, token, {
         ...getBaseCookieOptions(),
-        maxAge: TWENTY_FOUR_HOURS_MS,
+        maxAge: cookieMaxAgeMs,
       });
       res.status(200).json({
         success: true,

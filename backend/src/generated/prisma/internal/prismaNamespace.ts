@@ -409,7 +409,12 @@ export const ModelName = {
   ResearchWork: 'ResearchWork',
   LeadershipRole: 'LeadershipRole',
   ExtracurricularActivity: 'ExtracurricularActivity',
-  CompetitiveProgrammingProfile: 'CompetitiveProgrammingProfile'
+  CompetitiveProgrammingProfile: 'CompetitiveProgrammingProfile',
+  SourceDefinition: 'SourceDefinition',
+  IngestionRun: 'IngestionRun',
+  Opportunity: 'Opportunity',
+  OpportunitySkill: 'OpportunitySkill',
+  OpportunitySourceRecord: 'OpportunitySourceRecord'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -425,7 +430,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "user" | "profile" | "profileLink" | "education" | "skill" | "project" | "experience" | "achievement" | "interest" | "researchWork" | "leadershipRole" | "extracurricularActivity" | "competitiveProgrammingProfile"
+    modelProps: "user" | "profile" | "profileLink" | "education" | "skill" | "project" | "experience" | "achievement" | "interest" | "researchWork" | "leadershipRole" | "extracurricularActivity" | "competitiveProgrammingProfile" | "sourceDefinition" | "ingestionRun" | "opportunity" | "opportunitySkill" | "opportunitySourceRecord"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -1391,6 +1396,376 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    SourceDefinition: {
+      payload: Prisma.$SourceDefinitionPayload<ExtArgs>
+      fields: Prisma.SourceDefinitionFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.SourceDefinitionFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SourceDefinitionPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.SourceDefinitionFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SourceDefinitionPayload>
+        }
+        findFirst: {
+          args: Prisma.SourceDefinitionFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SourceDefinitionPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.SourceDefinitionFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SourceDefinitionPayload>
+        }
+        findMany: {
+          args: Prisma.SourceDefinitionFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SourceDefinitionPayload>[]
+        }
+        create: {
+          args: Prisma.SourceDefinitionCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SourceDefinitionPayload>
+        }
+        createMany: {
+          args: Prisma.SourceDefinitionCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.SourceDefinitionCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SourceDefinitionPayload>[]
+        }
+        delete: {
+          args: Prisma.SourceDefinitionDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SourceDefinitionPayload>
+        }
+        update: {
+          args: Prisma.SourceDefinitionUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SourceDefinitionPayload>
+        }
+        deleteMany: {
+          args: Prisma.SourceDefinitionDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.SourceDefinitionUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.SourceDefinitionUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SourceDefinitionPayload>[]
+        }
+        upsert: {
+          args: Prisma.SourceDefinitionUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SourceDefinitionPayload>
+        }
+        aggregate: {
+          args: Prisma.SourceDefinitionAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateSourceDefinition>
+        }
+        groupBy: {
+          args: Prisma.SourceDefinitionGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.SourceDefinitionGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.SourceDefinitionCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.SourceDefinitionCountAggregateOutputType> | number
+        }
+      }
+    }
+    IngestionRun: {
+      payload: Prisma.$IngestionRunPayload<ExtArgs>
+      fields: Prisma.IngestionRunFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.IngestionRunFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$IngestionRunPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.IngestionRunFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$IngestionRunPayload>
+        }
+        findFirst: {
+          args: Prisma.IngestionRunFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$IngestionRunPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.IngestionRunFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$IngestionRunPayload>
+        }
+        findMany: {
+          args: Prisma.IngestionRunFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$IngestionRunPayload>[]
+        }
+        create: {
+          args: Prisma.IngestionRunCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$IngestionRunPayload>
+        }
+        createMany: {
+          args: Prisma.IngestionRunCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.IngestionRunCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$IngestionRunPayload>[]
+        }
+        delete: {
+          args: Prisma.IngestionRunDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$IngestionRunPayload>
+        }
+        update: {
+          args: Prisma.IngestionRunUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$IngestionRunPayload>
+        }
+        deleteMany: {
+          args: Prisma.IngestionRunDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.IngestionRunUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.IngestionRunUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$IngestionRunPayload>[]
+        }
+        upsert: {
+          args: Prisma.IngestionRunUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$IngestionRunPayload>
+        }
+        aggregate: {
+          args: Prisma.IngestionRunAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateIngestionRun>
+        }
+        groupBy: {
+          args: Prisma.IngestionRunGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.IngestionRunGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.IngestionRunCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.IngestionRunCountAggregateOutputType> | number
+        }
+      }
+    }
+    Opportunity: {
+      payload: Prisma.$OpportunityPayload<ExtArgs>
+      fields: Prisma.OpportunityFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.OpportunityFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunityPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.OpportunityFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunityPayload>
+        }
+        findFirst: {
+          args: Prisma.OpportunityFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunityPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.OpportunityFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunityPayload>
+        }
+        findMany: {
+          args: Prisma.OpportunityFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunityPayload>[]
+        }
+        create: {
+          args: Prisma.OpportunityCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunityPayload>
+        }
+        createMany: {
+          args: Prisma.OpportunityCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.OpportunityCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunityPayload>[]
+        }
+        delete: {
+          args: Prisma.OpportunityDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunityPayload>
+        }
+        update: {
+          args: Prisma.OpportunityUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunityPayload>
+        }
+        deleteMany: {
+          args: Prisma.OpportunityDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.OpportunityUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.OpportunityUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunityPayload>[]
+        }
+        upsert: {
+          args: Prisma.OpportunityUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunityPayload>
+        }
+        aggregate: {
+          args: Prisma.OpportunityAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateOpportunity>
+        }
+        groupBy: {
+          args: Prisma.OpportunityGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.OpportunityGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.OpportunityCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.OpportunityCountAggregateOutputType> | number
+        }
+      }
+    }
+    OpportunitySkill: {
+      payload: Prisma.$OpportunitySkillPayload<ExtArgs>
+      fields: Prisma.OpportunitySkillFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.OpportunitySkillFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunitySkillPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.OpportunitySkillFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunitySkillPayload>
+        }
+        findFirst: {
+          args: Prisma.OpportunitySkillFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunitySkillPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.OpportunitySkillFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunitySkillPayload>
+        }
+        findMany: {
+          args: Prisma.OpportunitySkillFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunitySkillPayload>[]
+        }
+        create: {
+          args: Prisma.OpportunitySkillCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunitySkillPayload>
+        }
+        createMany: {
+          args: Prisma.OpportunitySkillCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.OpportunitySkillCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunitySkillPayload>[]
+        }
+        delete: {
+          args: Prisma.OpportunitySkillDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunitySkillPayload>
+        }
+        update: {
+          args: Prisma.OpportunitySkillUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunitySkillPayload>
+        }
+        deleteMany: {
+          args: Prisma.OpportunitySkillDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.OpportunitySkillUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.OpportunitySkillUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunitySkillPayload>[]
+        }
+        upsert: {
+          args: Prisma.OpportunitySkillUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunitySkillPayload>
+        }
+        aggregate: {
+          args: Prisma.OpportunitySkillAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateOpportunitySkill>
+        }
+        groupBy: {
+          args: Prisma.OpportunitySkillGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.OpportunitySkillGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.OpportunitySkillCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.OpportunitySkillCountAggregateOutputType> | number
+        }
+      }
+    }
+    OpportunitySourceRecord: {
+      payload: Prisma.$OpportunitySourceRecordPayload<ExtArgs>
+      fields: Prisma.OpportunitySourceRecordFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.OpportunitySourceRecordFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunitySourceRecordPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.OpportunitySourceRecordFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunitySourceRecordPayload>
+        }
+        findFirst: {
+          args: Prisma.OpportunitySourceRecordFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunitySourceRecordPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.OpportunitySourceRecordFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunitySourceRecordPayload>
+        }
+        findMany: {
+          args: Prisma.OpportunitySourceRecordFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunitySourceRecordPayload>[]
+        }
+        create: {
+          args: Prisma.OpportunitySourceRecordCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunitySourceRecordPayload>
+        }
+        createMany: {
+          args: Prisma.OpportunitySourceRecordCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.OpportunitySourceRecordCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunitySourceRecordPayload>[]
+        }
+        delete: {
+          args: Prisma.OpportunitySourceRecordDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunitySourceRecordPayload>
+        }
+        update: {
+          args: Prisma.OpportunitySourceRecordUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunitySourceRecordPayload>
+        }
+        deleteMany: {
+          args: Prisma.OpportunitySourceRecordDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.OpportunitySourceRecordUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.OpportunitySourceRecordUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunitySourceRecordPayload>[]
+        }
+        upsert: {
+          args: Prisma.OpportunitySourceRecordUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunitySourceRecordPayload>
+        }
+        aggregate: {
+          args: Prisma.OpportunitySourceRecordAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateOpportunitySourceRecord>
+        }
+        groupBy: {
+          args: Prisma.OpportunitySourceRecordGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.OpportunitySourceRecordGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.OpportunitySourceRecordCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.OpportunitySourceRecordCountAggregateOutputType> | number
+        }
+      }
+    }
   }
 } & {
   other: {
@@ -1598,12 +1973,124 @@ export const CompetitiveProgrammingProfileScalarFieldEnum = {
 export type CompetitiveProgrammingProfileScalarFieldEnum = (typeof CompetitiveProgrammingProfileScalarFieldEnum)[keyof typeof CompetitiveProgrammingProfileScalarFieldEnum]
 
 
+export const SourceDefinitionScalarFieldEnum = {
+  id: 'id',
+  sourceKey: 'sourceKey',
+  name: 'name',
+  provider: 'provider',
+  baseUrl: 'baseUrl',
+  boardUrl: 'boardUrl',
+  enabled: 'enabled',
+  pollIntervalMinutes: 'pollIntervalMinutes',
+  config: 'config',
+  lastAttemptedRunAt: 'lastAttemptedRunAt',
+  lastSuccessfulRunAt: 'lastSuccessfulRunAt',
+  consecutiveFailures: 'consecutiveFailures',
+  lastErrorSummary: 'lastErrorSummary',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type SourceDefinitionScalarFieldEnum = (typeof SourceDefinitionScalarFieldEnum)[keyof typeof SourceDefinitionScalarFieldEnum]
+
+
+export const IngestionRunScalarFieldEnum = {
+  id: 'id',
+  sourceId: 'sourceId',
+  startedAt: 'startedAt',
+  finishedAt: 'finishedAt',
+  status: 'status',
+  completedCompletely: 'completedCompletely',
+  fetchedCount: 'fetchedCount',
+  createdCount: 'createdCount',
+  updatedCount: 'updatedCount',
+  skippedCount: 'skippedCount',
+  failedCount: 'failedCount',
+  errorSummary: 'errorSummary',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type IngestionRunScalarFieldEnum = (typeof IngestionRunScalarFieldEnum)[keyof typeof IngestionRunScalarFieldEnum]
+
+
+export const OpportunityScalarFieldEnum = {
+  id: 'id',
+  dedupeKey: 'dedupeKey',
+  title: 'title',
+  organization: 'organization',
+  category: 'category',
+  description: 'description',
+  applicationUrl: 'applicationUrl',
+  canonicalApplicationUrl: 'canonicalApplicationUrl',
+  countryCode: 'countryCode',
+  location: 'location',
+  workMode: 'workMode',
+  employmentType: 'employmentType',
+  eligibilityCriteria: 'eligibilityCriteria',
+  degreeRequirements: 'degreeRequirements',
+  graduationYears: 'graduationYears',
+  applicationDeadline: 'applicationDeadline',
+  sourceDeadlineText: 'sourceDeadlineText',
+  publishedAt: 'publishedAt',
+  firstDiscoveredAt: 'firstDiscoveredAt',
+  lastVerifiedAt: 'lastVerifiedAt',
+  status: 'status',
+  statusReason: 'statusReason',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type OpportunityScalarFieldEnum = (typeof OpportunityScalarFieldEnum)[keyof typeof OpportunityScalarFieldEnum]
+
+
+export const OpportunitySkillScalarFieldEnum = {
+  id: 'id',
+  opportunityId: 'opportunityId',
+  name: 'name',
+  normalizedName: 'normalizedName',
+  createdAt: 'createdAt'
+} as const
+
+export type OpportunitySkillScalarFieldEnum = (typeof OpportunitySkillScalarFieldEnum)[keyof typeof OpportunitySkillScalarFieldEnum]
+
+
+export const OpportunitySourceRecordScalarFieldEnum = {
+  id: 'id',
+  opportunityId: 'opportunityId',
+  sourceId: 'sourceId',
+  externalId: 'externalId',
+  sourceTitle: 'sourceTitle',
+  sourceUrl: 'sourceUrl',
+  sourcePublishedAt: 'sourcePublishedAt',
+  sourceUpdatedAt: 'sourceUpdatedAt',
+  rawPayload: 'rawPayload',
+  rawChecksum: 'rawChecksum',
+  availability: 'availability',
+  consecutiveMissingRuns: 'consecutiveMissingRuns',
+  firstSeenAt: 'firstSeenAt',
+  lastSeenAt: 'lastSeenAt',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type OpportunitySourceRecordScalarFieldEnum = (typeof OpportunitySourceRecordScalarFieldEnum)[keyof typeof OpportunitySourceRecordScalarFieldEnum]
+
+
 export const SortOrder = {
   asc: 'asc',
   desc: 'desc'
 } as const
 
 export type SortOrder = (typeof SortOrder)[keyof typeof SortOrder]
+
+
+export const NullableJsonNullValueInput = {
+  DbNull: DbNull,
+  JsonNull: JsonNull
+} as const
+
+export type NullableJsonNullValueInput = (typeof NullableJsonNullValueInput)[keyof typeof NullableJsonNullValueInput]
 
 
 export const QueryMode = {
@@ -1620,6 +2107,15 @@ export const NullsOrder = {
 } as const
 
 export type NullsOrder = (typeof NullsOrder)[keyof typeof NullsOrder]
+
+
+export const JsonNullValueFilter = {
+  DbNull: DbNull,
+  JsonNull: JsonNull,
+  AnyNull: AnyNull
+} as const
+
+export type JsonNullValueFilter = (typeof JsonNullValueFilter)[keyof typeof JsonNullValueFilter]
 
 
 
@@ -1667,6 +2163,111 @@ export type IntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'In
  * Reference to a field of type 'Int[]'
  */
 export type ListIntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Int[]'>
+    
+
+
+/**
+ * Reference to a field of type 'SourceProviderType'
+ */
+export type EnumSourceProviderTypeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'SourceProviderType'>
+    
+
+
+/**
+ * Reference to a field of type 'SourceProviderType[]'
+ */
+export type ListEnumSourceProviderTypeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'SourceProviderType[]'>
+    
+
+
+/**
+ * Reference to a field of type 'Boolean'
+ */
+export type BooleanFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Boolean'>
+    
+
+
+/**
+ * Reference to a field of type 'Json'
+ */
+export type JsonFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Json'>
+    
+
+
+/**
+ * Reference to a field of type 'QueryMode'
+ */
+export type EnumQueryModeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'QueryMode'>
+    
+
+
+/**
+ * Reference to a field of type 'IngestionRunStatus'
+ */
+export type EnumIngestionRunStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'IngestionRunStatus'>
+    
+
+
+/**
+ * Reference to a field of type 'IngestionRunStatus[]'
+ */
+export type ListEnumIngestionRunStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'IngestionRunStatus[]'>
+    
+
+
+/**
+ * Reference to a field of type 'OpportunityCategory'
+ */
+export type EnumOpportunityCategoryFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'OpportunityCategory'>
+    
+
+
+/**
+ * Reference to a field of type 'OpportunityCategory[]'
+ */
+export type ListEnumOpportunityCategoryFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'OpportunityCategory[]'>
+    
+
+
+/**
+ * Reference to a field of type 'OpportunityWorkMode'
+ */
+export type EnumOpportunityWorkModeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'OpportunityWorkMode'>
+    
+
+
+/**
+ * Reference to a field of type 'OpportunityWorkMode[]'
+ */
+export type ListEnumOpportunityWorkModeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'OpportunityWorkMode[]'>
+    
+
+
+/**
+ * Reference to a field of type 'OpportunityStatus'
+ */
+export type EnumOpportunityStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'OpportunityStatus'>
+    
+
+
+/**
+ * Reference to a field of type 'OpportunityStatus[]'
+ */
+export type ListEnumOpportunityStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'OpportunityStatus[]'>
+    
+
+
+/**
+ * Reference to a field of type 'SourceRecordAvailability'
+ */
+export type EnumSourceRecordAvailabilityFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'SourceRecordAvailability'>
+    
+
+
+/**
+ * Reference to a field of type 'SourceRecordAvailability[]'
+ */
+export type ListEnumSourceRecordAvailabilityFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'SourceRecordAvailability[]'>
     
 
 
@@ -1847,6 +2448,11 @@ export type GlobalOmitConfig = {
   leadershipRole?: Prisma.LeadershipRoleOmit
   extracurricularActivity?: Prisma.ExtracurricularActivityOmit
   competitiveProgrammingProfile?: Prisma.CompetitiveProgrammingProfileOmit
+  sourceDefinition?: Prisma.SourceDefinitionOmit
+  ingestionRun?: Prisma.IngestionRunOmit
+  opportunity?: Prisma.OpportunityOmit
+  opportunitySkill?: Prisma.OpportunitySkillOmit
+  opportunitySourceRecord?: Prisma.OpportunitySourceRecordOmit
 }
 
 /* Types for Logging */

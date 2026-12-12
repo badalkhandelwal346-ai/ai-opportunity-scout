@@ -82,3 +82,28 @@ export type ExtracurricularActivity = Prisma.ExtracurricularActivityModel
  * 
  */
 export type CompetitiveProgrammingProfile = Prisma.CompetitiveProgrammingProfileModel
+/**
+ * Model SourceDefinition
+ * 
+ */
+export type SourceDefinition = Prisma.SourceDefinitionModel
+/**
+ * Model IngestionRun
+ * 
+ */
+export type IngestionRun = Prisma.IngestionRunModel
+/**
+ * Model Opportunity
+ * 
+ */
+export type Opportunity = Prisma.OpportunityModel
+/**
+ * Model OpportunitySkill
+ * 
+ */
+export type OpportunitySkill = Prisma.OpportunitySkillModel
+/**
+ * Model OpportunitySourceRecord
+ * 
+ */
+export type OpportunitySourceRecord = Prisma.OpportunitySourceRecordModel

@@ -15,7 +15,7 @@ AI Opportunity Scout is a personalized opportunity discovery platform. **Milesto
 - **AI**: NVIDIA Nemotron (`nvidia/nemotron-3.5-super-vl-120b-a12b`) via the OpenAI-compatible NVIDIA NIM Chat Completions API (`https://integrate.api.nvidia.com/v1/chat/completions`)
 - **Validation**: Zod 4
 - **PDF Extraction**: `pdf-parse` v2 (`PDFParse`)
-- **Security & Auth**: `bcryptjs` (cost 12), `jsonwebtoken` (HS256, 24h expiry in `HttpOnly` cookie), `cookie-parser`, `express-rate-limit`, `helmet`, credentialed `cors`, `multer` memory storage (5 MB max), `%PDF-` signature validation
+- **Security & Auth**: `bcryptjs` (cost 12, 72-byte UTF-8 password limit enforced), `jsonwebtoken` (HS256, `JWT_EXPIRES_IN` synchronized with `HttpOnly` cookie `maxAge`), `cookie-parser`, server-side CSRF `Origin`/`Referer` validation, per-endpoint `express-rate-limit` (`/register`, `/login`, `/profile/cv`), `helmet`, credentialed `cors`, `multer` memory storage (5 MB max), `%PDF-` signature validation
 - **Testing**: Vitest, Supertest, React Testing Library
 
 ---
@@ -121,10 +121,10 @@ npm run build
 Base URL: `http://localhost:5001/api/v1`
 
 - `GET /api/v1/health` — Backend health check.
-- `POST /api/v1/auth/register` — Creates a user account (normalizes email to lowercase, hashes password with `bcryptjs` cost factor 12), signs a 24-hour HS256 JWT, sets an `HttpOnly`, `SameSite=Lax` cookie, and returns public user metadata (`201 Created` or `409 Conflict`).
-- `POST /api/v1/auth/login` — Verifies user credentials, sets the `HttpOnly` auth cookie, and returns public user metadata (`200 OK` or `401 Unauthorized`).
-- `POST /api/v1/auth/logout` — Clears the authentication cookie (`200 OK`).
-- `GET /api/v1/auth/me` — Requires a valid auth session and returns the authenticated user's public details (`200 OK` or `401 Unauthorized`).
+- `POST /api/v1/auth/register` — Creates a user account (normalizes email to lowercase, enforces minimum strength and 72-byte UTF-8 bcrypt password limit, hashes with `bcryptjs` cost factor 12), signs a JWT with `JWT_EXPIRES_IN`, sets an `HttpOnly`, `SameSite=Lax` cookie with matching `maxAge`, and returns public user metadata (`201 Created` or `409 Conflict`). Rate-limited independently.
+- `POST /api/v1/auth/login` — Verifies user credentials (including 72-byte UTF-8 password limit), sets the `HttpOnly` auth cookie with synchronized `maxAge`, and returns public user metadata (`200 OK` or `401 Unauthorized`). Rate-limited independently.
+- `POST /api/v1/auth/logout` — Clears the authentication cookie (`200 OK`). Requires a valid `Origin`/`Referer` when called with an active session cookie.
+- `GET /api/v1/auth/me` — Requires a valid `HttpOnly` session cookie (Bearer header fallback is disabled) and returns the authenticated user's public details (`200 OK` or `401 Unauthorized`).
 - `POST /api/v1/profile/cv` — Protected (`requireAuth`, rate-limited). Accepts `multipart/form-data` with field `cv` (`.pdf`, `application/pdf`, valid `%PDF-` signature, max `5 MB`). Extracts text in memory, calls NVIDIA Nemotron for structured JSON extraction, validates with Zod, upserts the authenticated user's 1:1 profile via Prisma transaction, and returns the saved profile (`201 Created`).
 - `GET /api/v1/profile` — Protected (`requireAuth`). Retrieves the authenticated user's profile and all normalized collections (`200 OK` or `404 Not Found`).
 - `PATCH /api/v1/profile` — Protected (`requireAuth`). Validates edits with Zod (rejecting `id`, `userId`, `profileId`, `createdAt`, `updatedAt`, and unknown keys) and updates the authenticated user's profile atomically (`200 OK`).
@@ -156,7 +156,9 @@ npm --prefix backend run test:nvidia
 
 ## Known Limitations
 
-- **Session model (M2)**: Uses 24-hour `HttpOnly` cookie JWT sessions without refresh tokens or email verification.
+- **Stateless JWT sessions (M2 / M2.1)**: Uses `HttpOnly` cookie JWT sessions (`JWT_EXPIRES_IN`, default `24h`) without refresh tokens, email verification, or a server-side token revocation blocklist. Clearing the cookie on `POST /api/v1/auth/logout` ends the browser cookie session, but any previously copied JWT string remains cryptographically valid until expiration.
+- **CSRF Origin policy**: State-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) carrying an `Origin` or `Referer` header must match `FRONTEND_URL`'s origin (`403 CSRF_ORIGIN_MISMATCH` otherwise). Cookie-authenticated state-changing requests missing both `Origin` and `Referer` fail closed (`403 CSRF_ORIGIN_REQUIRED`), while unauthenticated headerless CLI requests to `/auth/register` or `/auth/login` are permitted.
+- **Reverse-proxy rate limiting**: Express `trust proxy` is intentionally disabled until deployment topology is configured; behind a reverse proxy, set the exact hop count so IP-based rate limiters cannot be bypassed via spoofed headers.
 - **Text-based PDFs only**: Scanned or image-only PDFs without embedded text yield empty extracted text and are rejected (`422 EMPTY_PDF_TEXT`); OCR is not included in M1/M2.
 - **No original file retention**: Uploaded PDFs are processed in memory and discarded immediately after extraction.
 - **AI extraction review**: Extracted fields and summaries should be reviewed by the user; AI-generated summaries are not treated as verified evidence.

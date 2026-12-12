@@ -1,3 +1,4 @@
+import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
@@ -18,6 +19,7 @@ import { createInMemoryPrismaMock } from './helpers/inMemoryPrisma.js';
 import { createSimplePdfBuffer } from './helpers/pdfFixtures.js';
 
 const TEST_JWT_SECRET = 'm2_auth_test_jwt_secret_minimum_32_characters_long_xyz';
+const ALLOWED_ORIGIN = 'http://localhost:3000';
 
 function buildExtractionPayload(name: string, email: string, skillName: string) {
   return {
@@ -43,7 +45,9 @@ function buildExtractionPayload(name: string, email: string, skillName: string) 
 
 function createAuthTestApp(options: {
   extractionByCall?: Record<string, unknown>[];
-  authMaxRequests?: number;
+  jwtExpiresIn?: string;
+  registerMaxRequests?: number;
+  loginMaxRequests?: number;
   uploadMaxRequests?: number;
 } = {}) {
   const { client: db, getProfiles, getUsers } = createInMemoryPrismaMock();
@@ -86,18 +90,23 @@ function createAuthTestApp(options: {
     getCurrentProfileSkills: (userId) => getCurrentProfileSkills(userId, db),
   };
 
+  const expiresIn = options.jwtExpiresIn ?? '24h';
   const authService = createAuthService(db, {
     secret: TEST_JWT_SECRET,
-    expiresIn: '24h',
+    expiresIn,
   });
 
   const app = createApp({
-    frontendUrl: 'http://localhost:3000',
+    frontendUrl: ALLOWED_ORIGIN,
     profileService,
     authService,
     jwtSecret: TEST_JWT_SECRET,
-    authRateLimiter: options.authMaxRequests
-      ? createAuthRateLimiter(options.authMaxRequests)
+    jwtExpiresIn: expiresIn,
+    registerRateLimiter: options.registerMaxRequests
+      ? createAuthRateLimiter(options.registerMaxRequests)
+      : (_req, _res, next) => next(),
+    loginRateLimiter: options.loginMaxRequests
+      ? createAuthRateLimiter(options.loginMaxRequests)
       : (_req, _res, next) => next(),
     cvUploadRateLimiter: options.uploadMaxRequests
       ? createCvUploadRateLimiter(options.uploadMaxRequests)
@@ -107,15 +116,27 @@ function createAuthTestApp(options: {
   return { app, getProfiles, getUsers };
 }
 
-describe('Authentication, JWT cookies, rate limiting, and user profile isolation (M2)', () => {
+function extractCookieToken(setCookieHeader: string | string[] | undefined): string {
+  const raw = Array.isArray(setCookieHeader) ? setCookieHeader.join('; ') : String(setCookieHeader ?? '');
+  const match = /aos_token=([^;]+)/.exec(raw);
+  if (!match?.[1]) {
+    throw new Error('Expected aos_token cookie in Set-Cookie header');
+  }
+  return decodeURIComponent(match[1]);
+}
+
+describe('Authentication, JWT cookies, rate limiting, CSRF, and profile isolation (M2 / M2.1)', () => {
   it('1-4. registers user, normalizes email, hashes password with bcrypt cost 12, sets HttpOnly cookie, and rejects duplicates/weak passwords', async () => {
     const { app, getUsers } = createAuthTestApp();
 
-    const registerRes = await request(app).post('/api/v1/auth/register').send({
-      email: '  Alice.Dev@Example.COM ',
-      password: 'Password123',
-      fullName: 'Alice Dev',
-    });
+    const registerRes = await request(app)
+      .post('/api/v1/auth/register')
+      .set('Origin', ALLOWED_ORIGIN)
+      .send({
+        email: '  Alice.Dev@Example.COM ',
+        password: 'Password123',
+        fullName: 'Alice Dev',
+      });
 
     expect(registerRes.status).toBe(201);
     expect(registerRes.body.success).toBe(true);
@@ -129,35 +150,47 @@ describe('Authentication, JWT cookies, rate limiting, and user profile isolation
     expect(cookieHeader).toContain('HttpOnly');
     expect(cookieHeader).toContain('SameSite=Lax');
     expect(cookieHeader).toContain('Path=/');
+    expect(cookieHeader).toContain('Max-Age=86400');
 
     const storedUsers = getUsers();
     expect(storedUsers).toHaveLength(1);
     expect(storedUsers[0]?.passwordHash).not.toBe('Password123');
-    expect(storedUsers[0]?.passwordHash.startsWith(`$2b$${BCRYPT_COST_FACTOR}$`) ||
-      storedUsers[0]?.passwordHash.startsWith(`$2a$${BCRYPT_COST_FACTOR}$`)).toBe(true);
+    expect(
+      storedUsers[0]?.passwordHash.startsWith(`$2b$${BCRYPT_COST_FACTOR}$`) ||
+        storedUsers[0]?.passwordHash.startsWith(`$2a$${BCRYPT_COST_FACTOR}$`),
+    ).toBe(true);
 
     const hash = await hashPassword('SecretPass1');
     expect(await verifyPassword('SecretPass1', hash)).toBe(true);
     expect(await verifyPassword('WrongPass1', hash)).toBe(false);
 
-    const dupRes = await request(app).post('/api/v1/auth/register').send({
-      email: 'ALICE.DEV@example.com',
-      password: 'Password123',
-    });
+    const dupRes = await request(app)
+      .post('/api/v1/auth/register')
+      .set('Origin', ALLOWED_ORIGIN)
+      .send({
+        email: 'ALICE.DEV@example.com',
+        password: 'Password123',
+      });
     expect(dupRes.status).toBe(409);
     expect(dupRes.body.error.code).toBe('EMAIL_ALREADY_EXISTS');
 
-    const weakPwdRes = await request(app).post('/api/v1/auth/register').send({
-      email: 'bob@example.com',
-      password: 'short',
-    });
+    const weakPwdRes = await request(app)
+      .post('/api/v1/auth/register')
+      .set('Origin', ALLOWED_ORIGIN)
+      .send({
+        email: 'bob@example.com',
+        password: 'short',
+      });
     expect(weakPwdRes.status).toBe(400);
     expect(weakPwdRes.body.error.code).toBe('VALIDATION_ERROR');
 
-    const noNumberPwdRes = await request(app).post('/api/v1/auth/register').send({
-      email: 'bob@example.com',
-      password: 'OnlyLettersPassword',
-    });
+    const noNumberPwdRes = await request(app)
+      .post('/api/v1/auth/register')
+      .set('Origin', ALLOWED_ORIGIN)
+      .send({
+        email: 'bob@example.com',
+        password: 'OnlyLettersPassword',
+      });
     expect(noNumberPwdRes.status).toBe(400);
     expect(noNumberPwdRes.body.error.code).toBe('VALIDATION_ERROR');
   });
@@ -165,32 +198,44 @@ describe('Authentication, JWT cookies, rate limiting, and user profile isolation
   it('5-7. logs in with valid credentials, handles invalid credentials uniformly, verifies /me, and logs out cleanly', async () => {
     const { app } = createAuthTestApp();
 
-    await request(app).post('/api/v1/auth/register').send({
-      email: 'user@example.com',
-      password: 'Password123',
-      fullName: 'Test User',
-    });
+    await request(app)
+      .post('/api/v1/auth/register')
+      .set('Origin', ALLOWED_ORIGIN)
+      .send({
+        email: 'user@example.com',
+        password: 'Password123',
+        fullName: 'Test User',
+      });
 
-    const wrongPwdRes = await request(app).post('/api/v1/auth/login').send({
-      email: 'user@example.com',
-      password: 'WrongPassword1',
-    });
+    const wrongPwdRes = await request(app)
+      .post('/api/v1/auth/login')
+      .set('Origin', ALLOWED_ORIGIN)
+      .send({
+        email: 'user@example.com',
+        password: 'WrongPassword1',
+      });
     expect(wrongPwdRes.status).toBe(401);
     expect(wrongPwdRes.body.error.code).toBe('INVALID_CREDENTIALS');
 
-    const missingUserRes = await request(app).post('/api/v1/auth/login').send({
-      email: 'nonexistent@example.com',
-      password: 'Password123',
-    });
+    const missingUserRes = await request(app)
+      .post('/api/v1/auth/login')
+      .set('Origin', ALLOWED_ORIGIN)
+      .send({
+        email: 'nonexistent@example.com',
+        password: 'Password123',
+      });
     expect(missingUserRes.status).toBe(401);
     expect(missingUserRes.body.error.code).toBe('INVALID_CREDENTIALS');
     expect(missingUserRes.body.error.message).toBe(wrongPwdRes.body.error.message);
 
     const agent = request.agent(app);
-    const loginRes = await agent.post('/api/v1/auth/login').send({
-      email: 'USER@EXAMPLE.COM',
-      password: 'Password123',
-    });
+    const loginRes = await agent
+      .post('/api/v1/auth/login')
+      .set('Origin', ALLOWED_ORIGIN)
+      .send({
+        email: 'USER@EXAMPLE.COM',
+        password: 'Password123',
+      });
     expect(loginRes.status).toBe(200);
     expect(loginRes.body.data.user.email).toBe('user@example.com');
     expect(loginRes.body.data.user).not.toHaveProperty('passwordHash');
@@ -200,28 +245,48 @@ describe('Authentication, JWT cookies, rate limiting, and user profile isolation
     expect(meRes.body.data.user.email).toBe('user@example.com');
     expect(meRes.body.data.user).not.toHaveProperty('passwordHash');
 
-    const logoutRes = await agent.post('/api/v1/auth/logout');
+    const logoutRes = await agent
+      .post('/api/v1/auth/logout')
+      .set('Origin', ALLOWED_ORIGIN);
     expect(logoutRes.status).toBe(200);
 
     const meAfterLogoutRes = await agent.get('/api/v1/auth/me');
     expect(meAfterLogoutRes.status).toBe(401);
   });
 
-  it('8-10. rejects unauthenticated, tampered, and expired JWT requests with 401', async () => {
+  it('8-10. rejects unauthenticated, tampered, expired, and Bearer-only JWT requests with 401', async () => {
     const { app } = createAuthTestApp();
     const pdfBuffer = createSimplePdfBuffer(['Anonymous Candidate']);
 
     expect((await request(app).get('/api/v1/auth/me')).status).toBe(401);
     expect((await request(app).get('/api/v1/profile')).status).toBe(401);
-    expect((await request(app).patch('/api/v1/profile').send({ fullName: 'Hack' })).status).toBe(401);
+    expect(
+      (
+        await request(app)
+          .patch('/api/v1/profile')
+          .set('Origin', ALLOWED_ORIGIN)
+          .send({ fullName: 'Hack' })
+      ).status,
+    ).toBe(401);
     expect((await request(app).get('/api/v1/profile/skills')).status).toBe(401);
     expect(
       (
         await request(app)
           .post('/api/v1/profile/cv')
+          .set('Origin', ALLOWED_ORIGIN)
           .attach('cv', pdfBuffer, { filename: 'cv.pdf', contentType: 'application/pdf' })
       ).status,
     ).toBe(401);
+
+    const validToken = signAuthToken(
+      { sub: 'user_1', email: 'a@example.com' },
+      { secret: TEST_JWT_SECRET, expiresIn: '1h' },
+    );
+    const bearerOnlyRes = await request(app)
+      .get('/api/v1/profile')
+      .set('Authorization', `Bearer ${validToken}`);
+    expect(bearerOnlyRes.status).toBe(401);
+    expect(bearerOnlyRes.body.error.code).toBe('UNAUTHORIZED');
 
     const tamperedRes = await request(app)
       .get('/api/v1/profile')
@@ -262,99 +327,306 @@ describe('Authentication, JWT cookies, rate limiting, and user profile isolation
     const agentA = request.agent(app);
     const agentB = request.agent(app);
 
-    const regA = await agentA.post('/api/v1/auth/register').send({
-      email: 'alpha@example.com',
-      password: 'Password123',
-      fullName: 'User Alpha',
-    });
-    const regB = await agentB.post('/api/v1/auth/register').send({
-      email: 'beta@example.com',
-      password: 'Password123',
-      fullName: 'User Beta',
-    });
+    const regA = await agentA
+      .post('/api/v1/auth/register')
+      .set('Origin', ALLOWED_ORIGIN)
+      .send({
+        email: 'alpha@example.com',
+        password: 'Password123',
+        fullName: 'User Alpha',
+      });
+    const regB = await agentB
+      .post('/api/v1/auth/register')
+      .set('Origin', ALLOWED_ORIGIN)
+      .send({
+        email: 'beta@example.com',
+        password: 'Password123',
+        fullName: 'User Beta',
+      });
     const userAId = regA.body.data.user.id as string;
     const userBId = regB.body.data.user.id as string;
 
-    // User A uploads CV
     const pdfA = createSimplePdfBuffer(['User Alpha CV Software Engineer']);
     const uploadA = await agentA
       .post('/api/v1/profile/cv')
+      .set('Origin', ALLOWED_ORIGIN)
       .attach('cv', pdfA, { filename: 'alpha.pdf', contentType: 'application/pdf' });
     expect(uploadA.status).toBe(201);
     expect(uploadA.body.data.userId).toBe(userAId);
     expect(uploadA.body.data.fullName).toBe('User Alpha');
 
-    // User B cannot see or edit User A's profile
     const getBEmpty = await agentB.get('/api/v1/profile');
     expect(getBEmpty.status).toBe(404);
     expect(getBEmpty.body.error.code).toBe('PROFILE_NOT_FOUND');
 
-    const patchBEmpty = await agentB.patch('/api/v1/profile').send({ fullName: 'Hijack Attempt' });
+    const patchBEmpty = await agentB
+      .patch('/api/v1/profile')
+      .set('Origin', ALLOWED_ORIGIN)
+      .send({ fullName: 'Hijack Attempt' });
     expect(patchBEmpty.status).toBe(404);
 
-    // User B uploads their own CV
     const pdfB = createSimplePdfBuffer(['User Beta CV Systems Engineer']);
     const uploadB = await agentB
       .post('/api/v1/profile/cv')
+      .set('Origin', ALLOWED_ORIGIN)
       .attach('cv', pdfB, { filename: 'beta.pdf', contentType: 'application/pdf' });
     expect(uploadB.status).toBe(201);
     expect(uploadB.body.data.userId).toBe(userBId);
     expect(uploadB.body.data.fullName).toBe('User Beta');
     expect(getProfiles()).toHaveLength(2);
 
-    // User A cannot overwrite userId via PATCH
     const tamperRes = await agentA
       .patch('/api/v1/profile')
+      .set('Origin', ALLOWED_ORIGIN)
       .send({ userId: userBId, fullName: 'Tampered' });
     expect(tamperRes.status).toBe(400);
     expect(tamperRes.body.error.code).toBe('VALIDATION_ERROR');
 
-    // User A re-uploading CV updates ONLY User A's profile (1:1 relationship preserved)
     const reuploadA = await agentA
       .post('/api/v1/profile/cv')
+      .set('Origin', ALLOWED_ORIGIN)
       .attach('cv', pdfA, { filename: 'alpha-v2.pdf', contentType: 'application/pdf' });
     expect(reuploadA.status).toBe(201);
     expect(reuploadA.body.data.id).toBe(uploadA.body.data.id);
     expect(reuploadA.body.data.fullName).toBe('User Alpha Updated');
     expect(getProfiles()).toHaveLength(2);
 
-    // User B's profile remains untouched
     const getB = await agentB.get('/api/v1/profile');
     expect(getB.status).toBe(200);
     expect(getB.body.data.fullName).toBe('User Beta');
     expect(getB.body.data.skills[0]?.name).toBe('Rust');
   });
 
-  it('17. enforces rate limiting with 429 on repeated auth and CV upload requests', async () => {
-    const { app } = createAuthTestApp({ authMaxRequests: 2, uploadMaxRequests: 2 });
+  it('17. enforces independent rate limiting (429) on register, login, and CV upload', async () => {
+    const { app } = createAuthTestApp({
+      registerMaxRequests: 2,
+      loginMaxRequests: 2,
+      uploadMaxRequests: 2,
+    });
 
-    await request(app).post('/api/v1/auth/login').send({
+    // Exhaust login limiter independently
+    await request(app).post('/api/v1/auth/login').set('Origin', ALLOWED_ORIGIN).send({
       email: 'nobody@example.com',
       password: 'Password123',
     });
-    await request(app).post('/api/v1/auth/login').send({
+    await request(app).post('/api/v1/auth/login').set('Origin', ALLOWED_ORIGIN).send({
       email: 'nobody@example.com',
       password: 'Password123',
     });
-    const limitedAuthRes = await request(app).post('/api/v1/auth/login').send({
-      email: 'nobody@example.com',
-      password: 'Password123',
-    });
-    expect(limitedAuthRes.status).toBe(429);
-    expect(limitedAuthRes.body.error.code).toBe('TOO_MANY_REQUESTS');
+    const limitedLoginRes = await request(app)
+      .post('/api/v1/auth/login')
+      .set('Origin', ALLOWED_ORIGIN)
+      .send({
+        email: 'nobody@example.com',
+        password: 'Password123',
+      });
+    expect(limitedLoginRes.status).toBe(429);
+    expect(limitedLoginRes.body.error.code).toBe('TOO_MANY_REQUESTS');
 
+    // Registration limiter must still have its full independent quota
+    const reg1 = await request(app)
+      .post('/api/v1/auth/register')
+      .set('Origin', ALLOWED_ORIGIN)
+      .send({ email: 'r1@example.com', password: 'Password123' });
+    expect(reg1.status).toBe(201);
+
+    const reg2 = await request(app)
+      .post('/api/v1/auth/register')
+      .set('Origin', ALLOWED_ORIGIN)
+      .send({ email: 'r2@example.com', password: 'Password123' });
+    expect(reg2.status).toBe(201);
+
+    const limitedRegisterRes = await request(app)
+      .post('/api/v1/auth/register')
+      .set('Origin', ALLOWED_ORIGIN)
+      .send({ email: 'r3@example.com', password: 'Password123' });
+    expect(limitedRegisterRes.status).toBe(429);
+    expect(limitedRegisterRes.body.error.code).toBe('TOO_MANY_REQUESTS');
+
+    // CV upload limiter operates independently
     const token = signAuthToken(
       { sub: 'user_rl', email: 'rl@example.com' },
       { secret: TEST_JWT_SECRET, expiresIn: '1h' },
     );
 
-    // Hit /cv twice (missing file returns 400 after rate limiter) and third hits 429
-    await request(app).post('/api/v1/profile/cv').set('Cookie', [`aos_token=${token}`]);
-    await request(app).post('/api/v1/profile/cv').set('Cookie', [`aos_token=${token}`]);
+    await request(app)
+      .post('/api/v1/profile/cv')
+      .set('Origin', ALLOWED_ORIGIN)
+      .set('Cookie', [`aos_token=${token}`]);
+    await request(app)
+      .post('/api/v1/profile/cv')
+      .set('Origin', ALLOWED_ORIGIN)
+      .set('Cookie', [`aos_token=${token}`]);
     const limitedUploadRes = await request(app)
       .post('/api/v1/profile/cv')
+      .set('Origin', ALLOWED_ORIGIN)
       .set('Cookie', [`aos_token=${token}`]);
     expect(limitedUploadRes.status).toBe(429);
     expect(limitedUploadRes.body.error.code).toBe('TOO_MANY_REQUESTS');
+  });
+
+  it('18. enforces CSRF Origin/Referer validation on state-changing requests (M2.1)', async () => {
+    const { app } = createAuthTestApp();
+    const agent = request.agent(app);
+
+    // Cross-origin login attempt is blocked by Origin check
+    const evilLogin = await request(app)
+      .post('/api/v1/auth/login')
+      .set('Origin', 'https://evil.example')
+      .send({ email: 'csrf@example.com', password: 'Password123' });
+    expect(evilLogin.status).toBe(403);
+    expect(evilLogin.body.error.code).toBe('CSRF_ORIGIN_MISMATCH');
+
+    // Legitimate frontend register + upload succeeds with allowed Origin
+    await agent.post('/api/v1/auth/register').set('Origin', ALLOWED_ORIGIN).send({
+      email: 'csrf@example.com',
+      password: 'Password123',
+      fullName: 'CSRF Test User',
+    });
+
+    const pdfBuffer = createSimplePdfBuffer(['CSRF Test User Engineer']);
+    const allowedUpload = await agent
+      .post('/api/v1/profile/cv')
+      .set('Origin', ALLOWED_ORIGIN)
+      .attach('cv', pdfBuffer, { filename: 'cv.pdf', contentType: 'application/pdf' });
+    expect(allowedUpload.status).toBe(201);
+
+    // Referer fallback from configured frontend origin succeeds when Origin is absent
+    const refererPatch = await agent
+      .patch('/api/v1/profile')
+      .set('Referer', `${ALLOWED_ORIGIN}/profile`)
+      .send({ location: 'Mumbai, India' });
+    expect(refererPatch.status).toBe(200);
+
+    // Disallowed Origin, Origin: null, and disallowed Referer are rejected with 403
+    const badOriginPatch = await agent
+      .patch('/api/v1/profile')
+      .set('Origin', 'https://attacker.example')
+      .send({ location: 'Evil Town' });
+    expect(badOriginPatch.status).toBe(403);
+    expect(badOriginPatch.body.error.code).toBe('CSRF_ORIGIN_MISMATCH');
+
+    const nullOriginLogout = await agent
+      .post('/api/v1/auth/logout')
+      .set('Origin', 'null');
+    expect(nullOriginLogout.status).toBe(403);
+    expect(nullOriginLogout.body.error.code).toBe('CSRF_ORIGIN_MISMATCH');
+
+    const badRefererUpload = await agent
+      .post('/api/v1/profile/cv')
+      .set('Referer', 'https://attacker.example/exploit.html')
+      .attach('cv', pdfBuffer, { filename: 'cv.pdf', contentType: 'application/pdf' });
+    expect(badRefererUpload.status).toBe(403);
+    expect(badRefererUpload.body.error.code).toBe('CSRF_ORIGIN_MISMATCH');
+
+    // Cookie-authenticated state-changing requests missing BOTH Origin and Referer fail closed with 403
+    const missingOriginPatch = await agent
+      .patch('/api/v1/profile')
+      .send({ location: 'Headerless' });
+    expect(missingOriginPatch.status).toBe(403);
+    expect(missingOriginPatch.body.error.code).toBe('CSRF_ORIGIN_REQUIRED');
+
+    const missingOriginLogout = await agent.post('/api/v1/auth/logout');
+    expect(missingOriginLogout.status).toBe(403);
+    expect(missingOriginLogout.body.error.code).toBe('CSRF_ORIGIN_REQUIRED');
+
+    // Safe GET requests without Origin remain permitted
+    const safeGet = await agent.get('/api/v1/profile');
+    expect(safeGet.status).toBe(200);
+    expect(safeGet.body.data.location).toBe('Mumbai, India');
+  });
+
+  it('19. enforces 72-byte UTF-8 bcrypt password limit without silent truncation (M2.1)', async () => {
+    const { app } = createAuthTestApp();
+
+    // 73 ASCII bytes (>72) rejected on registration
+    const asciiTooLong = `A1${'x'.repeat(71)}`;
+    expect(Buffer.byteLength(asciiTooLong, 'utf8')).toBe(73);
+    const regAsciiFail = await request(app)
+      .post('/api/v1/auth/register')
+      .set('Origin', ALLOWED_ORIGIN)
+      .send({ email: 'ascii73@example.com', password: asciiTooLong });
+    expect(regAsciiFail.status).toBe(400);
+    expect(regAsciiFail.body.error.code).toBe('VALIDATION_ERROR');
+
+    // Multibyte UTF-8 password (20 chars, 75 bytes) rejected on registration and login
+    const multibyteTooLong = `A1b${'😀'.repeat(18)}`;
+    expect(multibyteTooLong.length).toBe(39);
+    expect(Buffer.byteLength(multibyteTooLong, 'utf8')).toBe(75);
+    const regMultiFail = await request(app)
+      .post('/api/v1/auth/register')
+      .set('Origin', ALLOWED_ORIGIN)
+      .send({ email: 'multi75@example.com', password: multibyteTooLong });
+    expect(regMultiFail.status).toBe(400);
+    expect(regMultiFail.body.error.code).toBe('VALIDATION_ERROR');
+
+    const loginMultiFail = await request(app)
+      .post('/api/v1/auth/login')
+      .set('Origin', ALLOWED_ORIGIN)
+      .send({ email: 'multi75@example.com', password: multibyteTooLong });
+    expect(loginMultiFail.status).toBe(400);
+    expect(loginMultiFail.body.error.code).toBe('VALIDATION_ERROR');
+
+    // Exact 72-byte multibyte password (4 ASCII bytes + 17 * 4-byte emojis = 72 bytes) succeeds
+    const exact72Bytes = `A1b2${'😀'.repeat(17)}`;
+    expect(Buffer.byteLength(exact72Bytes, 'utf8')).toBe(72);
+    const regExactOk = await request(app)
+      .post('/api/v1/auth/register')
+      .set('Origin', ALLOWED_ORIGIN)
+      .send({ email: 'exact72@example.com', password: exact72Bytes });
+    expect(regExactOk.status).toBe(201);
+
+    const loginExactOk = await request(app)
+      .post('/api/v1/auth/login')
+      .set('Origin', ALLOWED_ORIGIN)
+      .send({ email: 'exact72@example.com', password: exact72Bytes });
+    expect(loginExactOk.status).toBe(200);
+
+    // Direct helper guard also rejects >72 bytes
+    await expect(hashPassword(multibyteTooLong)).rejects.toThrow(/72 bytes/);
+    const validHash = await hashPassword(exact72Bytes);
+    expect(await verifyPassword(multibyteTooLong, validHash)).toBe(false);
+  });
+
+  it('20. synchronizes cookie maxAge directly with configured JWT_EXPIRES_IN (M2.1)', async () => {
+    const { app } = createAuthTestApp({ jwtExpiresIn: '2h' });
+
+    const regRes = await request(app)
+      .post('/api/v1/auth/register')
+      .set('Origin', ALLOWED_ORIGIN)
+      .send({
+        email: 'sync@example.com',
+        password: 'Password123',
+      });
+
+    expect(regRes.status).toBe(201);
+    const rawCookie = Array.isArray(regRes.headers['set-cookie'])
+      ? regRes.headers['set-cookie'].join('; ')
+      : String(regRes.headers['set-cookie']);
+    expect(rawCookie).toContain('Max-Age=7200');
+    expect(rawCookie).toContain('HttpOnly');
+    expect(rawCookie).toContain('SameSite=Lax');
+    expect(rawCookie).toContain('Path=/');
+
+    const token = extractCookieToken(regRes.headers['set-cookie']);
+    const decoded = jwt.verify(token, TEST_JWT_SECRET, {
+      algorithms: ['HS256'],
+    }) as jwt.JwtPayload;
+    expect(typeof decoded.iat).toBe('number');
+    expect(typeof decoded.exp).toBe('number');
+    expect((decoded.exp ?? 0) - (decoded.iat ?? 0)).toBe(7200);
+
+    const loginRes = await request(app)
+      .post('/api/v1/auth/login')
+      .set('Origin', ALLOWED_ORIGIN)
+      .send({
+        email: 'sync@example.com',
+        password: 'Password123',
+      });
+    expect(loginRes.status).toBe(200);
+    const loginCookie = Array.isArray(loginRes.headers['set-cookie'])
+      ? loginRes.headers['set-cookie'].join('; ')
+      : String(loginRes.headers['set-cookie']);
+    expect(loginCookie).toContain('Max-Age=7200');
   });
 });

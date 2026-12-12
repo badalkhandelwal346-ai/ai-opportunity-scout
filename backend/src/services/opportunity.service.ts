@@ -1,0 +1,650 @@
+import { prisma } from '../config/prisma.js';
+import { Prisma, type PrismaClient } from '../generated/prisma/client.js';
+import { BadRequestError, NotFoundError } from '../utils/appError.js';
+import {
+  areOpportunitiesCompatible,
+  buildCollisionFallbackDedupeKey,
+  computeOpportunityDedupeKey,
+  defaultSha256Hash,
+  type HashFunction,
+} from '../utils/opportunityDedupe.js';
+import {
+  evaluateOpportunityStatusTransition,
+  evaluateSourceRecordObservation,
+  type RunExecutionStatus,
+} from '../utils/opportunityStatus.js';
+import { normalizeApplicationUrl } from '../utils/urlNormalize.js';
+import {
+  createSourceDefinitionSchema,
+  listOpportunitiesQuerySchema,
+  normalizedOpportunityInputSchema,
+  type CreateSourceDefinitionInput,
+  type ListOpportunitiesQuery,
+  type NormalizedOpportunityInput,
+} from '../validators/opportunity.validator.js';
+
+const NEON_TRANSACTION_OPTIONS = {
+  maxWait: 15000,
+  timeout: 30000,
+};
+
+export const OPPORTUNITY_INCLUDE = {
+  skills: {
+    orderBy: { normalizedName: 'asc' },
+  },
+  sourceRecords: {
+    orderBy: { lastSeenAt: 'desc' },
+    select: {
+      id: true,
+      sourceId: true,
+      externalId: true,
+      sourceTitle: true,
+      sourceUrl: true,
+      sourcePublishedAt: true,
+      sourceUpdatedAt: true,
+      availability: true,
+      consecutiveMissingRuns: true,
+      firstSeenAt: true,
+      lastSeenAt: true,
+      source: {
+        select: {
+          id: true,
+          sourceKey: true,
+          name: true,
+          provider: true,
+        },
+      },
+    },
+  },
+} as const;
+
+function deduplicateSkills(
+  skills: string[],
+): Array<{ name: string; normalizedName: string }> {
+  const seen = new Map<string, { name: string; normalizedName: string }>();
+  for (const rawSkill of skills) {
+    const trimmed = rawSkill.trim();
+    if (!trimmed) continue;
+    const normalizedName = trimmed.toLowerCase();
+    if (!seen.has(normalizedName)) {
+      seen.set(normalizedName, { name: trimmed, normalizedName });
+    }
+  }
+  return Array.from(seen.values());
+}
+
+function toPrismaJsonValue(
+  payload: unknown,
+): Prisma.InputJsonValue | typeof Prisma.DbNull {
+  if (payload === null || payload === undefined) {
+    return Prisma.DbNull;
+  }
+  return payload as Prisma.InputJsonValue;
+}
+
+export async function createOrUpdateSourceDefinition(
+  rawInput: CreateSourceDefinitionInput | unknown,
+  db: PrismaClient = prisma,
+) {
+  const input = createSourceDefinitionSchema.parse(rawInput);
+
+  return db.sourceDefinition.upsert({
+    where: { sourceKey: input.sourceKey },
+    update: {
+      name: input.name,
+      provider: input.provider,
+      baseUrl: input.baseUrl,
+      boardUrl: input.boardUrl,
+      enabled: input.enabled,
+      pollIntervalMinutes: input.pollIntervalMinutes,
+      config: toPrismaJsonValue(input.config),
+    },
+    create: {
+      sourceKey: input.sourceKey,
+      name: input.name,
+      provider: input.provider,
+      baseUrl: input.baseUrl,
+      boardUrl: input.boardUrl,
+      enabled: input.enabled,
+      pollIntervalMinutes: input.pollIntervalMinutes,
+      config: toPrismaJsonValue(input.config),
+    },
+  });
+}
+
+export interface UpsertOpportunityOptions {
+  hashFn?: HashFunction;
+  now?: Date;
+}
+
+export interface UpsertOpportunityResult {
+  action: 'created' | 'updated' | 'merged_source';
+  collisionDisambiguated: boolean;
+  opportunity: Prisma.OpportunityGetPayload<{ include: typeof OPPORTUNITY_INCLUDE }>;
+}
+
+/**
+ * Atomically inserts or updates a normalized opportunity and its source provenance record.
+ *
+ * Strategy:
+ * 1. Validate with strict Zod schema (including compact `rawPayload` byte cap).
+ * 2. Check existing `(sourceId, externalId)` first — updates that linked canonical record cleanly.
+ * 3. Otherwise compute canonical `dedupeKey` (never title-only) and check for an existing
+ *    canonical record. If `areOpportunitiesCompatible` rejects a hash/URL collision, disambiguate
+ *    into a separate canonical record rather than silently merging incompatible opportunities.
+ * 4. Apply explicit status transition rules so CLOSED/EXPIRED opportunities are not silently
+ *    reopened merely by reappearing in a feed.
+ */
+export async function upsertOpportunityFromSource(
+  rawInput: NormalizedOpportunityInput | unknown,
+  db: PrismaClient = prisma,
+  options: UpsertOpportunityOptions = {},
+): Promise<UpsertOpportunityResult> {
+  const input = normalizedOpportunityInputSchema.parse(rawInput);
+  const now = options.now ?? new Date();
+
+  const source = await db.sourceDefinition.findUnique({
+    where: { id: input.sourceId },
+    select: { id: true, sourceKey: true },
+  });
+
+  if (!source) {
+    throw new NotFoundError(
+      `SourceDefinition "${input.sourceId}" was not found.`,
+      'SOURCE_NOT_FOUND',
+    );
+  }
+
+  const canonicalUrl = normalizeApplicationUrl(input.applicationUrl);
+  const dedupeResult = computeOpportunityDedupeKey(
+    {
+      sourceKey: source.sourceKey,
+      externalId: input.externalId,
+      title: input.title,
+      organization: input.organization,
+      applicationUrl: canonicalUrl,
+    },
+    options.hashFn,
+  );
+
+  const dedupedSkills = deduplicateSkills(input.skills);
+  const rawChecksum =
+    input.rawPayload !== null && input.rawPayload !== undefined
+      ? defaultSha256Hash(JSON.stringify(input.rawPayload))
+      : null;
+  const sourceTitle = input.sourceTitle ?? input.title;
+  const sourceUrl = input.sourceUrl ?? canonicalUrl;
+
+  return db.$transaction(async (tx) => {
+    const existingSourceRecord = await tx.opportunitySourceRecord.findUnique({
+      where: {
+        sourceId_externalId: {
+          sourceId: source.id,
+          externalId: input.externalId,
+        },
+      },
+      include: {
+        opportunity: {
+          select: {
+            id: true,
+            status: true,
+            statusReason: true,
+          },
+        },
+      },
+    });
+
+    if (existingSourceRecord) {
+      const transition = evaluateOpportunityStatusTransition({
+        currentStatus: existingSourceRecord.opportunity.status,
+        applicationDeadline: input.applicationDeadline,
+        now,
+        explicitClosureEvidence: input.explicitClosureEvidence,
+        explicitReopenEvidence: input.explicitReopenEvidence,
+      });
+
+      const updated = await tx.opportunity.update({
+        where: { id: existingSourceRecord.opportunityId },
+        data: {
+          title: input.title,
+          organization: input.organization,
+          category: input.category,
+          description: input.description,
+          applicationUrl: input.applicationUrl,
+          canonicalApplicationUrl: canonicalUrl,
+          countryCode: input.countryCode,
+          location: input.location,
+          workMode: input.workMode,
+          employmentType: input.employmentType,
+          eligibilityCriteria: input.eligibilityCriteria,
+          degreeRequirements: input.degreeRequirements,
+          graduationYears: input.graduationYears,
+          applicationDeadline: input.applicationDeadline,
+          sourceDeadlineText: input.sourceDeadlineText,
+          publishedAt: input.publishedAt,
+          lastVerifiedAt: input.lastVerifiedAt ?? now,
+          status: transition.nextStatus,
+          statusReason: transition.changed
+            ? transition.reason
+            : existingSourceRecord.opportunity.statusReason,
+          skills: {
+            deleteMany: {},
+            create: dedupedSkills,
+          },
+          sourceRecords: {
+            update: {
+              where: { id: existingSourceRecord.id },
+              data: {
+                sourceTitle,
+                sourceUrl,
+                sourcePublishedAt: input.publishedAt,
+                sourceUpdatedAt: input.sourceUpdatedAt,
+                rawPayload: toPrismaJsonValue(input.rawPayload),
+                rawChecksum,
+                availability: input.explicitClosureEvidence ? 'CLOSED' : 'ACTIVE',
+                consecutiveMissingRuns: 0,
+                lastSeenAt: now,
+              },
+            },
+          },
+        },
+        include: OPPORTUNITY_INCLUDE,
+      });
+
+      return {
+        action: 'updated',
+        collisionDisambiguated: false,
+        opportunity: updated,
+      };
+    }
+
+    const existingByDedupe = await tx.opportunity.findUnique({
+      where: { dedupeKey: dedupeResult.dedupeKey },
+      include: {
+        skills: {
+          select: {
+            name: true,
+            normalizedName: true,
+          },
+        },
+      },
+    });
+
+    let targetDedupeKey = dedupeResult.dedupeKey;
+    let collisionDisambiguated = false;
+
+    if (existingByDedupe) {
+      const compatible = areOpportunitiesCompatible(
+        {
+          title: existingByDedupe.title,
+          organization: existingByDedupe.organization,
+          canonicalApplicationUrl: existingByDedupe.canonicalApplicationUrl,
+        },
+        {
+          title: input.title,
+          organization: input.organization,
+          canonicalApplicationUrl: canonicalUrl,
+        },
+      );
+
+      if (compatible) {
+        const transition = evaluateOpportunityStatusTransition({
+          currentStatus: existingByDedupe.status,
+          applicationDeadline: input.applicationDeadline ?? existingByDedupe.applicationDeadline,
+          now,
+          explicitClosureEvidence: input.explicitClosureEvidence,
+          explicitReopenEvidence: input.explicitReopenEvidence,
+        });
+
+        const existingSkillSet = new Set(existingByDedupe.skills.map((s) => s.normalizedName));
+        const newSkillsToAdd = dedupedSkills.filter(
+          (skill) => !existingSkillSet.has(skill.normalizedName),
+        );
+
+        const merged = await tx.opportunity.update({
+          where: { id: existingByDedupe.id },
+          data: {
+            organization: existingByDedupe.organization ?? input.organization,
+            location: existingByDedupe.location ?? input.location,
+            eligibilityCriteria:
+              existingByDedupe.eligibilityCriteria ?? input.eligibilityCriteria,
+            applicationDeadline:
+              existingByDedupe.applicationDeadline ?? input.applicationDeadline,
+            sourceDeadlineText:
+              existingByDedupe.sourceDeadlineText ?? input.sourceDeadlineText,
+            publishedAt: existingByDedupe.publishedAt ?? input.publishedAt,
+            lastVerifiedAt: input.lastVerifiedAt ?? now,
+            status: transition.nextStatus,
+            statusReason: transition.changed
+              ? transition.reason
+              : existingByDedupe.statusReason,
+            ...(newSkillsToAdd.length > 0
+              ? {
+                  skills: {
+                    create: newSkillsToAdd,
+                  },
+                }
+              : {}),
+            sourceRecords: {
+              create: {
+                sourceId: source.id,
+                externalId: input.externalId,
+                sourceTitle,
+                sourceUrl,
+                sourcePublishedAt: input.publishedAt,
+                sourceUpdatedAt: input.sourceUpdatedAt,
+                rawPayload: toPrismaJsonValue(input.rawPayload),
+                rawChecksum,
+                availability: input.explicitClosureEvidence ? 'CLOSED' : 'ACTIVE',
+                consecutiveMissingRuns: 0,
+                firstSeenAt: now,
+                lastSeenAt: now,
+              },
+            },
+          },
+          include: OPPORTUNITY_INCLUDE,
+        });
+
+        return {
+          action: 'merged_source',
+          collisionDisambiguated: false,
+          opportunity: merged,
+        };
+      }
+
+      // Collision / incompatible posting on same dedupeKey: preserve existing record and isolate new one
+      targetDedupeKey = buildCollisionFallbackDedupeKey(
+        source.sourceKey,
+        input.externalId,
+        input.organization,
+        options.hashFn,
+      );
+      if (targetDedupeKey === dedupeResult.dedupeKey) {
+        targetDedupeKey = `${targetDedupeKey}:${defaultSha256Hash(`${source.sourceKey}|${input.externalId}`).slice(0, 12)}`;
+      }
+      collisionDisambiguated = true;
+    }
+
+    const initialTransition = evaluateOpportunityStatusTransition({
+      currentStatus: input.status,
+      applicationDeadline: input.applicationDeadline,
+      now,
+      explicitClosureEvidence: input.explicitClosureEvidence,
+      explicitReopenEvidence: false,
+    });
+
+    const created = await tx.opportunity.create({
+      data: {
+        dedupeKey: targetDedupeKey,
+        title: input.title,
+        organization: input.organization,
+        category: input.category,
+        description: input.description,
+        applicationUrl: input.applicationUrl,
+        canonicalApplicationUrl: canonicalUrl,
+        countryCode: input.countryCode,
+        location: input.location,
+        workMode: input.workMode,
+        employmentType: input.employmentType,
+        eligibilityCriteria: input.eligibilityCriteria,
+        degreeRequirements: input.degreeRequirements,
+        graduationYears: input.graduationYears,
+        applicationDeadline: input.applicationDeadline,
+        sourceDeadlineText: input.sourceDeadlineText,
+        publishedAt: input.publishedAt,
+        firstDiscoveredAt: now,
+        lastVerifiedAt: input.lastVerifiedAt ?? now,
+        status: initialTransition.nextStatus,
+        statusReason: initialTransition.changed
+          ? initialTransition.reason
+          : 'DISCOVERED_OPEN',
+        skills: {
+          create: dedupedSkills,
+        },
+        sourceRecords: {
+          create: {
+            sourceId: source.id,
+            externalId: input.externalId,
+            sourceTitle,
+            sourceUrl,
+            sourcePublishedAt: input.publishedAt,
+            sourceUpdatedAt: input.sourceUpdatedAt,
+            rawPayload: toPrismaJsonValue(input.rawPayload),
+            rawChecksum,
+            availability: input.explicitClosureEvidence ? 'CLOSED' : 'ACTIVE',
+            consecutiveMissingRuns: 0,
+            firstSeenAt: now,
+            lastSeenAt: now,
+          },
+        },
+      },
+      include: OPPORTUNITY_INCLUDE,
+    });
+
+    return {
+      action: 'created',
+      collisionDisambiguated,
+      opportunity: created,
+    };
+  }, NEON_TRANSACTION_OPTIONS);
+}
+
+export interface ListOpportunitiesResult {
+  items: Prisma.OpportunityGetPayload<{ include: typeof OPPORTUNITY_INCLUDE }>[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+export async function listOpportunities(
+  rawQuery: Partial<ListOpportunitiesQuery> | unknown = {},
+  db: PrismaClient = prisma,
+): Promise<ListOpportunitiesResult> {
+  const query = listOpportunitiesQuerySchema.parse(rawQuery ?? {});
+
+  const where: Prisma.OpportunityWhereInput = {
+    ...(query.category ? { category: query.category } : {}),
+    ...(query.countryCode ? { countryCode: query.countryCode } : {}),
+    ...(query.workMode ? { workMode: query.workMode } : {}),
+    ...(query.status ? { status: query.status } : {}),
+    ...(query.search
+      ? {
+          OR: [
+            { title: { contains: query.search, mode: 'insensitive' } },
+            { organization: { contains: query.search, mode: 'insensitive' } },
+          ],
+        }
+      : {}),
+  };
+
+  const skip = (query.page - 1) * query.limit;
+
+  const [items, total] = await Promise.all([
+    db.opportunity.findMany({
+      where,
+      include: OPPORTUNITY_INCLUDE,
+      orderBy: [{ publishedAt: 'desc' }, { firstDiscoveredAt: 'desc' }],
+      skip,
+      take: query.limit,
+    }),
+    db.opportunity.count({ where }),
+  ]);
+
+  return {
+    items,
+    total,
+    page: query.page,
+    limit: query.limit,
+    totalPages: total === 0 ? 0 : Math.ceil(total / query.limit),
+  };
+}
+
+export async function getOpportunityById(
+  id: string,
+  db: PrismaClient = prisma,
+) {
+  const trimmedId = id.trim();
+  if (!trimmedId) {
+    throw new BadRequestError('Opportunity ID is required.', 'INVALID_ID');
+  }
+
+  const opportunity = await db.opportunity.findUnique({
+    where: { id: trimmedId },
+    include: OPPORTUNITY_INCLUDE,
+  });
+
+  if (!opportunity) {
+    throw new NotFoundError('Opportunity not found.', 'OPPORTUNITY_NOT_FOUND');
+  }
+
+  return opportunity;
+}
+
+export interface ReconcileSourceRunInput {
+  runId: string;
+  sourceId: string;
+  status: Exclude<RunExecutionStatus, 'RUNNING'>;
+  completedCompletely: boolean;
+  fetchedCount: number;
+  createdCount: number;
+  updatedCount: number;
+  skippedCount: number;
+  failedCount: number;
+  seenExternalIds: string[];
+  errorSummary?: string | null;
+  missingThreshold?: number;
+  now?: Date;
+}
+
+/**
+ * Records final IngestionRun metrics and updates missing source-record availability
+ * ONLY when `status === 'SUCCESS'` and `completedCompletely === true`.
+ * Failed or partial runs never increment missing counters or close canonical opportunities.
+ */
+export async function reconcileSourceRunCompletion(
+  input: ReconcileSourceRunInput,
+  db: PrismaClient = prisma,
+) {
+  const now = input.now ?? new Date();
+  const isCompleteSuccess = input.status === 'SUCCESS' && input.completedCompletely;
+  const seenSet = new Set(input.seenExternalIds);
+
+  return db.$transaction(async (tx) => {
+    const source = await tx.sourceDefinition.findUnique({
+      where: { id: input.sourceId },
+      select: { id: true, consecutiveFailures: true },
+    });
+
+    if (!source) {
+      throw new NotFoundError(
+        `SourceDefinition "${input.sourceId}" was not found.`,
+        'SOURCE_NOT_FOUND',
+      );
+    }
+
+    const updatedRun = await tx.ingestionRun.update({
+      where: { id: input.runId },
+      data: {
+        finishedAt: now,
+        status: input.status,
+        completedCompletely: isCompleteSuccess,
+        fetchedCount: input.fetchedCount,
+        createdCount: input.createdCount,
+        updatedCount: input.updatedCount,
+        skippedCount: input.skippedCount,
+        failedCount: input.failedCount,
+        errorSummary: input.errorSummary ?? null,
+      },
+    });
+
+    await tx.sourceDefinition.update({
+      where: { id: input.sourceId },
+      data: {
+        lastAttemptedRunAt: now,
+        ...(isCompleteSuccess
+          ? {
+              lastSuccessfulRunAt: now,
+              consecutiveFailures: 0,
+              lastErrorSummary: null,
+            }
+          : {
+              consecutiveFailures: source.consecutiveFailures + 1,
+              lastErrorSummary: input.errorSummary ?? `Run finished with status ${input.status}`,
+            }),
+      },
+    });
+
+    let markedMissingCount = 0;
+
+    if (isCompleteSuccess) {
+      const existingRecords = await tx.opportunitySourceRecord.findMany({
+        where: {
+          sourceId: input.sourceId,
+          availability: 'ACTIVE',
+        },
+        select: {
+          id: true,
+          externalId: true,
+          availability: true,
+          consecutiveMissingRuns: true,
+        },
+      });
+
+      for (const record of existingRecords) {
+        if (seenSet.has(record.externalId)) {
+          continue;
+        }
+
+        const observation = evaluateSourceRecordObservation({
+          currentAvailability: record.availability,
+          currentConsecutiveMissingRuns: record.consecutiveMissingRuns,
+          runStatus: input.status,
+          completedCompletely: input.completedCompletely,
+          seenInRun: false,
+          missingThreshold: input.missingThreshold,
+        });
+
+        if (!observation.ignoredIncompleteRun) {
+          await tx.opportunitySourceRecord.update({
+            where: { id: record.id },
+            data: {
+              availability: observation.nextAvailability,
+              consecutiveMissingRuns: observation.nextConsecutiveMissingRuns,
+            },
+          });
+
+          if (observation.nextAvailability === 'MISSING') {
+            markedMissingCount += 1;
+          }
+        }
+      }
+    }
+
+    return {
+      run: updatedRun,
+      markedMissingCount,
+    };
+  }, NEON_TRANSACTION_OPTIONS);
+}
+
+export async function expirePassedDeadlines(
+  now: Date = new Date(),
+  db: PrismaClient = prisma,
+): Promise<number> {
+  const result = await db.opportunity.updateMany({
+    where: {
+      status: { in: ['OPEN', 'UNKNOWN'] },
+      applicationDeadline: {
+        not: null,
+        lte: now,
+      },
+    },
+    data: {
+      status: 'EXPIRED',
+      statusReason: 'DEADLINE_PASSED',
+    },
+  });
+
+  return result.count;
+}

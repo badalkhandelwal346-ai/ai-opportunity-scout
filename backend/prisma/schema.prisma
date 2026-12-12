@@ -200,3 +200,174 @@ model CompetitiveProgrammingProfile {
   @@unique([profileId, platform])
   @@index([profileId])
 }
+
+enum SourceProviderType {
+  GREENHOUSE
+  LEVER
+  ASHBY
+  SMARTRECRUITERS
+  USAJOBS
+  EURAXESS
+  RSS_ATOM
+  GITHUB_REPO
+  CURATED_PROGRAM
+  OTHER
+}
+
+enum IngestionRunStatus {
+  RUNNING
+  SUCCESS
+  PARTIAL
+  FAILED
+}
+
+enum OpportunityCategory {
+  INTERNSHIP
+  FELLOWSHIP
+  OTHER
+  UNKNOWN
+}
+
+enum OpportunityWorkMode {
+  REMOTE
+  ONSITE
+  HYBRID
+  UNKNOWN
+}
+
+enum OpportunityStatus {
+  OPEN
+  CLOSED
+  EXPIRED
+  UNKNOWN
+}
+
+enum SourceRecordAvailability {
+  ACTIVE
+  MISSING
+  CLOSED
+  ERROR
+}
+
+model SourceDefinition {
+  id                  String                   @id @default(cuid())
+  sourceKey           String                   @unique
+  name                String
+  provider            SourceProviderType
+  baseUrl             String?
+  boardUrl            String?
+  enabled             Boolean                  @default(true)
+  pollIntervalMinutes Int                      @default(360)
+  config              Json?
+  lastAttemptedRunAt  DateTime?
+  lastSuccessfulRunAt DateTime?
+  consecutiveFailures Int                      @default(0)
+  lastErrorSummary    String?
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
+
+  ingestionRuns       IngestionRun[]
+  sourceRecords       OpportunitySourceRecord[]
+
+  @@index([enabled, provider])
+  @@index([enabled, lastAttemptedRunAt])
+}
+
+model IngestionRun {
+  id                  String             @id @default(cuid())
+  sourceId            String
+  source              SourceDefinition   @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  startedAt           DateTime           @default(now())
+  finishedAt          DateTime?
+  status              IngestionRunStatus @default(RUNNING)
+  completedCompletely Boolean            @default(false)
+  fetchedCount        Int                @default(0)
+  createdCount        Int                @default(0)
+  updatedCount        Int                @default(0)
+  skippedCount        Int                @default(0)
+  failedCount         Int                @default(0)
+  errorSummary        String?
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  @@index([sourceId, startedAt])
+  @@index([status, completedCompletely])
+}
+
+model Opportunity {
+  id                      String                   @id @default(cuid())
+  dedupeKey               String                   @unique
+  title                   String
+  organization            String?
+  category                OpportunityCategory      @default(UNKNOWN)
+  description             String
+  applicationUrl          String
+  canonicalApplicationUrl String
+  countryCode             String                   @default("UNKNOWN")
+  location                String?
+  workMode                OpportunityWorkMode      @default(UNKNOWN)
+  employmentType          String?
+  eligibilityCriteria     String?
+  degreeRequirements      String[]                 @default([])
+  graduationYears         Int[]                    @default([])
+  applicationDeadline     DateTime?
+  sourceDeadlineText      String?
+  publishedAt             DateTime?
+  firstDiscoveredAt       DateTime                 @default(now())
+  lastVerifiedAt          DateTime?
+  status                  OpportunityStatus        @default(OPEN)
+  statusReason            String?
+  createdAt               DateTime                 @default(now())
+  updatedAt               DateTime                 @updatedAt
+
+  skills                  OpportunitySkill[]
+  sourceRecords           OpportunitySourceRecord[]
+
+  @@index([canonicalApplicationUrl])
+  @@index([status, category])
+  @@index([countryCode, status])
+  @@index([applicationDeadline])
+  @@index([firstDiscoveredAt])
+  @@index([workMode, status])
+}
+
+model OpportunitySkill {
+  id             String      @id @default(cuid())
+  opportunityId  String
+  name           String
+  normalizedName String
+  createdAt      DateTime    @default(now())
+
+  opportunity    Opportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+
+  @@unique([opportunityId, normalizedName])
+  @@index([opportunityId])
+  @@index([normalizedName])
+}
+
+model OpportunitySourceRecord {
+  id                     String                   @id @default(cuid())
+  opportunityId          String
+  sourceId               String
+  externalId             String
+  sourceTitle            String
+  sourceUrl              String
+  sourcePublishedAt      DateTime?
+  sourceUpdatedAt        DateTime?
+  rawPayload             Json?
+  rawChecksum            String?
+  availability           SourceRecordAvailability @default(ACTIVE)
+  consecutiveMissingRuns Int                      @default(0)
+  firstSeenAt            DateTime                 @default(now())
+  lastSeenAt             DateTime                 @default(now())
+  createdAt              DateTime                 @default(now())
+  updatedAt              DateTime                 @updatedAt
+
+  opportunity            Opportunity              @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  source                 SourceDefinition         @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceId, externalId])
+  @@index([opportunityId])
+  @@index([sourceId, availability])
+  @@index([lastSeenAt])
+}

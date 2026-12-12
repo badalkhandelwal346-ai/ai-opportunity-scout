@@ -1,4 +1,4 @@
-import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { Prisma, type PrismaClient } from '../../src/generated/prisma/client.js';
 import type { ExtractedProfileInput } from '../../src/validators/profile.validator.js';
 
 interface StoredUserRecord {
@@ -119,6 +119,95 @@ interface StoredProfileRecord {
   }>;
 }
 
+interface StoredSourceDefinitionRecord {
+  id: string;
+  sourceKey: string;
+  name: string;
+  provider: string;
+  baseUrl: string | null;
+  boardUrl: string | null;
+  enabled: boolean;
+  pollIntervalMinutes: number;
+  config: unknown;
+  lastAttemptedRunAt: Date | null;
+  lastSuccessfulRunAt: Date | null;
+  consecutiveFailures: number;
+  lastErrorSummary: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+interface StoredIngestionRunRecord {
+  id: string;
+  sourceId: string;
+  startedAt: Date;
+  finishedAt: Date | null;
+  status: string;
+  completedCompletely: boolean;
+  fetchedCount: number;
+  createdCount: number;
+  updatedCount: number;
+  skippedCount: number;
+  failedCount: number;
+  errorSummary: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+interface StoredOpportunitySkillRecord {
+  id: string;
+  opportunityId: string;
+  name: string;
+  normalizedName: string;
+  createdAt: Date;
+}
+
+interface StoredOpportunitySourceRecord {
+  id: string;
+  opportunityId: string;
+  sourceId: string;
+  externalId: string;
+  sourceTitle: string;
+  sourceUrl: string;
+  sourcePublishedAt: Date | null;
+  sourceUpdatedAt: Date | null;
+  rawPayload: unknown;
+  rawChecksum: string | null;
+  availability: string;
+  consecutiveMissingRuns: number;
+  firstSeenAt: Date;
+  lastSeenAt: Date;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+interface StoredOpportunityRecord {
+  id: string;
+  dedupeKey: string;
+  title: string;
+  organization: string | null;
+  category: string;
+  description: string;
+  applicationUrl: string;
+  canonicalApplicationUrl: string;
+  countryCode: string;
+  location: string | null;
+  workMode: string;
+  employmentType: string | null;
+  eligibilityCriteria: string | null;
+  degreeRequirements: string[];
+  graduationYears: number[];
+  applicationDeadline: Date | null;
+  sourceDeadlineText: string | null;
+  publishedAt: Date | null;
+  firstDiscoveredAt: Date;
+  lastVerifiedAt: Date | null;
+  status: string;
+  statusReason: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 /**
  * Controlled in-memory Prisma test double so database service tests never mutate
  * an external development or production database.
@@ -127,11 +216,32 @@ export function createInMemoryPrismaMock(): {
   client: PrismaClient;
   getProfiles: () => StoredProfileRecord[];
   getUsers: () => StoredUserRecord[];
+  getSources: () => StoredSourceDefinitionRecord[];
+  getIngestionRuns: () => StoredIngestionRunRecord[];
+  getOpportunities: () => StoredOpportunityRecord[];
+  getOpportunitySkills: () => StoredOpportunitySkillRecord[];
+  getOpportunitySourceRecords: () => StoredOpportunitySourceRecord[];
 } {
   let idSeq = 1;
   const nextId = (prefix: string) => `${prefix}_${idSeq++}`;
   const users: StoredUserRecord[] = [];
   const profiles: StoredProfileRecord[] = [];
+  const sources: StoredSourceDefinitionRecord[] = [];
+  const ingestionRuns: StoredIngestionRunRecord[] = [];
+  const opportunities: StoredOpportunityRecord[] = [];
+  const opportunitySkills: StoredOpportunitySkillRecord[] = [];
+  const opportunitySourceRecords: StoredOpportunitySourceRecord[] = [];
+
+  const makeP2002 = (fields: string) => {
+    const err = new Error(`Unique constraint failed on the fields: (${fields})`) as Error & {
+      code: string;
+    };
+    err.code = 'P2002';
+    return err;
+  };
+
+  const normalizeDbJson = (val: unknown): unknown =>
+    val === Prisma.DbNull || val === undefined ? null : structuredClone(val);
 
   const cloneUser = (u: StoredUserRecord): StoredUserRecord => structuredClone(u);
   const cloneProfile = (p: StoredProfileRecord): StoredProfileRecord => structuredClone(p);
@@ -445,21 +555,492 @@ export function createInMemoryPrismaMock(): {
     },
   };
 
+  const sourceDefinitionDelegate = {
+    async upsert(args: {
+      where: { sourceKey: string };
+      create: Record<string, unknown>;
+      update: Record<string, unknown>;
+    }) {
+      const existing = sources.find((s) => s.sourceKey === args.where.sourceKey);
+      const now = new Date();
+      if (existing) {
+        Object.assign(existing, {
+          name: (args.update.name as string) ?? existing.name,
+          provider: (args.update.provider as string) ?? existing.provider,
+          baseUrl: 'baseUrl' in args.update ? (args.update.baseUrl as string | null) : existing.baseUrl,
+          boardUrl:
+            'boardUrl' in args.update ? (args.update.boardUrl as string | null) : existing.boardUrl,
+          enabled: 'enabled' in args.update ? Boolean(args.update.enabled) : existing.enabled,
+          pollIntervalMinutes:
+            'pollIntervalMinutes' in args.update
+              ? Number(args.update.pollIntervalMinutes)
+              : existing.pollIntervalMinutes,
+          config: 'config' in args.update ? normalizeDbJson(args.update.config) : existing.config,
+          updatedAt: now,
+        });
+        return structuredClone(existing);
+      }
+
+      const record: StoredSourceDefinitionRecord = {
+        id: nextId('src'),
+        sourceKey: String(args.create.sourceKey),
+        name: String(args.create.name),
+        provider: String(args.create.provider),
+        baseUrl: (args.create.baseUrl as string | null) ?? null,
+        boardUrl: (args.create.boardUrl as string | null) ?? null,
+        enabled: args.create.enabled !== undefined ? Boolean(args.create.enabled) : true,
+        pollIntervalMinutes: Number(args.create.pollIntervalMinutes ?? 360),
+        config: normalizeDbJson(args.create.config),
+        lastAttemptedRunAt: null,
+        lastSuccessfulRunAt: null,
+        consecutiveFailures: 0,
+        lastErrorSummary: null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      sources.push(record);
+      return structuredClone(record);
+    },
+
+    async findUnique(args: { where: { id?: string; sourceKey?: string }; select?: Record<string, boolean> }) {
+      const match = sources.find((s) =>
+        args.where.id !== undefined ? s.id === args.where.id : s.sourceKey === args.where.sourceKey,
+      );
+      if (!match) return null;
+      if (!args.select) return structuredClone(match);
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(args.select)) {
+        if (v) out[k] = structuredClone(match[k as keyof StoredSourceDefinitionRecord]);
+      }
+      return out;
+    },
+
+    async update(args: { where: { id: string }; data: Record<string, unknown> }) {
+      const target = sources.find((s) => s.id === args.where.id);
+      if (!target) throw new Error(`SourceDefinition ${args.where.id} not found`);
+      Object.assign(target, args.data, { updatedAt: new Date() });
+      return structuredClone(target);
+    },
+  };
+
+  const ingestionRunDelegate = {
+    async create(args: { data: Record<string, unknown> }) {
+      const now = new Date();
+      const record: StoredIngestionRunRecord = {
+        id: nextId('run'),
+        sourceId: String(args.data.sourceId),
+        startedAt: (args.data.startedAt as Date) ?? now,
+        finishedAt: (args.data.finishedAt as Date | null) ?? null,
+        status: String(args.data.status ?? 'RUNNING'),
+        completedCompletely: Boolean(args.data.completedCompletely ?? false),
+        fetchedCount: Number(args.data.fetchedCount ?? 0),
+        createdCount: Number(args.data.createdCount ?? 0),
+        updatedCount: Number(args.data.updatedCount ?? 0),
+        skippedCount: Number(args.data.skippedCount ?? 0),
+        failedCount: Number(args.data.failedCount ?? 0),
+        errorSummary: (args.data.errorSummary as string | null) ?? null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      ingestionRuns.push(record);
+      return structuredClone(record);
+    },
+
+    async update(args: { where: { id: string }; data: Record<string, unknown> }) {
+      const target = ingestionRuns.find((r) => r.id === args.where.id);
+      if (!target) throw new Error(`IngestionRun ${args.where.id} not found`);
+      Object.assign(target, args.data, { updatedAt: new Date() });
+      return structuredClone(target);
+    },
+  };
+
+  const hydrateOpportunity = (opp: StoredOpportunityRecord) => {
+    const skills = opportunitySkills
+      .filter((s) => s.opportunityId === opp.id)
+      .sort((a, b) => a.normalizedName.localeCompare(b.normalizedName))
+      .map((s) => structuredClone(s));
+
+    const sourceRecords = opportunitySourceRecords
+      .filter((sr) => sr.opportunityId === opp.id)
+      .sort((a, b) => b.lastSeenAt.getTime() - a.lastSeenAt.getTime())
+      .map((sr) => {
+        const src = sources.find((s) => s.id === sr.sourceId);
+        return {
+          ...structuredClone(sr),
+          source: src
+            ? {
+                id: src.id,
+                sourceKey: src.sourceKey,
+                name: src.name,
+                provider: src.provider,
+              }
+            : null,
+        };
+      });
+
+    return {
+      ...structuredClone(opp),
+      skills,
+      sourceRecords,
+    };
+  };
+
+  const addSkillsForOpportunity = (
+    opportunityId: string,
+    items: Array<{ name: string; normalizedName: string }>,
+  ) => {
+    const now = new Date();
+    for (const item of items) {
+      if (
+        opportunitySkills.some(
+          (s) => s.opportunityId === opportunityId && s.normalizedName === item.normalizedName,
+        )
+      ) {
+        throw makeP2002('opportunityId, normalizedName');
+      }
+      opportunitySkills.push({
+        id: nextId('oskill'),
+        opportunityId,
+        name: item.name,
+        normalizedName: item.normalizedName,
+        createdAt: now,
+      });
+    }
+  };
+
+  const addSourceRecordForOpportunity = (
+    opportunityId: string,
+    srData: Record<string, unknown>,
+  ) => {
+    const sourceId = String(srData.sourceId);
+    const externalId = String(srData.externalId);
+    if (
+      opportunitySourceRecords.some(
+        (sr) => sr.sourceId === sourceId && sr.externalId === externalId,
+      )
+    ) {
+      throw makeP2002('sourceId, externalId');
+    }
+    const now = new Date();
+    opportunitySourceRecords.push({
+      id: nextId('osr'),
+      opportunityId,
+      sourceId,
+      externalId,
+      sourceTitle: String(srData.sourceTitle),
+      sourceUrl: String(srData.sourceUrl),
+      sourcePublishedAt: (srData.sourcePublishedAt as Date | null) ?? null,
+      sourceUpdatedAt: (srData.sourceUpdatedAt as Date | null) ?? null,
+      rawPayload: normalizeDbJson(srData.rawPayload),
+      rawChecksum: (srData.rawChecksum as string | null) ?? null,
+      availability: String(srData.availability ?? 'ACTIVE'),
+      consecutiveMissingRuns: Number(srData.consecutiveMissingRuns ?? 0),
+      firstSeenAt: (srData.firstSeenAt as Date) ?? now,
+      lastSeenAt: (srData.lastSeenAt as Date) ?? now,
+      createdAt: now,
+      updatedAt: now,
+    });
+  };
+
+  const matchesOpportunityWhere = (
+    opp: StoredOpportunityRecord,
+    where?: Record<string, unknown>,
+  ): boolean => {
+    if (!where) return true;
+    if (where.category && opp.category !== where.category) return false;
+    if (where.countryCode && opp.countryCode !== where.countryCode) return false;
+    if (where.workMode && opp.workMode !== where.workMode) return false;
+    if (where.status && typeof where.status === 'string' && opp.status !== where.status) {
+      return false;
+    }
+    if (
+      where.status &&
+      typeof where.status === 'object' &&
+      where.status !== null &&
+      'in' in where.status
+    ) {
+      const allowed = (where.status as { in: string[] }).in;
+      if (!allowed.includes(opp.status)) return false;
+    }
+    if (
+      where.applicationDeadline &&
+      typeof where.applicationDeadline === 'object' &&
+      where.applicationDeadline !== null
+    ) {
+      const dlFilter = where.applicationDeadline as { not?: null; lte?: Date };
+      if (dlFilter.not === null && opp.applicationDeadline === null) return false;
+      if (
+        dlFilter.lte &&
+        (opp.applicationDeadline === null || opp.applicationDeadline > dlFilter.lte)
+      ) {
+        return false;
+      }
+    }
+    if (Array.isArray(where.OR)) {
+      const orMatched = (where.OR as Array<Record<string, { contains?: string }>>).some((clause) => {
+        if (clause.title?.contains) {
+          return opp.title.toLowerCase().includes(clause.title.contains.toLowerCase());
+        }
+        if (clause.organization?.contains) {
+          return (opp.organization ?? '')
+            .toLowerCase()
+            .includes(clause.organization.contains.toLowerCase());
+        }
+        return false;
+      });
+      if (!orMatched) return false;
+    }
+    return true;
+  };
+
+  const opportunityDelegate = {
+    async findUnique(args: { where: { id?: string; dedupeKey?: string }; include?: unknown }) {
+      const match = opportunities.find((o) =>
+        args.where.id !== undefined ? o.id === args.where.id : o.dedupeKey === args.where.dedupeKey,
+      );
+      if (!match) return null;
+      return hydrateOpportunity(match);
+    },
+
+    async findMany(args?: {
+      where?: Record<string, unknown>;
+      skip?: number;
+      take?: number;
+    }) {
+      const filtered = opportunities
+        .filter((o) => matchesOpportunityWhere(o, args?.where))
+        .sort((a, b) => {
+          const aPub = a.publishedAt?.getTime() ?? 0;
+          const bPub = b.publishedAt?.getTime() ?? 0;
+          if (bPub !== aPub) return bPub - aPub;
+          return b.firstDiscoveredAt.getTime() - a.firstDiscoveredAt.getTime();
+        });
+      const skip = args?.skip ?? 0;
+      const take = args?.take ?? filtered.length;
+      return filtered.slice(skip, skip + take).map(hydrateOpportunity);
+    },
+
+    async count(args?: { where?: Record<string, unknown> }) {
+      return opportunities.filter((o) => matchesOpportunityWhere(o, args?.where)).length;
+    },
+
+    async create(args: { data: Record<string, unknown> }) {
+      const dedupeKey = String(args.data.dedupeKey);
+      if (opportunities.some((o) => o.dedupeKey === dedupeKey)) {
+        throw makeP2002('dedupeKey');
+      }
+      const now = new Date();
+      const id = nextId('opp');
+      const record: StoredOpportunityRecord = {
+        id,
+        dedupeKey,
+        title: String(args.data.title),
+        organization: (args.data.organization as string | null) ?? null,
+        category: String(args.data.category ?? 'UNKNOWN'),
+        description: String(args.data.description),
+        applicationUrl: String(args.data.applicationUrl),
+        canonicalApplicationUrl: String(args.data.canonicalApplicationUrl),
+        countryCode: String(args.data.countryCode ?? 'UNKNOWN'),
+        location: (args.data.location as string | null) ?? null,
+        workMode: String(args.data.workMode ?? 'UNKNOWN'),
+        employmentType: (args.data.employmentType as string | null) ?? null,
+        eligibilityCriteria: (args.data.eligibilityCriteria as string | null) ?? null,
+        degreeRequirements: [...((args.data.degreeRequirements as string[]) ?? [])],
+        graduationYears: [...((args.data.graduationYears as number[]) ?? [])],
+        applicationDeadline: (args.data.applicationDeadline as Date | null) ?? null,
+        sourceDeadlineText: (args.data.sourceDeadlineText as string | null) ?? null,
+        publishedAt: (args.data.publishedAt as Date | null) ?? null,
+        firstDiscoveredAt: (args.data.firstDiscoveredAt as Date) ?? now,
+        lastVerifiedAt: (args.data.lastVerifiedAt as Date | null) ?? null,
+        status: String(args.data.status ?? 'OPEN'),
+        statusReason: (args.data.statusReason as string | null) ?? null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      opportunities.push(record);
+
+      const skillsCreate = (args.data.skills as { create?: Array<{ name: string; normalizedName: string }> })?.create;
+      if (skillsCreate) {
+        addSkillsForOpportunity(id, skillsCreate);
+      }
+
+      const srCreate = (args.data.sourceRecords as { create?: Record<string, unknown> })?.create;
+      if (srCreate) {
+        addSourceRecordForOpportunity(id, srCreate);
+      }
+
+      return hydrateOpportunity(record);
+    },
+
+    async update(args: { where: { id: string }; data: Record<string, unknown> }) {
+      const target = opportunities.find((o) => o.id === args.where.id);
+      if (!target) throw new Error(`Opportunity ${args.where.id} not found`);
+
+      const scalarFields = [
+        'title',
+        'organization',
+        'category',
+        'description',
+        'applicationUrl',
+        'canonicalApplicationUrl',
+        'countryCode',
+        'location',
+        'workMode',
+        'employmentType',
+        'eligibilityCriteria',
+        'degreeRequirements',
+        'graduationYears',
+        'applicationDeadline',
+        'sourceDeadlineText',
+        'publishedAt',
+        'lastVerifiedAt',
+        'status',
+        'statusReason',
+      ] as const;
+
+      for (const field of scalarFields) {
+        if (field in args.data && args.data[field] !== undefined) {
+          (target as unknown as Record<string, unknown>)[field] = structuredClone(args.data[field]);
+        }
+      }
+      target.updatedAt = new Date();
+
+      const skillsOp = args.data.skills as {
+        deleteMany?: Record<string, unknown>;
+        create?: Array<{ name: string; normalizedName: string }>;
+      } | undefined;
+
+      if (skillsOp?.deleteMany) {
+        for (let i = opportunitySkills.length - 1; i >= 0; i -= 1) {
+          if (opportunitySkills[i]?.opportunityId === target.id) {
+            opportunitySkills.splice(i, 1);
+          }
+        }
+      }
+      if (skillsOp?.create) {
+        addSkillsForOpportunity(target.id, skillsOp.create);
+      }
+
+      const srOp = args.data.sourceRecords as {
+        update?: { where: { id: string }; data: Record<string, unknown> };
+        create?: Record<string, unknown>;
+      } | undefined;
+      if (srOp?.update) {
+        const srTarget = opportunitySourceRecords.find((sr) => sr.id === srOp.update?.where.id);
+        if (srTarget) {
+          Object.assign(srTarget, {
+            ...srOp.update.data,
+            rawPayload:
+              'rawPayload' in srOp.update.data
+                ? normalizeDbJson(srOp.update.data.rawPayload)
+                : srTarget.rawPayload,
+            updatedAt: new Date(),
+          });
+        }
+      }
+      if (srOp?.create) {
+        addSourceRecordForOpportunity(target.id, srOp.create);
+      }
+
+      return hydrateOpportunity(target);
+    },
+
+    async updateMany(args: { where?: Record<string, unknown>; data: Record<string, unknown> }) {
+      let count = 0;
+      for (const opp of opportunities) {
+        if (matchesOpportunityWhere(opp, args.where)) {
+          Object.assign(opp, args.data, { updatedAt: new Date() });
+          count += 1;
+        }
+      }
+      return { count };
+    },
+  };
+
+  const opportunitySourceRecordDelegate = {
+    async findUnique(args: {
+      where: { sourceId_externalId?: { sourceId: string; externalId: string } };
+      include?: { opportunity?: boolean | { select?: Record<string, boolean> } };
+    }) {
+      const key = args.where.sourceId_externalId;
+      if (!key) return null;
+      const match = opportunitySourceRecords.find(
+        (sr) => sr.sourceId === key.sourceId && sr.externalId === key.externalId,
+      );
+      if (!match) return null;
+      const opp = opportunities.find((o) => o.id === match.opportunityId) ?? null;
+      return {
+        ...structuredClone(match),
+        ...(args.include?.opportunity ? { opportunity: opp ? structuredClone(opp) : null } : {}),
+      };
+    },
+
+    async findMany(args?: { where?: { sourceId?: string; availability?: string } }) {
+      return opportunitySourceRecords
+        .filter((sr) => {
+          if (args?.where?.sourceId && sr.sourceId !== args.where.sourceId) return false;
+          if (args?.where?.availability && sr.availability !== args.where.availability) return false;
+          return true;
+        })
+        .map((sr) => structuredClone(sr));
+    },
+
+    async update(args: { where: { id: string }; data: Record<string, unknown> }) {
+      const target = opportunitySourceRecords.find((sr) => sr.id === args.where.id);
+      if (!target) throw new Error(`OpportunitySourceRecord ${args.where.id} not found`);
+      Object.assign(target, args.data, { updatedAt: new Date() });
+      return structuredClone(target);
+    },
+  };
+
   const txClient = {
     user: userDelegate,
     profile: profileDelegate,
+    sourceDefinition: sourceDefinitionDelegate,
+    ingestionRun: ingestionRunDelegate,
+    opportunity: opportunityDelegate,
+    opportunitySourceRecord: opportunitySourceRecordDelegate,
     async $transaction<T>(
-      fn: (tx: { user: typeof userDelegate; profile: typeof profileDelegate }) => Promise<T>,
+      fn: (tx: {
+        user: typeof userDelegate;
+        profile: typeof profileDelegate;
+        sourceDefinition: typeof sourceDefinitionDelegate;
+        ingestionRun: typeof ingestionRunDelegate;
+        opportunity: typeof opportunityDelegate;
+        opportunitySourceRecord: typeof opportunitySourceRecordDelegate;
+      }) => Promise<T>,
     ): Promise<T> {
       const userSnapshot = structuredClone(users);
       const profileSnapshot = structuredClone(profiles);
+      const sourceSnapshot = structuredClone(sources);
+      const runSnapshot = structuredClone(ingestionRuns);
+      const oppSnapshot = structuredClone(opportunities);
+      const oppSkillSnapshot = structuredClone(opportunitySkills);
+      const oppSrSnapshot = structuredClone(opportunitySourceRecords);
       try {
-        return await fn({ user: userDelegate, profile: profileDelegate });
+        return await fn({
+          user: userDelegate,
+          profile: profileDelegate,
+          sourceDefinition: sourceDefinitionDelegate,
+          ingestionRun: ingestionRunDelegate,
+          opportunity: opportunityDelegate,
+          opportunitySourceRecord: opportunitySourceRecordDelegate,
+        });
       } catch (error) {
         users.length = 0;
         users.push(...userSnapshot);
         profiles.length = 0;
         profiles.push(...profileSnapshot);
+        sources.length = 0;
+        sources.push(...sourceSnapshot);
+        ingestionRuns.length = 0;
+        ingestionRuns.push(...runSnapshot);
+        opportunities.length = 0;
+        opportunities.push(...oppSnapshot);
+        opportunitySkills.length = 0;
+        opportunitySkills.push(...oppSkillSnapshot);
+        opportunitySourceRecords.length = 0;
+        opportunitySourceRecords.push(...oppSrSnapshot);
         throw error;
       }
     },
@@ -469,5 +1050,10 @@ export function createInMemoryPrismaMock(): {
     client: txClient as unknown as PrismaClient,
     getProfiles: () => profiles.map(cloneProfile),
     getUsers: () => users.map(cloneUser),
+    getSources: () => sources.map((s) => structuredClone(s)),
+    getIngestionRuns: () => ingestionRuns.map((r) => structuredClone(r)),
+    getOpportunities: () => opportunities.map((o) => structuredClone(o)),
+    getOpportunitySkills: () => opportunitySkills.map((s) => structuredClone(s)),
+    getOpportunitySourceRecords: () => opportunitySourceRecords.map((sr) => structuredClone(sr)),
   };
 }
