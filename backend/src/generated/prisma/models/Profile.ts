@@ -26,6 +26,7 @@ export type AggregateProfile = {
 
 export type ProfileMinAggregateOutputType = {
   id: string | null
+  userId: string | null
   fullName: string | null
   email: string | null
   phone: string | null
@@ -38,6 +39,7 @@ export type ProfileMinAggregateOutputType = {
 
 export type ProfileMaxAggregateOutputType = {
   id: string | null
+  userId: string | null
   fullName: string | null
   email: string | null
   phone: string | null
@@ -50,6 +52,7 @@ export type ProfileMaxAggregateOutputType = {
 
 export type ProfileCountAggregateOutputType = {
   id: number
+  userId: number
   fullName: number
   email: number
   phone: number
@@ -64,6 +67,7 @@ export type ProfileCountAggregateOutputType = {
 
 export type ProfileMinAggregateInputType = {
   id?: true
+  userId?: true
   fullName?: true
   email?: true
   phone?: true
@@ -76,6 +80,7 @@ export type ProfileMinAggregateInputType = {
 
 export type ProfileMaxAggregateInputType = {
   id?: true
+  userId?: true
   fullName?: true
   email?: true
   phone?: true
@@ -88,6 +93,7 @@ export type ProfileMaxAggregateInputType = {
 
 export type ProfileCountAggregateInputType = {
   id?: true
+  userId?: true
   fullName?: true
   email?: true
   phone?: true
@@ -173,6 +179,7 @@ export type ProfileGroupByArgs<ExtArgs extends runtime.Types.Extensions.Internal
 
 export type ProfileGroupByOutputType = {
   id: string
+  userId: string
   fullName: string | null
   email: string | null
   phone: string | null
@@ -206,6 +213,7 @@ export type ProfileWhereInput = {
   OR?: Prisma.ProfileWhereInput[]
   NOT?: Prisma.ProfileWhereInput | Prisma.ProfileWhereInput[]
   id?: Prisma.StringFilter<"Profile"> | string
+  userId?: Prisma.StringFilter<"Profile"> | string
   fullName?: Prisma.StringNullableFilter<"Profile"> | string | null
   email?: Prisma.StringNullableFilter<"Profile"> | string | null
   phone?: Prisma.StringNullableFilter<"Profile"> | string | null
@@ -214,6 +222,7 @@ export type ProfileWhereInput = {
   summary?: Prisma.StringNullableFilter<"Profile"> | string | null
   createdAt?: Prisma.DateTimeFilter<"Profile"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"Profile"> | Date | string
+  user?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   educations?: Prisma.EducationListRelationFilter
   skills?: Prisma.SkillListRelationFilter
   projects?: Prisma.ProjectListRelationFilter
@@ -229,6 +238,7 @@ export type ProfileWhereInput = {
 
 export type ProfileOrderByWithRelationInput = {
   id?: Prisma.SortOrder
+  userId?: Prisma.SortOrder
   fullName?: Prisma.SortOrderInput | Prisma.SortOrder
   email?: Prisma.SortOrderInput | Prisma.SortOrder
   phone?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -237,6 +247,7 @@ export type ProfileOrderByWithRelationInput = {
   summary?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
+  user?: Prisma.UserOrderByWithRelationInput
   educations?: Prisma.EducationOrderByRelationAggregateInput
   skills?: Prisma.SkillOrderByRelationAggregateInput
   projects?: Prisma.ProjectOrderByRelationAggregateInput
@@ -252,6 +263,7 @@ export type ProfileOrderByWithRelationInput = {
 
 export type ProfileWhereUniqueInput = Prisma.AtLeast<{
   id?: string
+  userId?: string
   AND?: Prisma.ProfileWhereInput | Prisma.ProfileWhereInput[]
   OR?: Prisma.ProfileWhereInput[]
   NOT?: Prisma.ProfileWhereInput | Prisma.ProfileWhereInput[]
@@ -263,6 +275,7 @@ export type ProfileWhereUniqueInput = Prisma.AtLeast<{
   summary?: Prisma.StringNullableFilter<"Profile"> | string | null
   createdAt?: Prisma.DateTimeFilter<"Profile"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"Profile"> | Date | string
+  user?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   educations?: Prisma.EducationListRelationFilter
   skills?: Prisma.SkillListRelationFilter
   projects?: Prisma.ProjectListRelationFilter
@@ -274,10 +287,11 @@ export type ProfileWhereUniqueInput = Prisma.AtLeast<{
   leadershipRoles?: Prisma.LeadershipRoleListRelationFilter
   extracurriculars?: Prisma.ExtracurricularActivityListRelationFilter
   competitiveProfiles?: Prisma.CompetitiveProgrammingProfileListRelationFilter
-}, "id">
+}, "id" | "userId">
 
 export type ProfileOrderByWithAggregationInput = {
   id?: Prisma.SortOrder
+  userId?: Prisma.SortOrder
   fullName?: Prisma.SortOrderInput | Prisma.SortOrder
   email?: Prisma.SortOrderInput | Prisma.SortOrder
   phone?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -296,6 +310,7 @@ export type ProfileScalarWhereWithAggregatesInput = {
   OR?: Prisma.ProfileScalarWhereWithAggregatesInput[]
   NOT?: Prisma.ProfileScalarWhereWithAggregatesInput | Prisma.ProfileScalarWhereWithAggregatesInput[]
   id?: Prisma.StringWithAggregatesFilter<"Profile"> | string
+  userId?: Prisma.StringWithAggregatesFilter<"Profile"> | string
   fullName?: Prisma.StringNullableWithAggregatesFilter<"Profile"> | string | null
   email?: Prisma.StringNullableWithAggregatesFilter<"Profile"> | string | null
   phone?: Prisma.StringNullableWithAggregatesFilter<"Profile"> | string | null
@@ -316,6 +331,7 @@ export type ProfileCreateInput = {
   summary?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  user: Prisma.UserCreateNestedOneWithoutProfileInput
   educations?: Prisma.EducationCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectCreateNestedManyWithoutProfileInput
@@ -331,6 +347,7 @@ export type ProfileCreateInput = {
 
 export type ProfileUncheckedCreateInput = {
   id?: string
+  userId: string
   fullName?: string | null
   email?: string | null
   phone?: string | null
@@ -362,6 +379,7 @@ export type ProfileUpdateInput = {
   summary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  user?: Prisma.UserUpdateOneRequiredWithoutProfileNestedInput
   educations?: Prisma.EducationUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUpdateManyWithoutProfileNestedInput
@@ -377,6 +395,7 @@ export type ProfileUpdateInput = {
 
 export type ProfileUncheckedUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  userId?: Prisma.StringFieldUpdateOperationsInput | string
   fullName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -400,6 +419,7 @@ export type ProfileUncheckedUpdateInput = {
 
 export type ProfileCreateManyInput = {
   id?: string
+  userId: string
   fullName?: string | null
   email?: string | null
   phone?: string | null
@@ -424,6 +444,7 @@ export type ProfileUpdateManyMutationInput = {
 
 export type ProfileUncheckedUpdateManyInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  userId?: Prisma.StringFieldUpdateOperationsInput | string
   fullName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -434,8 +455,14 @@ export type ProfileUncheckedUpdateManyInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
+export type ProfileNullableScalarRelationFilter = {
+  is?: Prisma.ProfileWhereInput | null
+  isNot?: Prisma.ProfileWhereInput | null
+}
+
 export type ProfileCountOrderByAggregateInput = {
   id?: Prisma.SortOrder
+  userId?: Prisma.SortOrder
   fullName?: Prisma.SortOrder
   email?: Prisma.SortOrder
   phone?: Prisma.SortOrder
@@ -448,6 +475,7 @@ export type ProfileCountOrderByAggregateInput = {
 
 export type ProfileMaxOrderByAggregateInput = {
   id?: Prisma.SortOrder
+  userId?: Prisma.SortOrder
   fullName?: Prisma.SortOrder
   email?: Prisma.SortOrder
   phone?: Prisma.SortOrder
@@ -460,6 +488,7 @@ export type ProfileMaxOrderByAggregateInput = {
 
 export type ProfileMinOrderByAggregateInput = {
   id?: Prisma.SortOrder
+  userId?: Prisma.SortOrder
   fullName?: Prisma.SortOrder
   email?: Prisma.SortOrder
   phone?: Prisma.SortOrder
@@ -475,16 +504,36 @@ export type ProfileScalarRelationFilter = {
   isNot?: Prisma.ProfileWhereInput
 }
 
-export type StringFieldUpdateOperationsInput = {
-  set?: string
+export type ProfileCreateNestedOneWithoutUserInput = {
+  create?: Prisma.XOR<Prisma.ProfileCreateWithoutUserInput, Prisma.ProfileUncheckedCreateWithoutUserInput>
+  connectOrCreate?: Prisma.ProfileCreateOrConnectWithoutUserInput
+  connect?: Prisma.ProfileWhereUniqueInput
 }
 
-export type NullableStringFieldUpdateOperationsInput = {
-  set?: string | null
+export type ProfileUncheckedCreateNestedOneWithoutUserInput = {
+  create?: Prisma.XOR<Prisma.ProfileCreateWithoutUserInput, Prisma.ProfileUncheckedCreateWithoutUserInput>
+  connectOrCreate?: Prisma.ProfileCreateOrConnectWithoutUserInput
+  connect?: Prisma.ProfileWhereUniqueInput
 }
 
-export type DateTimeFieldUpdateOperationsInput = {
-  set?: Date | string
+export type ProfileUpdateOneWithoutUserNestedInput = {
+  create?: Prisma.XOR<Prisma.ProfileCreateWithoutUserInput, Prisma.ProfileUncheckedCreateWithoutUserInput>
+  connectOrCreate?: Prisma.ProfileCreateOrConnectWithoutUserInput
+  upsert?: Prisma.ProfileUpsertWithoutUserInput
+  disconnect?: Prisma.ProfileWhereInput | boolean
+  delete?: Prisma.ProfileWhereInput | boolean
+  connect?: Prisma.ProfileWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.ProfileUpdateToOneWithWhereWithoutUserInput, Prisma.ProfileUpdateWithoutUserInput>, Prisma.ProfileUncheckedUpdateWithoutUserInput>
+}
+
+export type ProfileUncheckedUpdateOneWithoutUserNestedInput = {
+  create?: Prisma.XOR<Prisma.ProfileCreateWithoutUserInput, Prisma.ProfileUncheckedCreateWithoutUserInput>
+  connectOrCreate?: Prisma.ProfileCreateOrConnectWithoutUserInput
+  upsert?: Prisma.ProfileUpsertWithoutUserInput
+  disconnect?: Prisma.ProfileWhereInput | boolean
+  delete?: Prisma.ProfileWhereInput | boolean
+  connect?: Prisma.ProfileWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.ProfileUpdateToOneWithWhereWithoutUserInput, Prisma.ProfileUpdateWithoutUserInput>, Prisma.ProfileUncheckedUpdateWithoutUserInput>
 }
 
 export type ProfileCreateNestedOneWithoutProfileLinksInput = {
@@ -641,7 +690,7 @@ export type ProfileUpdateOneRequiredWithoutCompetitiveProfilesNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.ProfileUpdateToOneWithWhereWithoutCompetitiveProfilesInput, Prisma.ProfileUpdateWithoutCompetitiveProfilesInput>, Prisma.ProfileUncheckedUpdateWithoutCompetitiveProfilesInput>
 }
 
-export type ProfileCreateWithoutProfileLinksInput = {
+export type ProfileCreateWithoutUserInput = {
   id?: string
   fullName?: string | null
   email?: string | null
@@ -657,6 +706,115 @@ export type ProfileCreateWithoutProfileLinksInput = {
   experiences?: Prisma.ExperienceCreateNestedManyWithoutProfileInput
   achievements?: Prisma.AchievementCreateNestedManyWithoutProfileInput
   interests?: Prisma.InterestCreateNestedManyWithoutProfileInput
+  profileLinks?: Prisma.ProfileLinkCreateNestedManyWithoutProfileInput
+  researchWorks?: Prisma.ResearchWorkCreateNestedManyWithoutProfileInput
+  leadershipRoles?: Prisma.LeadershipRoleCreateNestedManyWithoutProfileInput
+  extracurriculars?: Prisma.ExtracurricularActivityCreateNestedManyWithoutProfileInput
+  competitiveProfiles?: Prisma.CompetitiveProgrammingProfileCreateNestedManyWithoutProfileInput
+}
+
+export type ProfileUncheckedCreateWithoutUserInput = {
+  id?: string
+  fullName?: string | null
+  email?: string | null
+  phone?: string | null
+  location?: string | null
+  headline?: string | null
+  summary?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  educations?: Prisma.EducationUncheckedCreateNestedManyWithoutProfileInput
+  skills?: Prisma.SkillUncheckedCreateNestedManyWithoutProfileInput
+  projects?: Prisma.ProjectUncheckedCreateNestedManyWithoutProfileInput
+  experiences?: Prisma.ExperienceUncheckedCreateNestedManyWithoutProfileInput
+  achievements?: Prisma.AchievementUncheckedCreateNestedManyWithoutProfileInput
+  interests?: Prisma.InterestUncheckedCreateNestedManyWithoutProfileInput
+  profileLinks?: Prisma.ProfileLinkUncheckedCreateNestedManyWithoutProfileInput
+  researchWorks?: Prisma.ResearchWorkUncheckedCreateNestedManyWithoutProfileInput
+  leadershipRoles?: Prisma.LeadershipRoleUncheckedCreateNestedManyWithoutProfileInput
+  extracurriculars?: Prisma.ExtracurricularActivityUncheckedCreateNestedManyWithoutProfileInput
+  competitiveProfiles?: Prisma.CompetitiveProgrammingProfileUncheckedCreateNestedManyWithoutProfileInput
+}
+
+export type ProfileCreateOrConnectWithoutUserInput = {
+  where: Prisma.ProfileWhereUniqueInput
+  create: Prisma.XOR<Prisma.ProfileCreateWithoutUserInput, Prisma.ProfileUncheckedCreateWithoutUserInput>
+}
+
+export type ProfileUpsertWithoutUserInput = {
+  update: Prisma.XOR<Prisma.ProfileUpdateWithoutUserInput, Prisma.ProfileUncheckedUpdateWithoutUserInput>
+  create: Prisma.XOR<Prisma.ProfileCreateWithoutUserInput, Prisma.ProfileUncheckedCreateWithoutUserInput>
+  where?: Prisma.ProfileWhereInput
+}
+
+export type ProfileUpdateToOneWithWhereWithoutUserInput = {
+  where?: Prisma.ProfileWhereInput
+  data: Prisma.XOR<Prisma.ProfileUpdateWithoutUserInput, Prisma.ProfileUncheckedUpdateWithoutUserInput>
+}
+
+export type ProfileUpdateWithoutUserInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  fullName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  location?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  headline?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  summary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  educations?: Prisma.EducationUpdateManyWithoutProfileNestedInput
+  skills?: Prisma.SkillUpdateManyWithoutProfileNestedInput
+  projects?: Prisma.ProjectUpdateManyWithoutProfileNestedInput
+  experiences?: Prisma.ExperienceUpdateManyWithoutProfileNestedInput
+  achievements?: Prisma.AchievementUpdateManyWithoutProfileNestedInput
+  interests?: Prisma.InterestUpdateManyWithoutProfileNestedInput
+  profileLinks?: Prisma.ProfileLinkUpdateManyWithoutProfileNestedInput
+  researchWorks?: Prisma.ResearchWorkUpdateManyWithoutProfileNestedInput
+  leadershipRoles?: Prisma.LeadershipRoleUpdateManyWithoutProfileNestedInput
+  extracurriculars?: Prisma.ExtracurricularActivityUpdateManyWithoutProfileNestedInput
+  competitiveProfiles?: Prisma.CompetitiveProgrammingProfileUpdateManyWithoutProfileNestedInput
+}
+
+export type ProfileUncheckedUpdateWithoutUserInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  fullName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  location?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  headline?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  summary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  educations?: Prisma.EducationUncheckedUpdateManyWithoutProfileNestedInput
+  skills?: Prisma.SkillUncheckedUpdateManyWithoutProfileNestedInput
+  projects?: Prisma.ProjectUncheckedUpdateManyWithoutProfileNestedInput
+  experiences?: Prisma.ExperienceUncheckedUpdateManyWithoutProfileNestedInput
+  achievements?: Prisma.AchievementUncheckedUpdateManyWithoutProfileNestedInput
+  interests?: Prisma.InterestUncheckedUpdateManyWithoutProfileNestedInput
+  profileLinks?: Prisma.ProfileLinkUncheckedUpdateManyWithoutProfileNestedInput
+  researchWorks?: Prisma.ResearchWorkUncheckedUpdateManyWithoutProfileNestedInput
+  leadershipRoles?: Prisma.LeadershipRoleUncheckedUpdateManyWithoutProfileNestedInput
+  extracurriculars?: Prisma.ExtracurricularActivityUncheckedUpdateManyWithoutProfileNestedInput
+  competitiveProfiles?: Prisma.CompetitiveProgrammingProfileUncheckedUpdateManyWithoutProfileNestedInput
+}
+
+export type ProfileCreateWithoutProfileLinksInput = {
+  id?: string
+  fullName?: string | null
+  email?: string | null
+  phone?: string | null
+  location?: string | null
+  headline?: string | null
+  summary?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  user: Prisma.UserCreateNestedOneWithoutProfileInput
+  educations?: Prisma.EducationCreateNestedManyWithoutProfileInput
+  skills?: Prisma.SkillCreateNestedManyWithoutProfileInput
+  projects?: Prisma.ProjectCreateNestedManyWithoutProfileInput
+  experiences?: Prisma.ExperienceCreateNestedManyWithoutProfileInput
+  achievements?: Prisma.AchievementCreateNestedManyWithoutProfileInput
+  interests?: Prisma.InterestCreateNestedManyWithoutProfileInput
   researchWorks?: Prisma.ResearchWorkCreateNestedManyWithoutProfileInput
   leadershipRoles?: Prisma.LeadershipRoleCreateNestedManyWithoutProfileInput
   extracurriculars?: Prisma.ExtracurricularActivityCreateNestedManyWithoutProfileInput
@@ -665,6 +823,7 @@ export type ProfileCreateWithoutProfileLinksInput = {
 
 export type ProfileUncheckedCreateWithoutProfileLinksInput = {
   id?: string
+  userId: string
   fullName?: string | null
   email?: string | null
   phone?: string | null
@@ -711,6 +870,7 @@ export type ProfileUpdateWithoutProfileLinksInput = {
   summary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  user?: Prisma.UserUpdateOneRequiredWithoutProfileNestedInput
   educations?: Prisma.EducationUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUpdateManyWithoutProfileNestedInput
@@ -725,6 +885,7 @@ export type ProfileUpdateWithoutProfileLinksInput = {
 
 export type ProfileUncheckedUpdateWithoutProfileLinksInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  userId?: Prisma.StringFieldUpdateOperationsInput | string
   fullName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -755,6 +916,7 @@ export type ProfileCreateWithoutEducationsInput = {
   summary?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  user: Prisma.UserCreateNestedOneWithoutProfileInput
   skills?: Prisma.SkillCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectCreateNestedManyWithoutProfileInput
   experiences?: Prisma.ExperienceCreateNestedManyWithoutProfileInput
@@ -769,6 +931,7 @@ export type ProfileCreateWithoutEducationsInput = {
 
 export type ProfileUncheckedCreateWithoutEducationsInput = {
   id?: string
+  userId: string
   fullName?: string | null
   email?: string | null
   phone?: string | null
@@ -815,6 +978,7 @@ export type ProfileUpdateWithoutEducationsInput = {
   summary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  user?: Prisma.UserUpdateOneRequiredWithoutProfileNestedInput
   skills?: Prisma.SkillUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUpdateManyWithoutProfileNestedInput
   experiences?: Prisma.ExperienceUpdateManyWithoutProfileNestedInput
@@ -829,6 +993,7 @@ export type ProfileUpdateWithoutEducationsInput = {
 
 export type ProfileUncheckedUpdateWithoutEducationsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  userId?: Prisma.StringFieldUpdateOperationsInput | string
   fullName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -859,6 +1024,7 @@ export type ProfileCreateWithoutSkillsInput = {
   summary?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  user: Prisma.UserCreateNestedOneWithoutProfileInput
   educations?: Prisma.EducationCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectCreateNestedManyWithoutProfileInput
   experiences?: Prisma.ExperienceCreateNestedManyWithoutProfileInput
@@ -873,6 +1039,7 @@ export type ProfileCreateWithoutSkillsInput = {
 
 export type ProfileUncheckedCreateWithoutSkillsInput = {
   id?: string
+  userId: string
   fullName?: string | null
   email?: string | null
   phone?: string | null
@@ -919,6 +1086,7 @@ export type ProfileUpdateWithoutSkillsInput = {
   summary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  user?: Prisma.UserUpdateOneRequiredWithoutProfileNestedInput
   educations?: Prisma.EducationUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUpdateManyWithoutProfileNestedInput
   experiences?: Prisma.ExperienceUpdateManyWithoutProfileNestedInput
@@ -933,6 +1101,7 @@ export type ProfileUpdateWithoutSkillsInput = {
 
 export type ProfileUncheckedUpdateWithoutSkillsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  userId?: Prisma.StringFieldUpdateOperationsInput | string
   fullName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -963,6 +1132,7 @@ export type ProfileCreateWithoutProjectsInput = {
   summary?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  user: Prisma.UserCreateNestedOneWithoutProfileInput
   educations?: Prisma.EducationCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillCreateNestedManyWithoutProfileInput
   experiences?: Prisma.ExperienceCreateNestedManyWithoutProfileInput
@@ -977,6 +1147,7 @@ export type ProfileCreateWithoutProjectsInput = {
 
 export type ProfileUncheckedCreateWithoutProjectsInput = {
   id?: string
+  userId: string
   fullName?: string | null
   email?: string | null
   phone?: string | null
@@ -1023,6 +1194,7 @@ export type ProfileUpdateWithoutProjectsInput = {
   summary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  user?: Prisma.UserUpdateOneRequiredWithoutProfileNestedInput
   educations?: Prisma.EducationUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUpdateManyWithoutProfileNestedInput
   experiences?: Prisma.ExperienceUpdateManyWithoutProfileNestedInput
@@ -1037,6 +1209,7 @@ export type ProfileUpdateWithoutProjectsInput = {
 
 export type ProfileUncheckedUpdateWithoutProjectsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  userId?: Prisma.StringFieldUpdateOperationsInput | string
   fullName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1067,6 +1240,7 @@ export type ProfileCreateWithoutExperiencesInput = {
   summary?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  user: Prisma.UserCreateNestedOneWithoutProfileInput
   educations?: Prisma.EducationCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectCreateNestedManyWithoutProfileInput
@@ -1081,6 +1255,7 @@ export type ProfileCreateWithoutExperiencesInput = {
 
 export type ProfileUncheckedCreateWithoutExperiencesInput = {
   id?: string
+  userId: string
   fullName?: string | null
   email?: string | null
   phone?: string | null
@@ -1127,6 +1302,7 @@ export type ProfileUpdateWithoutExperiencesInput = {
   summary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  user?: Prisma.UserUpdateOneRequiredWithoutProfileNestedInput
   educations?: Prisma.EducationUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUpdateManyWithoutProfileNestedInput
@@ -1141,6 +1317,7 @@ export type ProfileUpdateWithoutExperiencesInput = {
 
 export type ProfileUncheckedUpdateWithoutExperiencesInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  userId?: Prisma.StringFieldUpdateOperationsInput | string
   fullName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1171,6 +1348,7 @@ export type ProfileCreateWithoutAchievementsInput = {
   summary?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  user: Prisma.UserCreateNestedOneWithoutProfileInput
   educations?: Prisma.EducationCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectCreateNestedManyWithoutProfileInput
@@ -1185,6 +1363,7 @@ export type ProfileCreateWithoutAchievementsInput = {
 
 export type ProfileUncheckedCreateWithoutAchievementsInput = {
   id?: string
+  userId: string
   fullName?: string | null
   email?: string | null
   phone?: string | null
@@ -1231,6 +1410,7 @@ export type ProfileUpdateWithoutAchievementsInput = {
   summary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  user?: Prisma.UserUpdateOneRequiredWithoutProfileNestedInput
   educations?: Prisma.EducationUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUpdateManyWithoutProfileNestedInput
@@ -1245,6 +1425,7 @@ export type ProfileUpdateWithoutAchievementsInput = {
 
 export type ProfileUncheckedUpdateWithoutAchievementsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  userId?: Prisma.StringFieldUpdateOperationsInput | string
   fullName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1275,6 +1456,7 @@ export type ProfileCreateWithoutInterestsInput = {
   summary?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  user: Prisma.UserCreateNestedOneWithoutProfileInput
   educations?: Prisma.EducationCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectCreateNestedManyWithoutProfileInput
@@ -1289,6 +1471,7 @@ export type ProfileCreateWithoutInterestsInput = {
 
 export type ProfileUncheckedCreateWithoutInterestsInput = {
   id?: string
+  userId: string
   fullName?: string | null
   email?: string | null
   phone?: string | null
@@ -1335,6 +1518,7 @@ export type ProfileUpdateWithoutInterestsInput = {
   summary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  user?: Prisma.UserUpdateOneRequiredWithoutProfileNestedInput
   educations?: Prisma.EducationUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUpdateManyWithoutProfileNestedInput
@@ -1349,6 +1533,7 @@ export type ProfileUpdateWithoutInterestsInput = {
 
 export type ProfileUncheckedUpdateWithoutInterestsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  userId?: Prisma.StringFieldUpdateOperationsInput | string
   fullName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1379,6 +1564,7 @@ export type ProfileCreateWithoutResearchWorksInput = {
   summary?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  user: Prisma.UserCreateNestedOneWithoutProfileInput
   educations?: Prisma.EducationCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectCreateNestedManyWithoutProfileInput
@@ -1393,6 +1579,7 @@ export type ProfileCreateWithoutResearchWorksInput = {
 
 export type ProfileUncheckedCreateWithoutResearchWorksInput = {
   id?: string
+  userId: string
   fullName?: string | null
   email?: string | null
   phone?: string | null
@@ -1439,6 +1626,7 @@ export type ProfileUpdateWithoutResearchWorksInput = {
   summary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  user?: Prisma.UserUpdateOneRequiredWithoutProfileNestedInput
   educations?: Prisma.EducationUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUpdateManyWithoutProfileNestedInput
@@ -1453,6 +1641,7 @@ export type ProfileUpdateWithoutResearchWorksInput = {
 
 export type ProfileUncheckedUpdateWithoutResearchWorksInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  userId?: Prisma.StringFieldUpdateOperationsInput | string
   fullName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1483,6 +1672,7 @@ export type ProfileCreateWithoutLeadershipRolesInput = {
   summary?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  user: Prisma.UserCreateNestedOneWithoutProfileInput
   educations?: Prisma.EducationCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectCreateNestedManyWithoutProfileInput
@@ -1497,6 +1687,7 @@ export type ProfileCreateWithoutLeadershipRolesInput = {
 
 export type ProfileUncheckedCreateWithoutLeadershipRolesInput = {
   id?: string
+  userId: string
   fullName?: string | null
   email?: string | null
   phone?: string | null
@@ -1543,6 +1734,7 @@ export type ProfileUpdateWithoutLeadershipRolesInput = {
   summary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  user?: Prisma.UserUpdateOneRequiredWithoutProfileNestedInput
   educations?: Prisma.EducationUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUpdateManyWithoutProfileNestedInput
@@ -1557,6 +1749,7 @@ export type ProfileUpdateWithoutLeadershipRolesInput = {
 
 export type ProfileUncheckedUpdateWithoutLeadershipRolesInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  userId?: Prisma.StringFieldUpdateOperationsInput | string
   fullName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1587,6 +1780,7 @@ export type ProfileCreateWithoutExtracurricularsInput = {
   summary?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  user: Prisma.UserCreateNestedOneWithoutProfileInput
   educations?: Prisma.EducationCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectCreateNestedManyWithoutProfileInput
@@ -1601,6 +1795,7 @@ export type ProfileCreateWithoutExtracurricularsInput = {
 
 export type ProfileUncheckedCreateWithoutExtracurricularsInput = {
   id?: string
+  userId: string
   fullName?: string | null
   email?: string | null
   phone?: string | null
@@ -1647,6 +1842,7 @@ export type ProfileUpdateWithoutExtracurricularsInput = {
   summary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  user?: Prisma.UserUpdateOneRequiredWithoutProfileNestedInput
   educations?: Prisma.EducationUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUpdateManyWithoutProfileNestedInput
@@ -1661,6 +1857,7 @@ export type ProfileUpdateWithoutExtracurricularsInput = {
 
 export type ProfileUncheckedUpdateWithoutExtracurricularsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  userId?: Prisma.StringFieldUpdateOperationsInput | string
   fullName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1691,6 +1888,7 @@ export type ProfileCreateWithoutCompetitiveProfilesInput = {
   summary?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  user: Prisma.UserCreateNestedOneWithoutProfileInput
   educations?: Prisma.EducationCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectCreateNestedManyWithoutProfileInput
@@ -1705,6 +1903,7 @@ export type ProfileCreateWithoutCompetitiveProfilesInput = {
 
 export type ProfileUncheckedCreateWithoutCompetitiveProfilesInput = {
   id?: string
+  userId: string
   fullName?: string | null
   email?: string | null
   phone?: string | null
@@ -1751,6 +1950,7 @@ export type ProfileUpdateWithoutCompetitiveProfilesInput = {
   summary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  user?: Prisma.UserUpdateOneRequiredWithoutProfileNestedInput
   educations?: Prisma.EducationUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUpdateManyWithoutProfileNestedInput
@@ -1765,6 +1965,7 @@ export type ProfileUpdateWithoutCompetitiveProfilesInput = {
 
 export type ProfileUncheckedUpdateWithoutCompetitiveProfilesInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  userId?: Prisma.StringFieldUpdateOperationsInput | string
   fullName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1908,6 +2109,7 @@ export type ProfileCountOutputTypeCountCompetitiveProfilesArgs<ExtArgs extends r
 
 export type ProfileSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
+  userId?: boolean
   fullName?: boolean
   email?: boolean
   phone?: boolean
@@ -1916,6 +2118,7 @@ export type ProfileSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs 
   summary?: boolean
   createdAt?: boolean
   updatedAt?: boolean
+  user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   educations?: boolean | Prisma.Profile$educationsArgs<ExtArgs>
   skills?: boolean | Prisma.Profile$skillsArgs<ExtArgs>
   projects?: boolean | Prisma.Profile$projectsArgs<ExtArgs>
@@ -1932,6 +2135,7 @@ export type ProfileSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs 
 
 export type ProfileSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
+  userId?: boolean
   fullName?: boolean
   email?: boolean
   phone?: boolean
@@ -1940,10 +2144,12 @@ export type ProfileSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Exten
   summary?: boolean
   createdAt?: boolean
   updatedAt?: boolean
+  user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["profile"]>
 
 export type ProfileSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
+  userId?: boolean
   fullName?: boolean
   email?: boolean
   phone?: boolean
@@ -1952,10 +2158,12 @@ export type ProfileSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Exten
   summary?: boolean
   createdAt?: boolean
   updatedAt?: boolean
+  user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["profile"]>
 
 export type ProfileSelectScalar = {
   id?: boolean
+  userId?: boolean
   fullName?: boolean
   email?: boolean
   phone?: boolean
@@ -1966,8 +2174,9 @@ export type ProfileSelectScalar = {
   updatedAt?: boolean
 }
 
-export type ProfileOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "fullName" | "email" | "phone" | "location" | "headline" | "summary" | "createdAt" | "updatedAt", ExtArgs["result"]["profile"]>
+export type ProfileOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "fullName" | "email" | "phone" | "location" | "headline" | "summary" | "createdAt" | "updatedAt", ExtArgs["result"]["profile"]>
 export type ProfileInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   educations?: boolean | Prisma.Profile$educationsArgs<ExtArgs>
   skills?: boolean | Prisma.Profile$skillsArgs<ExtArgs>
   projects?: boolean | Prisma.Profile$projectsArgs<ExtArgs>
@@ -1981,12 +2190,17 @@ export type ProfileInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs
   competitiveProfiles?: boolean | Prisma.Profile$competitiveProfilesArgs<ExtArgs>
   _count?: boolean | Prisma.ProfileCountOutputTypeDefaultArgs<ExtArgs>
 }
-export type ProfileIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {}
-export type ProfileIncludeUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {}
+export type ProfileIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
+}
+export type ProfileIncludeUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
+}
 
 export type $ProfilePayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "Profile"
   objects: {
+    user: Prisma.$UserPayload<ExtArgs>
     educations: Prisma.$EducationPayload<ExtArgs>[]
     skills: Prisma.$SkillPayload<ExtArgs>[]
     projects: Prisma.$ProjectPayload<ExtArgs>[]
@@ -2001,6 +2215,7 @@ export type $ProfilePayload<ExtArgs extends runtime.Types.Extensions.InternalArg
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
+    userId: string
     fullName: string | null
     email: string | null
     phone: string | null
@@ -2403,6 +2618,7 @@ readonly fields: ProfileFieldRefs;
  */
 export interface Prisma__ProfileClient<T, Null = never, ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs, GlobalOmitOptions = {}> extends Prisma.PrismaPromise<T> {
   readonly [Symbol.toStringTag]: "PrismaPromise"
+  user<T extends Prisma.UserDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.UserDefaultArgs<ExtArgs>>): Prisma.Prisma__UserClient<runtime.Types.Result.GetResult<Prisma.$UserPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
   educations<T extends Prisma.Profile$educationsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Profile$educationsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$EducationPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   skills<T extends Prisma.Profile$skillsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Profile$skillsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$SkillPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   projects<T extends Prisma.Profile$projectsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Profile$projectsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ProjectPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
@@ -2444,6 +2660,7 @@ export interface Prisma__ProfileClient<T, Null = never, ExtArgs extends runtime.
  */
 export interface ProfileFieldRefs {
   readonly id: Prisma.FieldRef<"Profile", 'String'>
+  readonly userId: Prisma.FieldRef<"Profile", 'String'>
   readonly fullName: Prisma.FieldRef<"Profile", 'String'>
   readonly email: Prisma.FieldRef<"Profile", 'String'>
   readonly phone: Prisma.FieldRef<"Profile", 'String'>
@@ -2706,6 +2923,10 @@ export type ProfileCreateManyAndReturnArgs<ExtArgs extends runtime.Types.Extensi
    */
   data: Prisma.ProfileCreateManyInput | Prisma.ProfileCreateManyInput[]
   skipDuplicates?: boolean
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.ProfileIncludeCreateManyAndReturn<ExtArgs> | null
 }
 
 /**
@@ -2776,6 +2997,10 @@ export type ProfileUpdateManyAndReturnArgs<ExtArgs extends runtime.Types.Extensi
    * Limit how many Profiles to update.
    */
   limit?: number
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.ProfileIncludeUpdateManyAndReturn<ExtArgs> | null
 }
 
 /**

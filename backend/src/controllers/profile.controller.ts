@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import { BadRequestError } from '../utils/appError.js';
+import { BadRequestError, UnauthorizedError } from '../utils/appError.js';
 import * as defaultProfileService from '../services/profile.service.js';
 import type { UpdateProfileInput } from '../validators/profile.validator.js';
 
@@ -10,24 +10,34 @@ export interface ProfileServiceLike {
   getCurrentProfileSkills: typeof defaultProfileService.getCurrentProfileSkills;
 }
 
+function getAuthenticatedUserId(req: Request): string {
+  const userId = req.user?.id?.trim();
+  if (!userId) {
+    throw new UnauthorizedError('Authentication is required.', 'UNAUTHORIZED');
+  }
+  return userId;
+}
+
 export function createProfileController(
   profileService: ProfileServiceLike = defaultProfileService,
 ) {
   return {
     async uploadCv(req: Request, res: Response): Promise<void> {
+      const userId = getAuthenticatedUserId(req);
       if (!req.file) {
         throw new BadRequestError('No CV file uploaded.', 'MISSING_FILE');
       }
 
-      const profile = await profileService.processUploadedCv(req.file.buffer);
+      const profile = await profileService.processUploadedCv(userId, req.file.buffer);
       res.status(201).json({
         success: true,
         data: profile,
       });
     },
 
-    async getProfile(_req: Request, res: Response): Promise<void> {
-      const profile = await profileService.getCurrentProfile();
+    async getProfile(req: Request, res: Response): Promise<void> {
+      const userId = getAuthenticatedUserId(req);
+      const profile = await profileService.getCurrentProfile(userId);
       res.status(200).json({
         success: true,
         data: profile,
@@ -35,7 +45,9 @@ export function createProfileController(
     },
 
     async updateProfile(req: Request, res: Response): Promise<void> {
+      const userId = getAuthenticatedUserId(req);
       const profile = await profileService.updateCurrentProfile(
+        userId,
         req.body as UpdateProfileInput,
       );
       res.status(200).json({
@@ -44,8 +56,9 @@ export function createProfileController(
       });
     },
 
-    async getSkills(_req: Request, res: Response): Promise<void> {
-      const skills = await profileService.getCurrentProfileSkills();
+    async getSkills(req: Request, res: Response): Promise<void> {
+      const userId = getAuthenticatedUserId(req);
+      const skills = await profileService.getCurrentProfileSkills(userId);
       res.status(200).json({
         success: true,
         data: { skills },

@@ -524,7 +524,7 @@ describe('NVIDIA Nemotron extraction service', () => {
       chatCompletionEnvelope(JSON.stringify(extractedPayload)),
     );
 
-    const saved = await processUploadedCv(pdfBuffer, {
+    const saved = await processUploadedCv('user_test_1', pdfBuffer, {
       db,
       aiOptions: { ...TEST_OPTIONS, fetchImpl },
     });
@@ -532,7 +532,7 @@ describe('NVIDIA Nemotron extraction service', () => {
     expect(saved.fullName).toBe('Rohan Verma');
     expect(getProfiles()).toHaveLength(1);
 
-    const retrieved = await getCurrentProfile(db);
+    const retrieved = await getCurrentProfile('user_test_1', db);
     expect(retrieved.id).toBe(saved.id);
     expect(retrieved.profileLinks).toHaveLength(2);
     expect(retrieved.projects[0]?.startDate).toBe('Aug 2025');
@@ -555,7 +555,7 @@ describe('NVIDIA Nemotron extraction service', () => {
     );
 
     await expect(
-      processUploadedCv(pdfBuffer, {
+      processUploadedCv('user_test_2', pdfBuffer, {
         db,
         aiOptions: { ...TEST_OPTIONS, fetchImpl },
       }),
@@ -576,7 +576,7 @@ describe('NVIDIA Nemotron extraction service', () => {
     );
 
     await expect(
-      processUploadedCv(pdfBuffer, {
+      processUploadedCv('user_test_3', pdfBuffer, {
         db,
         aiOptions: { ...TEST_OPTIONS, fetchImpl },
       }),
@@ -637,7 +637,7 @@ describe('NVIDIA Nemotron extraction service', () => {
     } as unknown as typeof db;
 
     await expect(
-      processUploadedCv(pdfBuffer, {
+      processUploadedCv('user_test_4', pdfBuffer, {
         db: failingDb,
         aiOptions: { ...TEST_OPTIONS, fetchImpl },
       }),

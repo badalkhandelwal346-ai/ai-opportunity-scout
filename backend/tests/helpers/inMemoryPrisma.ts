@@ -1,8 +1,18 @@
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import type { ExtractedProfileInput } from '../../src/validators/profile.validator.js';
 
+interface StoredUserRecord {
+  id: string;
+  email: string;
+  passwordHash: string;
+  fullName: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 interface StoredProfileRecord {
   id: string;
+  userId: string;
   fullName: string | null;
   email: string | null;
   phone: string | null;
@@ -116,12 +126,71 @@ interface StoredProfileRecord {
 export function createInMemoryPrismaMock(): {
   client: PrismaClient;
   getProfiles: () => StoredProfileRecord[];
+  getUsers: () => StoredUserRecord[];
 } {
   let idSeq = 1;
   const nextId = (prefix: string) => `${prefix}_${idSeq++}`;
+  const users: StoredUserRecord[] = [];
   const profiles: StoredProfileRecord[] = [];
 
+  const cloneUser = (u: StoredUserRecord): StoredUserRecord => structuredClone(u);
   const cloneProfile = (p: StoredProfileRecord): StoredProfileRecord => structuredClone(p);
+
+  const projectUser = (
+    user: StoredUserRecord,
+    select?: Record<string, boolean>,
+  ): Record<string, unknown> => {
+    if (!select) {
+      return cloneUser(user) as unknown as Record<string, unknown>;
+    }
+    const result: Record<string, unknown> = {};
+    for (const [key, enabled] of Object.entries(select)) {
+      if (enabled && key in user) {
+        result[key] = structuredClone(user[key as keyof StoredUserRecord]);
+      }
+    }
+    return result;
+  };
+
+  const userDelegate = {
+    async findUnique(args: {
+      where: { id?: string; email?: string };
+      select?: Record<string, boolean>;
+    }) {
+      const target = users.find((u) => {
+        if (args.where.id !== undefined) return u.id === args.where.id;
+        if (args.where.email !== undefined) return u.email === args.where.email;
+        return false;
+      });
+      if (!target) return null;
+      return projectUser(target, args.select);
+    },
+
+    async create(args: {
+      data: { email: string; passwordHash: string; fullName?: string | null };
+      select?: Record<string, boolean>;
+    }) {
+      if (users.some((u) => u.email === args.data.email)) {
+        const err = new Error('Unique constraint failed on the fields: (`email`)') as Error & {
+          code: string;
+        };
+        err.code = 'P2002';
+        throw err;
+      }
+
+      const now = new Date();
+      const record: StoredUserRecord = {
+        id: nextId('user'),
+        email: args.data.email,
+        passwordHash: args.data.passwordHash,
+        fullName: args.data.fullName ?? null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      users.push(record);
+      return projectUser(record, args.select);
+    },
+  };
 
   const buildRelations = (
     profileId: string,
@@ -226,6 +295,7 @@ export function createInMemoryPrismaMock(): {
   });
 
   type ProfileWriteShape = {
+    userId?: string;
     fullName?: string | null;
     email?: string | null;
     phone?: string | null;
@@ -245,23 +315,57 @@ export function createInMemoryPrismaMock(): {
     competitiveProfiles?: { create?: ExtractedProfileInput['competitiveProfiles'] };
   };
 
+  const projectProfile = (
+    profile: StoredProfileRecord,
+    args?: { select?: Record<string, unknown> },
+  ) => {
+    if (args?.select && 'skills' in args.select) {
+      return {
+        id: profile.id,
+        skills: [...profile.skills].sort((a, b) => a.name.localeCompare(b.name)),
+      };
+    }
+    if (args?.select && 'id' in args.select && Object.keys(args.select).length === 1) {
+      return { id: profile.id };
+    }
+    return cloneProfile(profile);
+  };
+
   const profileDelegate = {
+    async findUnique(args: {
+      where: { id?: string; userId?: string };
+      select?: Record<string, unknown>;
+    }) {
+      const match = profiles.find((p) => {
+        if (args.where.userId !== undefined) return p.userId === args.where.userId;
+        if (args.where.id !== undefined) return p.id === args.where.id;
+        return false;
+      });
+      if (!match) return null;
+      return projectProfile(match, args);
+    },
+
     async findFirst(args?: { select?: Record<string, unknown> }) {
       const first = profiles[0];
       if (!first) return null;
-      if (args?.select && 'skills' in args.select) {
-        return {
-          id: first.id,
-          skills: [...first.skills].sort((a, b) => a.name.localeCompare(b.name)),
-        };
-      }
-      return cloneProfile(first);
+      return projectProfile(first, args);
     },
 
     async create(args: { data: Record<string, unknown> }) {
       const now = new Date();
       const profileId = nextId('prof');
       const data = args.data as ProfileWriteShape;
+
+      if (!data.userId) {
+        throw new Error('Profile.userId is required');
+      }
+      if (profiles.some((p) => p.userId === data.userId)) {
+        const err = new Error('Unique constraint failed on the fields: (`userId`)') as Error & {
+          code: string;
+        };
+        err.code = 'P2002';
+        throw err;
+      }
 
       const rels = buildRelations(profileId, {
         profileLinks: data.profileLinks?.create,
@@ -279,6 +383,7 @@ export function createInMemoryPrismaMock(): {
 
       const record: StoredProfileRecord = {
         id: profileId,
+        userId: data.userId,
         fullName: data.fullName ?? null,
         email: data.email ?? null,
         phone: data.phone ?? null,
@@ -341,14 +446,20 @@ export function createInMemoryPrismaMock(): {
   };
 
   const txClient = {
+    user: userDelegate,
     profile: profileDelegate,
-    async $transaction<T>(fn: (tx: { profile: typeof profileDelegate }) => Promise<T>): Promise<T> {
-      const snapshot = structuredClone(profiles);
+    async $transaction<T>(
+      fn: (tx: { user: typeof userDelegate; profile: typeof profileDelegate }) => Promise<T>,
+    ): Promise<T> {
+      const userSnapshot = structuredClone(users);
+      const profileSnapshot = structuredClone(profiles);
       try {
-        return await fn({ profile: profileDelegate });
+        return await fn({ user: userDelegate, profile: profileDelegate });
       } catch (error) {
+        users.length = 0;
+        users.push(...userSnapshot);
         profiles.length = 0;
-        profiles.push(...snapshot);
+        profiles.push(...profileSnapshot);
         throw error;
       }
     },
@@ -357,5 +468,6 @@ export function createInMemoryPrismaMock(): {
   return {
     client: txClient as unknown as PrismaClient,
     getProfiles: () => profiles.map(cloneProfile),
+    getUsers: () => users.map(cloneUser),
   };
 }

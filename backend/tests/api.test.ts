@@ -1,6 +1,8 @@
 import request from 'supertest';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
+import type { ProfileServiceLike } from '../src/controllers/profile.controller.js';
+import { createAuthService } from '../src/services/auth.service.js';
 import type { NemotronFetchLike } from '../src/services/nemotron.service.js';
 import {
   getCurrentProfile,
@@ -8,9 +10,10 @@ import {
   processUploadedCv,
   updateCurrentProfile,
 } from '../src/services/profile.service.js';
-import type { ProfileServiceLike } from '../src/controllers/profile.controller.js';
 import { createInMemoryPrismaMock } from './helpers/inMemoryPrisma.js';
 import { createSimplePdfBuffer } from './helpers/pdfFixtures.js';
+
+const TEST_JWT_SECRET = 'test_api_jwt_secret_minimum_32_characters_long_abc';
 
 function createWiredTestApp(aiResponse: Record<string, unknown>) {
   const { client: db } = createInMemoryPrismaMock();
@@ -29,8 +32,8 @@ function createWiredTestApp(aiResponse: Record<string, unknown>) {
   }) as unknown as NemotronFetchLike;
 
   const service: ProfileServiceLike = {
-    processUploadedCv: (buffer) =>
-      processUploadedCv(buffer, {
+    processUploadedCv: (userId, buffer) =>
+      processUploadedCv(userId, buffer, {
         db,
         aiOptions: {
           fetchImpl: mockFetch,
@@ -40,17 +43,37 @@ function createWiredTestApp(aiResponse: Record<string, unknown>) {
           timeoutMs: 5000,
         },
       }),
-    getCurrentProfile: () => getCurrentProfile(db),
-    updateCurrentProfile: (input) => updateCurrentProfile(input, db),
-    getCurrentProfileSkills: () => getCurrentProfileSkills(db),
+    getCurrentProfile: (userId) => getCurrentProfile(userId, db),
+    updateCurrentProfile: (userId, input) => updateCurrentProfile(userId, input, db),
+    getCurrentProfileSkills: (userId) => getCurrentProfileSkills(userId, db),
   };
+
+  const authService = createAuthService(db, {
+    secret: TEST_JWT_SECRET,
+    expiresIn: '24h',
+  });
 
   const app = createApp({
     frontendUrl: 'http://localhost:3000',
     profileService: service,
+    authService,
+    jwtSecret: TEST_JWT_SECRET,
+    authRateLimiter: (_req, _res, next) => next(),
+    cvUploadRateLimiter: (_req, _res, next) => next(),
   });
 
   return { app, mockFetch };
+}
+
+async function createAuthenticatedAgent(app: ReturnType<typeof createWiredTestApp>['app']) {
+  const agent = request.agent(app);
+  const res = await agent.post('/api/v1/auth/register').send({
+    email: 'meera.test@example.com',
+    password: 'Password123',
+    fullName: 'Meera Iyer',
+  });
+  expect(res.status).toBe(201);
+  return agent;
 }
 
 const SAMPLE_EXTRACTION = {
@@ -127,7 +150,7 @@ const SAMPLE_EXTRACTION = {
 };
 
 describe('API endpoints (/api/v1)', () => {
-  it('returns health status and security headers', async () => {
+  it('returns health status, CORS credentials header, and security headers', async () => {
     const { app } = createWiredTestApp(SAMPLE_EXTRACTION);
 
     const res = await request(app)
@@ -137,6 +160,7 @@ describe('API endpoints (/api/v1)', () => {
     expect(res.status).toBe(200);
     expect(res.headers['x-content-type-options']).toBe('nosniff');
     expect(res.headers['access-control-allow-origin']).toBe('http://localhost:3000');
+    expect(res.headers['access-control-allow-credentials']).toBe('true');
     expect(res.body).toEqual({
       success: true,
       data: {
@@ -146,17 +170,18 @@ describe('API endpoints (/api/v1)', () => {
     });
   });
 
-  it('returns 404 when no profile exists yet', async () => {
+  it('returns 404 when authenticated user has no profile yet', async () => {
     const { app } = createWiredTestApp(SAMPLE_EXTRACTION);
+    const agent = await createAuthenticatedAgent(app);
 
-    const profileRes = await request(app).get('/api/v1/profile');
+    const profileRes = await agent.get('/api/v1/profile');
     expect(profileRes.status).toBe(404);
     expect(profileRes.body).toMatchObject({
       success: false,
       error: { code: 'PROFILE_NOT_FOUND' },
     });
 
-    const skillsRes = await request(app).get('/api/v1/profile/skills');
+    const skillsRes = await agent.get('/api/v1/profile/skills');
     expect(skillsRes.status).toBe(404);
     expect(skillsRes.body).toMatchObject({
       success: false,
@@ -166,13 +191,14 @@ describe('API endpoints (/api/v1)', () => {
 
   it('uploads CV PDF, retrieves saved profile and skills, and updates profile via PATCH', async () => {
     const { app } = createWiredTestApp(SAMPLE_EXTRACTION);
+    const agent = await createAuthenticatedAgent(app);
     const pdfBuffer = createSimplePdfBuffer([
       'Meera Iyer',
       'Anna University B.E. Computer Science',
       'Project: Telemetry Collector using TypeScript and PostgreSQL',
     ]);
 
-    const uploadRes = await request(app)
+    const uploadRes = await agent
       .post('/api/v1/profile/cv')
       .attach('cv', pdfBuffer, { filename: 'meera-cv.pdf', contentType: 'application/pdf' });
 
@@ -185,17 +211,17 @@ describe('API endpoints (/api/v1)', () => {
     expect(uploadRes.body.data.leadershipRoles).toHaveLength(1);
     expect(uploadRes.body.data.competitiveProfiles).toHaveLength(1);
 
-    const getRes = await request(app).get('/api/v1/profile');
+    const getRes = await agent.get('/api/v1/profile');
     expect(getRes.status).toBe(200);
     expect(getRes.body.data.email).toBe('meera@example.com');
     expect(getRes.body.data.projects).toHaveLength(1);
     expect(getRes.body.data.projects[0]?.startDate).toBe('Sep 2025');
 
-    const skillsRes = await request(app).get('/api/v1/profile/skills');
+    const skillsRes = await agent.get('/api/v1/profile/skills');
     expect(skillsRes.status).toBe(200);
     expect(skillsRes.body.data.skills).toHaveLength(2);
 
-    const patchRes = await request(app)
+    const patchRes = await agent
       .patch('/api/v1/profile')
       .send({
         location: 'Bengaluru, India',
@@ -207,26 +233,32 @@ describe('API endpoints (/api/v1)', () => {
     expect(patchRes.body.data.interests).toHaveLength(2);
   });
 
-  it('rejects invalid PATCH payloads (empty body, invalid email, id tampering)', async () => {
+  it('rejects invalid PATCH payloads (empty body, invalid email, id and userId tampering)', async () => {
     const { app } = createWiredTestApp(SAMPLE_EXTRACTION);
+    const agent = await createAuthenticatedAgent(app);
     const pdfBuffer = createSimplePdfBuffer(['Meera Iyer Computer Science Student']);
-    await request(app)
+    await agent
       .post('/api/v1/profile/cv')
       .attach('cv', pdfBuffer, { filename: 'cv.pdf', contentType: 'application/pdf' });
 
-    const emptyRes = await request(app).patch('/api/v1/profile').send({});
+    const emptyRes = await agent.patch('/api/v1/profile').send({});
     expect(emptyRes.status).toBe(400);
     expect(emptyRes.body.error.code).toBe('VALIDATION_ERROR');
 
-    const badEmailRes = await request(app)
+    const badEmailRes = await agent
       .patch('/api/v1/profile')
       .send({ email: 'not-valid' });
     expect(badEmailRes.status).toBe(400);
 
-    const tamperIdRes = await request(app)
+    const tamperIdRes = await agent
       .patch('/api/v1/profile')
       .send({ id: 'hijacked-id', fullName: 'Changed' });
     expect(tamperIdRes.status).toBe(400);
+
+    const tamperUserIdRes = await agent
+      .patch('/api/v1/profile')
+      .send({ userId: 'other-user-id', fullName: 'Changed' });
+    expect(tamperUserIdRes.status).toBe(400);
   });
 
   it('returns 404 JSON on unknown API routes', async () => {

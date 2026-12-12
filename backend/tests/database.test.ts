@@ -17,6 +17,7 @@ describe('Database persistence & profile service (isolated store)', () => {
     const { client: db } = createInMemoryPrismaMock();
 
     const saved = await saveExtractedProfile(
+      'user_1',
       {
         fullName: 'Ananya Sharma',
         email: 'ananya@example.com',
@@ -141,6 +142,7 @@ describe('Database persistence & profile service (isolated store)', () => {
     const { client: db } = createInMemoryPrismaMock();
 
     await saveExtractedProfile(
+      'user_2',
       {
         fullName: 'Kabir Das',
         email: null,
@@ -175,11 +177,11 @@ describe('Database persistence & profile service (isolated store)', () => {
       db,
     );
 
-    const profile = await getCurrentProfile(db);
+    const profile = await getCurrentProfile('user_2', db);
     expect(profile.fullName).toBe('Kabir Das');
     expect(profile.educations[0]?.degree).toBe('BS');
 
-    const skills = await getCurrentProfileSkills(db);
+    const skills = await getCurrentProfileSkills('user_2', db);
     expect(skills.map((s) => s.name)).toEqual(['Go', 'SQL']);
   });
 
@@ -187,6 +189,7 @@ describe('Database persistence & profile service (isolated store)', () => {
     const { client: db } = createInMemoryPrismaMock();
 
     const initial = await saveExtractedProfile(
+      'user_3',
       {
         fullName: 'Dev Patel',
         email: 'dev@example.com',
@@ -210,6 +213,7 @@ describe('Database persistence & profile service (isolated store)', () => {
     );
 
     const updated = await updateCurrentProfile(
+      'user_3',
       {
         headline: 'Applied ML & Backend Engineer',
         profileLinks: [{ platform: 'github', label: null, url: 'https://github.com/dev' }],
@@ -253,10 +257,69 @@ describe('Database persistence & profile service (isolated store)', () => {
   it('throws NotFoundError when retrieving or updating before any profile exists', async () => {
     const { client: db } = createInMemoryPrismaMock();
 
-    await expect(getCurrentProfile(db)).rejects.toThrowError(NotFoundError);
-    await expect(updateCurrentProfile({ fullName: 'Nobody' }, db)).rejects.toThrowError(
-      NotFoundError,
+    await expect(getCurrentProfile('user_missing', db)).rejects.toThrowError(NotFoundError);
+    await expect(
+      updateCurrentProfile('user_missing', { fullName: 'Nobody' }, db),
+    ).rejects.toThrowError(NotFoundError);
+  });
+
+  it('isolates profiles by userId across multiple users in the same store', async () => {
+    const { client: db } = createInMemoryPrismaMock();
+
+    await saveExtractedProfile(
+      'user_alpha',
+      {
+        fullName: 'Alpha User',
+        email: 'alpha@example.com',
+        phone: null,
+        location: null,
+        headline: 'Backend Dev',
+        summary: null,
+        profileLinks: [],
+        educations: [],
+        skills: [{ name: 'Go', category: 'Languages', evidenceType: 'demonstrated' }],
+        projects: [],
+        experiences: [],
+        achievements: [],
+        interests: [],
+        researchWorks: [],
+        leadershipRoles: [],
+        extracurriculars: [],
+        competitiveProfiles: [],
+      },
+      db,
     );
+
+    await expect(getCurrentProfile('user_beta', db)).rejects.toThrowError(NotFoundError);
+
+    await saveExtractedProfile(
+      'user_beta',
+      {
+        fullName: 'Beta User',
+        email: 'beta@example.com',
+        phone: null,
+        location: null,
+        headline: 'Frontend Dev',
+        summary: null,
+        profileLinks: [],
+        educations: [],
+        skills: [{ name: 'React', category: 'Frontend', evidenceType: 'demonstrated' }],
+        projects: [],
+        experiences: [],
+        achievements: [],
+        interests: [],
+        researchWorks: [],
+        leadershipRoles: [],
+        extracurriculars: [],
+        competitiveProfiles: [],
+      },
+      db,
+    );
+
+    const alphaProfile = await getCurrentProfile('user_alpha', db);
+    const betaProfile = await getCurrentProfile('user_beta', db);
+    expect(alphaProfile.fullName).toBe('Alpha User');
+    expect(betaProfile.fullName).toBe('Beta User');
   });
 
   it('rejects invalid records and forbidden ID/ownership fields via Zod validation', () => {

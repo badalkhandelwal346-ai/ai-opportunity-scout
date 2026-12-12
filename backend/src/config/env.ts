@@ -42,6 +42,12 @@ const envSchema = z.object({
     .trim()
     .url('FRONTEND_URL must be a valid URL')
     .default('http://localhost:3000'),
+  JWT_SECRET: z
+    .string()
+    .trim()
+    .min(32, 'JWT_SECRET must be at least 32 characters'),
+  JWT_EXPIRES_IN: z.string().trim().min(1).default('24h'),
+  AUTH_COOKIE_NAME: z.string().trim().min(1).default('aos_token'),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

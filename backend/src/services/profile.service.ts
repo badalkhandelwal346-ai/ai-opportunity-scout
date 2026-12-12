@@ -1,6 +1,6 @@
 import { prisma } from '../config/prisma.js';
 import type { PrismaClient } from '../generated/prisma/client.js';
-import { NotFoundError } from '../utils/appError.js';
+import { NotFoundError, UnauthorizedError } from '../utils/appError.js';
 import { extractTextFromPdf } from '../utils/pdf.js';
 import type {
   ExtractedProfileInput,
@@ -147,18 +147,28 @@ const NEON_TRANSACTION_OPTIONS = {
   timeout: 30000,
 };
 
+function assertUserId(userId: string): string {
+  const trimmed = userId.trim();
+  if (!trimmed) {
+    throw new UnauthorizedError('Authentication is required.', 'UNAUTHORIZED');
+  }
+  return trimmed;
+}
+
 export async function saveExtractedProfile(
+  userId: string,
   data: ExtractedProfileInput,
   db: PrismaClient = prisma,
 ) {
+  const ownerId = assertUserId(userId);
   const dedupedLinks = deduplicateProfileLinks(data.profileLinks);
   const dedupedSkills = deduplicateSkills(data.skills);
   const dedupedInterests = deduplicateInterests(data.interests);
   const dedupedCompetitiveProfiles = deduplicateCompetitiveProfiles(data.competitiveProfiles);
 
   return db.$transaction(async (tx) => {
-    const existing = await tx.profile.findFirst({
-      orderBy: { createdAt: 'asc' },
+    const existing = await tx.profile.findUnique({
+      where: { userId: ownerId },
       select: { id: true },
     });
 
@@ -223,6 +233,7 @@ export async function saveExtractedProfile(
 
     return tx.profile.create({
       data: {
+        userId: ownerId,
         fullName: data.fullName,
         email: data.email,
         phone: data.phone,
@@ -257,21 +268,27 @@ export interface ProcessCvDependencies {
 }
 
 export async function processUploadedCv(
+  userId: string,
   buffer: Buffer,
   deps: ProcessCvDependencies = {},
 ) {
+  const ownerId = assertUserId(userId);
   const extractText = deps.extractText ?? extractTextFromPdf;
   const extractProfile = deps.extractProfile ?? extractProfileFromCvText;
   const db = deps.db ?? prisma;
 
   const cvText = await extractText(buffer);
   const structuredProfile = await extractProfile(cvText, deps.aiOptions);
-  return saveExtractedProfile(structuredProfile, db);
+  return saveExtractedProfile(ownerId, structuredProfile, db);
 }
 
-export async function getCurrentProfile(db: PrismaClient = prisma) {
-  const profile = await db.profile.findFirst({
-    orderBy: { createdAt: 'asc' },
+export async function getCurrentProfile(
+  userId: string,
+  db: PrismaClient = prisma,
+) {
+  const ownerId = assertUserId(userId);
+  const profile = await db.profile.findUnique({
+    where: { userId: ownerId },
     include: PROFILE_INCLUDE,
   });
 
@@ -286,11 +303,13 @@ export async function getCurrentProfile(db: PrismaClient = prisma) {
 }
 
 export async function updateCurrentProfile(
+  userId: string,
   input: UpdateProfileInput,
   db: PrismaClient = prisma,
 ) {
-  const existing = await db.profile.findFirst({
-    orderBy: { createdAt: 'asc' },
+  const ownerId = assertUserId(userId);
+  const existing = await db.profile.findUnique({
+    where: { userId: ownerId },
     select: { id: true },
   });
 
@@ -405,9 +424,13 @@ export async function updateCurrentProfile(
   }, NEON_TRANSACTION_OPTIONS);
 }
 
-export async function getCurrentProfileSkills(db: PrismaClient = prisma) {
-  const profile = await db.profile.findFirst({
-    orderBy: { createdAt: 'asc' },
+export async function getCurrentProfileSkills(
+  userId: string,
+  db: PrismaClient = prisma,
+) {
+  const ownerId = assertUserId(userId);
+  const profile = await db.profile.findUnique({
+    where: { userId: ownerId },
     select: {
       id: true,
       skills: {
