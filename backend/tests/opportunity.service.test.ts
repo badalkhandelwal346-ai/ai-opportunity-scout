@@ -209,6 +209,72 @@ describe('Opportunity Status Transition & Ingestion Completeness Rules (M3.2)', 
     expect(closedWithExplicitReopen.changed).toBe(true);
   });
 
+  it('promotes UNKNOWN -> OPEN only with explicitReopenEvidence and enforces deadline/closure guards', () => {
+    const now = new Date('2026-06-15T12:00:00Z');
+
+    // Without explicit reopen evidence, UNKNOWN stays UNKNOWN
+    const unchangedUnknown = evaluateOpportunityStatusTransition({
+      currentStatus: 'UNKNOWN',
+      applicationDeadline: new Date('2026-07-15T00:00:00Z'),
+      now,
+      explicitReopenEvidence: false,
+    });
+    expect(unchangedUnknown).toEqual({
+      nextStatus: 'UNKNOWN',
+      reason: 'UNCHANGED',
+      changed: false,
+    });
+
+    // Expired deadline cannot be bypassed even with explicitReopenEvidence: true
+    const expiredBlocked = evaluateOpportunityStatusTransition({
+      currentStatus: 'UNKNOWN',
+      applicationDeadline: new Date('2026-06-01T00:00:00Z'),
+      now,
+      explicitReopenEvidence: true,
+    });
+    expect(expiredBlocked).toEqual({
+      nextStatus: 'EXPIRED',
+      reason: 'DEADLINE_PASSED',
+      changed: true,
+    });
+
+    const expiredStayBlocked = evaluateOpportunityStatusTransition({
+      currentStatus: 'EXPIRED',
+      applicationDeadline: new Date('2026-06-01T00:00:00Z'),
+      now,
+      explicitReopenEvidence: true,
+    });
+    expect(expiredStayBlocked.nextStatus).toBe('EXPIRED');
+    expect(expiredStayBlocked.changed).toBe(false);
+
+    // Explicit closure overrides explicitReopenEvidence
+    const closedTakesPrecedence = evaluateOpportunityStatusTransition({
+      currentStatus: 'UNKNOWN',
+      applicationDeadline: new Date('2026-07-15T00:00:00Z'),
+      now,
+      explicitClosureEvidence: true,
+      explicitReopenEvidence: true,
+    });
+    expect(closedTakesPrecedence).toEqual({
+      nextStatus: 'CLOSED',
+      reason: 'EXPLICIT_CLOSURE',
+      changed: true,
+    });
+
+    // Valid promotion when explicitReopenEvidence: true and deadline is future/null
+    const promoted = evaluateOpportunityStatusTransition({
+      currentStatus: 'UNKNOWN',
+      applicationDeadline: new Date('2026-07-15T00:00:00Z'),
+      now,
+      explicitReopenEvidence: true,
+    });
+    expect(promoted).toEqual({
+      nextStatus: 'OPEN',
+      reason: 'EXPLICIT_REOPEN',
+      changed: true,
+    });
+  });
+
   it('ignores missing records during failed/partial runs and requires repeated complete runs to mark MISSING', () => {
     const failedRun = evaluateSourceRecordObservation({
       currentAvailability: 'ACTIVE',
@@ -655,5 +721,113 @@ describe('OpportunityService Persistence, Upsert, Isolation & Queries (M3.2)', (
     const afterExpiry = await getOpportunityById(openOpp.opportunity.id, db);
     expect(afterExpiry.status).toBe('EXPIRED');
     expect(afterExpiry.statusReason).toBe('DEADLINE_PASSED');
+  });
+
+  it('preserves richer canonical fields against empty strings/nulls while allowing explicit non-empty corrections', async () => {
+    const { client: db } = createInMemoryPrismaMock();
+    const src = await createOrUpdateSourceDefinition(
+      {
+        sourceKey: 'sr-cern',
+        name: 'CERN',
+        provider: 'SMARTRECRUITERS',
+        config: { companyIdentifier: 'CERN' },
+      },
+      db,
+    );
+
+    const created = await upsertOpportunityFromSource(
+      {
+        sourceId: src.id,
+        externalId: 'cern-1',
+        title: 'Technical Studentship',
+        organization: 'CERN',
+        category: 'INTERNSHIP',
+        description: 'Initial full technical studentship posting.',
+        applicationUrl: 'https://jobs.smartrecruiters.com/CERN/1',
+        countryCode: 'CH',
+        location: 'Geneva, Switzerland',
+        workMode: 'ONSITE',
+        eligibilityCriteria: 'Undergraduate student in Member State.',
+        degreeRequirements: ['B.Sc.'],
+        graduationYears: [2027],
+        applicationDeadline: '2027-03-03T23:59:00Z',
+        publishedAt: '2026-12-09T15:00:00Z',
+        status: 'UNKNOWN',
+        skills: ['C++', 'Python'],
+      },
+      db,
+    );
+    expect(created.opportunity.status).toBe('UNKNOWN');
+    expect(created.opportunity.statusReason).toBe('DISCOVERED_UNKNOWN');
+
+    // Update with empty strings / nulls / UNKNOWN / [] must NOT erase existing richer values
+    const preserved = await upsertOpportunityFromSource(
+      {
+        sourceId: src.id,
+        externalId: 'cern-1',
+        title: 'Technical Studentship',
+        organization: '   ',
+        category: 'UNKNOWN',
+        description: 'Updated description without full metadata.',
+        applicationUrl: 'https://jobs.smartrecruiters.com/CERN/1',
+        countryCode: 'UNKNOWN',
+        location: '',
+        workMode: 'UNKNOWN',
+        eligibilityCriteria: null,
+        degreeRequirements: [],
+        graduationYears: [],
+        applicationDeadline: null,
+        publishedAt: null,
+        skills: [],
+      },
+      db,
+    );
+    expect(preserved.action).toBe('updated');
+    expect(preserved.opportunity.description).toBe('Updated description without full metadata.');
+    expect(preserved.opportunity.organization).toBe('CERN');
+    expect(preserved.opportunity.category).toBe('INTERNSHIP');
+    expect(preserved.opportunity.countryCode).toBe('CH');
+    expect(preserved.opportunity.location).toBe('Geneva, Switzerland');
+    expect(preserved.opportunity.workMode).toBe('ONSITE');
+    expect(preserved.opportunity.eligibilityCriteria).toBe('Undergraduate student in Member State.');
+    expect(preserved.opportunity.degreeRequirements).toEqual(['B.Sc.']);
+    expect(preserved.opportunity.graduationYears).toEqual([2027]);
+    expect(preserved.opportunity.applicationDeadline?.toISOString()).toBe('2027-03-03T23:59:00.000Z');
+    expect(preserved.opportunity.skills.map((s) => s.name)).toEqual(['C++', 'Python']);
+
+    // Explicit non-empty corrections MUST legitimately update canonical values
+    const corrected = await upsertOpportunityFromSource(
+      {
+        sourceId: src.id,
+        externalId: 'cern-1',
+        title: 'Technical Studentship - Updated',
+        organization: 'CERN Labs',
+        category: 'FELLOWSHIP',
+        description: 'Corrected description.',
+        applicationUrl: 'https://jobs.smartrecruiters.com/CERN/1',
+        countryCode: 'FR',
+        location: 'Prevessin, France',
+        workMode: 'HYBRID',
+        eligibilityCriteria: 'Updated eligibility text.',
+        degreeRequirements: ['M.Sc.'],
+        graduationYears: [2028],
+        applicationDeadline: '2027-04-01T23:59:00Z',
+        skills: ['Rust'],
+        explicitReopenEvidence: true,
+      },
+      db,
+    );
+    expect(corrected.opportunity.title).toBe('Technical Studentship - Updated');
+    expect(corrected.opportunity.organization).toBe('CERN Labs');
+    expect(corrected.opportunity.category).toBe('FELLOWSHIP');
+    expect(corrected.opportunity.countryCode).toBe('FR');
+    expect(corrected.opportunity.location).toBe('Prevessin, France');
+    expect(corrected.opportunity.workMode).toBe('HYBRID');
+    expect(corrected.opportunity.eligibilityCriteria).toBe('Updated eligibility text.');
+    expect(corrected.opportunity.degreeRequirements).toEqual(['M.Sc.']);
+    expect(corrected.opportunity.graduationYears).toEqual([2028]);
+    expect(corrected.opportunity.applicationDeadline?.toISOString()).toBe('2027-04-01T23:59:00.000Z');
+    expect(corrected.opportunity.status).toBe('OPEN');
+    expect(corrected.opportunity.skills.map((s) => s.name)).toEqual(['Rust']);
   });
 });

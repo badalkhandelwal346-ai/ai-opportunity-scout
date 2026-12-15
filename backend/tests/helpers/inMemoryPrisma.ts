@@ -615,6 +615,48 @@ export function createInMemoryPrismaMock(): {
       return out;
     },
 
+    async findMany(args?: {
+      where?: {
+        enabled?: boolean;
+        provider?: string;
+        id?: string | { in?: string[] };
+      };
+      orderBy?:
+        | { sourceKey?: 'asc' | 'desc' }
+        | Array<{ sourceKey?: 'asc' | 'desc' }>;
+    }) {
+      const filtered = sources.filter((s) => {
+        const where = args?.where;
+        if (!where) return true;
+        if (where.enabled !== undefined && s.enabled !== where.enabled) return false;
+        if (where.provider !== undefined && s.provider !== where.provider) return false;
+        if (where.id !== undefined) {
+          if (typeof where.id === 'string') {
+            if (s.id !== where.id) return false;
+          } else if (Array.isArray(where.id.in)) {
+            if (!where.id.in.includes(s.id)) return false;
+          }
+        }
+        return true;
+      });
+
+      const orderList = Array.isArray(args?.orderBy)
+        ? args.orderBy
+        : args?.orderBy
+          ? [args.orderBy]
+          : [];
+      const keyOrder = orderList.find((o) => o.sourceKey !== undefined)?.sourceKey;
+      if (keyOrder) {
+        filtered.sort((a, b) =>
+          keyOrder === 'desc'
+            ? b.sourceKey.localeCompare(a.sourceKey)
+            : a.sourceKey.localeCompare(b.sourceKey),
+        );
+      }
+
+      return filtered.map((s) => structuredClone(s));
+    },
+
     async update(args: { where: { id: string }; data: Record<string, unknown> }) {
       const target = sources.find((s) => s.id === args.where.id);
       if (!target) throw new Error(`SourceDefinition ${args.where.id} not found`);
