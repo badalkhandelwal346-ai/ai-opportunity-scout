@@ -209,6 +209,29 @@ export const listOpportunitiesQuerySchema = z
   })
   .strict();
 
+const queryBooleanSchema = z.preprocess((value) => {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase();
+    if (normalized === 'true') return true;
+    if (normalized === 'false') return false;
+  }
+  return value;
+}, z.boolean());
+
+export const sourceIdParamSchema = z
+  .object({
+    sourceId: z.string().trim().min(1, 'sourceId is required').max(120),
+  })
+  .strict();
+
+export const sourceRunIdParamsSchema = z
+  .object({
+    sourceId: z.string().trim().min(1, 'sourceId is required').max(120),
+    runId: z.string().trim().min(1, 'runId is required').max(120),
+  })
+  .strict();
+
 export const listSourceIngestionRunsQuerySchema = z
   .object({
     status: z.enum(['RUNNING', 'SUCCESS', 'PARTIAL', 'FAILED']).optional(),
@@ -217,7 +240,48 @@ export const listSourceIngestionRunsQuerySchema = z
   })
   .strict();
 
+export const sourceHealthQuerySchema = z
+  .object({
+    windowHours: z.coerce.number().int().min(1).max(24 * 90).default(24 * 7),
+    staleThresholdMinutes: z.coerce.number().int().min(1).max(24 * 60).default(30),
+  })
+  .strict();
+
+export const sourceHealthOverviewQuerySchema = z
+  .object({
+    enabled: queryBooleanSchema.optional(),
+    provider: z.enum(SOURCE_PROVIDER_VALUES).optional(),
+    page: z.coerce.number().int().min(1).max(1000).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+    windowHours: z.coerce.number().int().min(1).max(24 * 90).default(24 * 7),
+    staleThresholdMinutes: z.coerce.number().int().min(1).max(24 * 60).default(30),
+  })
+  .strict();
+
+export const staleRunsQuerySchema = z
+  .object({
+    sourceId: z.string().trim().min(1).optional(),
+    staleThresholdMinutes: z.coerce.number().int().min(1).max(24 * 60).default(30),
+    limit: z.coerce.number().int().min(1).max(200).default(50),
+  })
+  .strict();
+
+export const retrySourceIngestionInputSchema = z
+  .object({
+    runId: z.string().trim().min(1).optional(),
+    allowRetryAfterSuccess: z.boolean().optional().default(false),
+    dryRun: z.boolean().optional().default(false),
+    missingThreshold: z.coerce.number().int().min(1).max(20).optional(),
+  })
+  .strict();
+
 export type CreateSourceDefinitionInput = z.infer<typeof createSourceDefinitionSchema>;
 export type NormalizedOpportunityInput = z.infer<typeof normalizedOpportunityInputSchema>;
 export type ListOpportunitiesQuery = z.infer<typeof listOpportunitiesQuerySchema>;
+export type SourceIdParam = z.infer<typeof sourceIdParamSchema>;
+export type SourceRunIdParams = z.infer<typeof sourceRunIdParamsSchema>;
 export type ListSourceIngestionRunsQuery = z.infer<typeof listSourceIngestionRunsQuerySchema>;
+export type SourceHealthQuery = z.infer<typeof sourceHealthQuerySchema>;
+export type SourceHealthOverviewQuery = z.infer<typeof sourceHealthOverviewQuerySchema>;
+export type StaleRunsQuery = z.infer<typeof staleRunsQuerySchema>;
+export type RetrySourceIngestionInput = z.infer<typeof retrySourceIngestionInputSchema>;

@@ -2,17 +2,29 @@ import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express, { type Express, type RequestHandler } from 'express';
 import helmet from 'helmet';
+import type {
+  IngestionObservabilityServiceLike,
+  IngestionRunServiceLike,
+} from './controllers/ingestionAdmin.controller.js';
 import type { ProfileServiceLike } from './controllers/profile.controller.js';
+import type { PrismaClient } from './generated/prisma/client.js';
+import type { SourceIngestionOrchestrator } from './ingestion/orchestrator.js';
 import { createCsrfOriginProtection } from './middleware/csrf.middleware.js';
 import { errorHandler, notFoundHandler } from './middleware/error.middleware.js';
 import { createAuthRouter } from './routes/auth.routes.js';
+import { createIngestionAdminRouter } from './routes/ingestionAdmin.routes.js';
 import { createProfileRouter } from './routes/profile.routes.js';
 import type { AuthServiceLike } from './services/auth.service.js';
 
 export interface CreateAppOptions {
   frontendUrl?: string;
+  db?: PrismaClient;
+  adminEmails?: readonly string[];
   profileService?: ProfileServiceLike;
   authService?: AuthServiceLike;
+  ingestionObservabilityService?: IngestionObservabilityServiceLike;
+  ingestionRunService?: IngestionRunServiceLike;
+  ingestionOrchestrator?: SourceIngestionOrchestrator;
   jwtSecret?: string;
   jwtExpiresIn?: string;
   cookieName?: string;
@@ -20,6 +32,7 @@ export interface CreateAppOptions {
   registerRateLimiter?: RequestHandler;
   loginRateLimiter?: RequestHandler;
   cvUploadRateLimiter?: RequestHandler;
+  adminRetryRateLimiter?: RequestHandler;
 }
 
 export function createApp(options: CreateAppOptions = {}): Express {
@@ -76,6 +89,19 @@ export function createApp(options: CreateAppOptions = {}): Express {
       jwtSecret: options.jwtSecret,
       cookieName: options.cookieName,
       cvUploadRateLimiter: options.cvUploadRateLimiter,
+    }),
+  );
+  app.use(
+    '/api/v1/admin/ingestion',
+    createIngestionAdminRouter({
+      db: options.db,
+      adminEmails: options.adminEmails,
+      jwtSecret: options.jwtSecret,
+      cookieName: options.cookieName,
+      observabilityService: options.ingestionObservabilityService,
+      runService: options.ingestionRunService,
+      orchestrator: options.ingestionOrchestrator,
+      retryRateLimiter: options.adminRetryRateLimiter,
     }),
   );
 

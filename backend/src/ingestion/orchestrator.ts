@@ -204,6 +204,10 @@ export class SourceIngestionOrchestrator {
     this.activeSourceIds = deps.activeSourceIds ?? DEFAULT_ACTIVE_SOURCE_IDS;
   }
 
+  public isSourceRunning(sourceId: string): boolean {
+    return this.activeSourceIds.has(sourceId);
+  }
+
   /**
    * Loads a single SourceDefinition by ID from the database and executes it (or validates
    * cleanly in dry-run mode). Throws NotFoundError if no SourceDefinition exists for that ID.

@@ -36,7 +36,7 @@ export interface ListSourceIngestionRunsResult {
   totalPages: number;
 }
 
-function toSafeIngestionRunRecord(run: IngestionRun): SafeIngestionRunRecord {
+export function toSafeIngestionRunRecord(run: IngestionRun): SafeIngestionRunRecord {
   const durationMs =
     run.durationMs !== null && run.durationMs !== undefined
       ? Math.max(0, run.durationMs)

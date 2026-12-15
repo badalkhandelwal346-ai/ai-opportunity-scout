@@ -1,5 +1,5 @@
 import { createApp } from './app.js';
-import { getEnv } from './config/env.js';
+import { getEnv, parseAdminEmails } from './config/env.js';
 import { prisma } from './config/prisma.js';
 
 async function startServer(): Promise<void> {
@@ -13,6 +13,7 @@ async function startServer(): Promise<void> {
     jwtSecret: env.JWT_SECRET,
     jwtExpiresIn: env.JWT_EXPIRES_IN,
     cookieName: env.AUTH_COOKIE_NAME,
+    adminEmails: parseAdminEmails(env.ADMIN_EMAILS),
   });
   const server = app.listen(env.PORT, () => {
     console.log(

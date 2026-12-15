@@ -226,6 +226,7 @@ export function createInMemoryPrismaMock(): {
   getOpportunitySourceRecords: () => StoredOpportunitySourceRecord[];
 } {
   let idSeq = 1;
+  let lastRunCreatedAtMs = 0;
   const nextId = (prefix: string) => `${prefix}_${idSeq++}`;
   const users: StoredUserRecord[] = [];
   const profiles: StoredProfileRecord[] = [];
@@ -624,9 +625,12 @@ export function createInMemoryPrismaMock(): {
         provider?: string;
         id?: string | { in?: string[] };
       };
+      select?: Record<string, boolean>;
       orderBy?:
-        | { sourceKey?: 'asc' | 'desc' }
-        | Array<{ sourceKey?: 'asc' | 'desc' }>;
+        | { sourceKey?: 'asc' | 'desc'; id?: 'asc' | 'desc' }
+        | Array<{ sourceKey?: 'asc' | 'desc'; id?: 'asc' | 'desc' }>;
+      skip?: number;
+      take?: number;
     }) {
       const filtered = sources.filter((s) => {
         const where = args?.where;
@@ -648,16 +652,55 @@ export function createInMemoryPrismaMock(): {
         : args?.orderBy
           ? [args.orderBy]
           : [];
-      const keyOrder = orderList.find((o) => o.sourceKey !== undefined)?.sourceKey;
-      if (keyOrder) {
-        filtered.sort((a, b) =>
-          keyOrder === 'desc'
-            ? b.sourceKey.localeCompare(a.sourceKey)
-            : a.sourceKey.localeCompare(b.sourceKey),
-        );
-      }
+      filtered.sort((a, b) => {
+        for (const clause of orderList) {
+          if (clause.sourceKey) {
+            const cmp = a.sourceKey.localeCompare(b.sourceKey);
+            if (cmp !== 0) return clause.sourceKey === 'desc' ? -cmp : cmp;
+          }
+          if (clause.id) {
+            const cmp = a.id.localeCompare(b.id);
+            if (cmp !== 0) return clause.id === 'desc' ? -cmp : cmp;
+          }
+        }
+        return 0;
+      });
 
-      return filtered.map((s) => structuredClone(s));
+      const skip = args?.skip ?? 0;
+      const take = args?.take ?? filtered.length;
+      const sliced = filtered.slice(skip, skip + take);
+
+      return sliced.map((s) => {
+        if (!args?.select) return structuredClone(s);
+        const out: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(args.select)) {
+          if (v) out[k] = structuredClone(s[k as keyof StoredSourceDefinitionRecord]);
+        }
+        return out;
+      });
+    },
+
+    async count(args?: {
+      where?: {
+        enabled?: boolean;
+        provider?: string;
+        id?: string | { in?: string[] };
+      };
+    }) {
+      return sources.filter((s) => {
+        const where = args?.where;
+        if (!where) return true;
+        if (where.enabled !== undefined && s.enabled !== where.enabled) return false;
+        if (where.provider !== undefined && s.provider !== where.provider) return false;
+        if (where.id !== undefined) {
+          if (typeof where.id === 'string') {
+            if (s.id !== where.id) return false;
+          } else if (Array.isArray(where.id.in)) {
+            if (!where.id.in.includes(s.id)) return false;
+          }
+        }
+        return true;
+      }).length;
     },
 
     async update(args: { where: { id: string }; data: Record<string, unknown> }) {
@@ -670,7 +713,10 @@ export function createInMemoryPrismaMock(): {
 
   const ingestionRunDelegate = {
     async create(args: { data: Record<string, unknown> }) {
-      const now = new Date();
+      const wallMs = Date.now();
+      const createdAtMs = Math.max(wallMs, lastRunCreatedAtMs + 1);
+      lastRunCreatedAtMs = createdAtMs;
+      const now = new Date(createdAtMs);
       const record: StoredIngestionRunRecord = {
         id: nextId('run'),
         sourceId: String(args.data.sourceId),
@@ -705,20 +751,33 @@ export function createInMemoryPrismaMock(): {
       return out;
     },
 
-    async findFirst(args?: { where?: { id?: string; sourceId?: string; status?: string } }) {
-      const match = ingestionRuns.find((r) => {
-        const where = args?.where;
-        if (!where) return true;
-        if (where.id !== undefined && r.id !== where.id) return false;
-        if (where.sourceId !== undefined && r.sourceId !== where.sourceId) return false;
-        if (where.status !== undefined && r.status !== where.status) return false;
-        return true;
+    async findFirst(args?: {
+      where?: {
+        id?: string;
+        sourceId?: string | { in?: string[] };
+        status?: string;
+        startedAt?: { gte?: Date; lte?: Date };
+      };
+      orderBy?:
+        | Record<string, 'asc' | 'desc'>
+        | Array<Record<string, 'asc' | 'desc'>>;
+    }) {
+      const list = await ingestionRunDelegate.findMany({
+        where: args?.where,
+        orderBy: args?.orderBy,
+        take: 1,
       });
-      return match ? structuredClone(match) : null;
+      return list[0] ?? null;
     },
 
     async findMany(args?: {
-      where?: { sourceId?: string; status?: string };
+      where?: {
+        id?: string;
+        sourceId?: string | { in?: string[] };
+        status?: string;
+        startedAt?: { gte?: Date; lte?: Date };
+      };
+      include?: { source?: { select?: Record<string, boolean> } | boolean };
       orderBy?:
         | Record<string, 'asc' | 'desc'>
         | Array<Record<string, 'asc' | 'desc'>>;
@@ -728,8 +787,23 @@ export function createInMemoryPrismaMock(): {
       const filtered = ingestionRuns.filter((r) => {
         const where = args?.where;
         if (!where) return true;
-        if (where.sourceId !== undefined && r.sourceId !== where.sourceId) return false;
+        if (where.id !== undefined && r.id !== where.id) return false;
+        if (where.sourceId !== undefined) {
+          if (typeof where.sourceId === 'string') {
+            if (r.sourceId !== where.sourceId) return false;
+          } else if (Array.isArray(where.sourceId.in)) {
+            if (!where.sourceId.in.includes(r.sourceId)) return false;
+          }
+        }
         if (where.status !== undefined && r.status !== where.status) return false;
+        if (where.startedAt) {
+          if (where.startedAt.gte && r.startedAt.getTime() < where.startedAt.gte.getTime()) {
+            return false;
+          }
+          if (where.startedAt.lte && r.startedAt.getTime() > where.startedAt.lte.getTime()) {
+            return false;
+          }
+        }
         return true;
       });
 
@@ -760,15 +834,54 @@ export function createInMemoryPrismaMock(): {
 
       const skip = args?.skip ?? 0;
       const take = args?.take ?? filtered.length;
-      return filtered.slice(skip, skip + take).map((r) => structuredClone(r));
+      return filtered.slice(skip, skip + take).map((r) => {
+        const base = structuredClone(r);
+        if (!args?.include?.source) {
+          return base;
+        }
+        const src = sources.find((s) => s.id === r.sourceId);
+        if (!src) {
+          return { ...base, source: null };
+        }
+        if (typeof args.include.source === 'object' && args.include.source.select) {
+          const selected: Record<string, unknown> = {};
+          for (const [k, v] of Object.entries(args.include.source.select)) {
+            if (v) selected[k] = structuredClone(src[k as keyof StoredSourceDefinitionRecord]);
+          }
+          return { ...base, source: selected };
+        }
+        return { ...base, source: structuredClone(src) };
+      });
     },
 
-    async count(args?: { where?: { sourceId?: string; status?: string } }) {
+    async count(args?: {
+      where?: {
+        id?: string;
+        sourceId?: string | { in?: string[] };
+        status?: string;
+        startedAt?: { gte?: Date; lte?: Date };
+      };
+    }) {
       return ingestionRuns.filter((r) => {
         const where = args?.where;
         if (!where) return true;
-        if (where.sourceId !== undefined && r.sourceId !== where.sourceId) return false;
+        if (where.id !== undefined && r.id !== where.id) return false;
+        if (where.sourceId !== undefined) {
+          if (typeof where.sourceId === 'string') {
+            if (r.sourceId !== where.sourceId) return false;
+          } else if (Array.isArray(where.sourceId.in)) {
+            if (!where.sourceId.in.includes(r.sourceId)) return false;
+          }
+        }
         if (where.status !== undefined && r.status !== where.status) return false;
+        if (where.startedAt) {
+          if (where.startedAt.gte && r.startedAt.getTime() < where.startedAt.gte.getTime()) {
+            return false;
+          }
+          if (where.startedAt.lte && r.startedAt.getTime() > where.startedAt.lte.getTime()) {
+            return false;
+          }
+        }
         return true;
       }).length;
     },

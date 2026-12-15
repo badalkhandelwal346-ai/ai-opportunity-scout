@@ -56,7 +56,20 @@ const envSchema = z.object({
       'JWT_EXPIRES_IN must be a valid positive duration such as 15m, 24h, or 7d',
     ),
   AUTH_COOKIE_NAME: z.string().trim().min(1).default('aos_token'),
+  ADMIN_EMAILS: z.string().optional().default(''),
 });
+
+export function parseAdminEmails(raw: string | undefined | null): string[] {
+  if (!raw) return [];
+  const unique = new Set<string>();
+  for (const part of raw.split(',')) {
+    const normalized = part.trim().toLowerCase();
+    if (normalized.length > 0) {
+      unique.add(normalized);
+    }
+  }
+  return Array.from(unique);
+}
 
 export type AppEnv = z.infer<typeof envSchema>;
 
