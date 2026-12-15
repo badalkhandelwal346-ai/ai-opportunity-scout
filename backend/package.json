@@ -12,6 +12,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:nvidia": "tsx scripts/verify-nvidia.ts",
+    "source:register:cern": "tsx scripts/register-cern-source.ts",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:migrate:deploy": "prisma migrate deploy"

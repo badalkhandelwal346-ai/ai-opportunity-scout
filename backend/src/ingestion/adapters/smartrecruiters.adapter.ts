@@ -116,6 +116,15 @@ const smartRecruitersJobAdSchema = z
   })
   .passthrough();
 
+const customFieldEntrySchema = z
+  .object({
+    fieldId: z.string().nullable().optional(),
+    fieldLabel: z.string().nullable().optional(),
+    valueId: z.string().nullable().optional(),
+    valueLabel: z.string().nullable().optional(),
+  })
+  .passthrough();
+
 const smartRecruitersPostingSchema = z
   .object({
     id: z.string().optional(),
@@ -131,11 +140,13 @@ const smartRecruitersPostingSchema = z
       .nullable()
       .optional(),
     releasedDate: z.string().nullable().optional(),
+    unpublishOn: z.string().nullable().optional(),
     location: smartRecruitersLocationSchema.nullable().optional(),
     department: labelValueSchema.nullable().optional(),
     function: labelValueSchema.nullable().optional(),
     typeOfEmployment: labelValueSchema.nullable().optional(),
     experienceLevel: labelValueSchema.nullable().optional(),
+    customField: z.array(customFieldEntrySchema).nullable().optional(),
     jobAd: smartRecruitersJobAdSchema.nullable().optional(),
     jobAdUrl: z.string().nullable().optional(),
     postingUrl: z.string().nullable().optional(),
@@ -173,7 +184,10 @@ const HTML_ENTITY_MAP: Record<string, string> = {
 const FELLOWSHIP_PATTERN = /\b(fellowship|fellow)\b/i;
 const FALSE_FELLOW_PATTERN = /\bfellow\s+(employees|engineers|builders|team\s+members)\b/i;
 const INTERNSHIP_PATTERN =
-  /\b(intern|interns|internship|internships|co-?op|apprentice|apprenticeship|summer\s+analyst|student\s+trainee|industrial\s+placement)\b/i;
+  /\b(intern|interns|internship|internships|co-?op|apprentice|apprenticeship|summer\s+analyst|student\s+trainee|industrial\s+placement|studentships?|(?:summer|technical|administrative)\s+students?)\b/i;
+const STUDENT_PROGRAMME_LABEL_PATTERN =
+  /^(technical students|administrative students|summer students|trainees?)$/i;
+const DOCTORAL_STUDENT_PATTERN = /\bdoctoral\s+students?(?:hips?)?\b/i;
 const AMBIGUOUS_RESEARCH_PATTERN =
   /\b(research\s+resident|ai\s+resident|residency|student\s+opportunity|early\s+talent)\b/i;
 const REGULAR_ROLE_PATTERN =
@@ -543,6 +557,20 @@ function hasFellowshipSignal(text: string): boolean {
   return !FALSE_FELLOW_PATTERN.test(text);
 }
 
+function extractProgrammeLabel(
+  customField: SmartRecruitersPosting['customField'],
+): string | null {
+  if (!customField || customField.length === 0) {
+    return null;
+  }
+  const match = customField.find((entry) => {
+    const label = entry.fieldLabel?.trim().toLowerCase();
+    return label === 'programme' || label === 'program';
+  });
+  const value = match?.valueLabel?.trim();
+  return value && value.length > 0 ? value : null;
+}
+
 function classifySmartRecruitersRole(
   posting: SmartRecruitersPosting,
   includeOtherRoles: boolean,
@@ -552,11 +580,13 @@ function classifySmartRecruitersRole(
   const experienceLabel = posting.experienceLevel?.label?.trim() ?? '';
   const departmentLabel = posting.department?.label?.trim() ?? '';
   const functionLabel = posting.function?.label?.trim() ?? '';
+  const programmeLabel = extractProgrammeLabel(posting.customField) ?? '';
 
   if (
     hasFellowshipSignal(title) ||
     hasFellowshipSignal(employmentLabel) ||
-    hasFellowshipSignal(experienceLabel)
+    hasFellowshipSignal(experienceLabel) ||
+    hasFellowshipSignal(programmeLabel)
   ) {
     return {
       include: true,
@@ -566,14 +596,16 @@ function classifySmartRecruitersRole(
   }
 
   if (
-    INTERNSHIP_PATTERN.test(title) ||
-    INTERNSHIP_PATTERN.test(employmentLabel) ||
-    INTERNSHIP_PATTERN.test(experienceLabel)
+    !REGULAR_ROLE_PATTERN.test(title) &&
+    (INTERNSHIP_PATTERN.test(title) ||
+      INTERNSHIP_PATTERN.test(employmentLabel) ||
+      INTERNSHIP_PATTERN.test(experienceLabel) ||
+      STUDENT_PROGRAMME_LABEL_PATTERN.test(programmeLabel))
   ) {
     return {
       include: true,
       category: 'INTERNSHIP',
-      reason: 'Matched explicit internship/co-op/apprenticeship signal in posting title or metadata.',
+      reason: 'Matched explicit internship/studentship/co-op/apprenticeship signal in posting title or metadata.',
     };
   }
 
@@ -581,12 +613,14 @@ function classifySmartRecruitersRole(
   if (
     !REGULAR_ROLE_PATTERN.test(title) &&
     (AMBIGUOUS_RESEARCH_PATTERN.test(title) ||
+      DOCTORAL_STUDENT_PATTERN.test(title) ||
+      DOCTORAL_STUDENT_PATTERN.test(programmeLabel) ||
       (orgLabels.length > 0 && hasFellowshipSignal(orgLabels)))
   ) {
     return {
       include: true,
       category: 'UNKNOWN',
-      reason: 'Matched ambiguous residency/student signal without explicit category.',
+      reason: 'Matched ambiguous residency/doctoral student signal without explicit category.',
     };
   }
 
@@ -727,6 +761,8 @@ function buildCompactRawPayload(
     refNumber: posting.refNumber ?? null,
     name: posting.name ?? null,
     releasedDate: posting.releasedDate ?? null,
+    unpublishOn: posting.unpublishOn ?? null,
+    programme: extractProgrammeLabel(posting.customField),
     company: posting.company
       ? {
           identifier: posting.company.identifier ?? null,
