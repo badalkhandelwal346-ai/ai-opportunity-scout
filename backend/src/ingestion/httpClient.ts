@@ -99,6 +99,31 @@ export function parseRetryAfterMs(
   return Math.max(0, targetTime - nowMs);
 }
 
+function isRateLimited403Response(response: Response): boolean {
+  if (response.status !== 403) return false;
+  return (
+    response.headers.get('retry-after') !== null ||
+    response.headers.get('x-ratelimit-remaining')?.trim() === '0'
+  );
+}
+
+function resolve403RateLimitDelayMs(response: Response, nowMs: number): number | null {
+  const retryAfter = parseRetryAfterMs(response.headers.get('retry-after'), nowMs);
+  if (retryAfter !== null) {
+    return retryAfter;
+  }
+
+  const resetHeader = response.headers.get('x-ratelimit-reset')?.trim();
+  if (resetHeader && /^\d+$/.test(resetHeader)) {
+    const resetEpochSec = Number.parseInt(resetHeader, 10);
+    if (Number.isFinite(resetEpochSec) && resetEpochSec > 0) {
+      return Math.max(0, resetEpochSec * 1000 - nowMs);
+    }
+  }
+
+  return null;
+}
+
 function sanitizeUrlForLogs(rawUrl: string): string {
   try {
     const parsed = new URL(rawUrl);
@@ -320,18 +345,21 @@ export class IngestionHttpClient implements IngestionHttpClientLike {
         signal: controller.signal,
       });
 
-      if (response.status === 429) {
-        const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'), this.now());
+      if (response.status === 429 || isRateLimited403Response(response)) {
+        const retryAfterMs =
+          response.status === 429
+            ? parseRetryAfterMs(response.headers.get('retry-after'), this.now())
+            : resolve403RateLimitDelayMs(response, this.now());
         await response.body?.cancel().catch(() => undefined);
         return {
           retryAfterMs,
           error: new IngestionHttpError({
-            message: `Upstream host ${targetHost} returned HTTP 429 Too Many Requests.`,
+            message: `Upstream host ${targetHost} returned HTTP ${response.status} rate limit.`,
             statusCode: 429,
             code: 'HTTP_RATE_LIMITED',
             retryable: true,
             targetHost,
-            httpStatus: 429,
+            httpStatus: response.status,
           }),
         };
       }
