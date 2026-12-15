@@ -27,19 +27,23 @@ export type AggregateIngestionRun = {
 }
 
 export type IngestionRunAvgAggregateOutputType = {
+  durationMs: number | null
   fetchedCount: number | null
   createdCount: number | null
   updatedCount: number | null
   skippedCount: number | null
   failedCount: number | null
+  invalidCount: number | null
 }
 
 export type IngestionRunSumAggregateOutputType = {
+  durationMs: number | null
   fetchedCount: number | null
   createdCount: number | null
   updatedCount: number | null
   skippedCount: number | null
   failedCount: number | null
+  invalidCount: number | null
 }
 
 export type IngestionRunMinAggregateOutputType = {
@@ -47,6 +51,7 @@ export type IngestionRunMinAggregateOutputType = {
   sourceId: string | null
   startedAt: Date | null
   finishedAt: Date | null
+  durationMs: number | null
   status: $Enums.IngestionRunStatus | null
   completedCompletely: boolean | null
   fetchedCount: number | null
@@ -54,6 +59,8 @@ export type IngestionRunMinAggregateOutputType = {
   updatedCount: number | null
   skippedCount: number | null
   failedCount: number | null
+  invalidCount: number | null
+  errorCode: string | null
   errorSummary: string | null
   createdAt: Date | null
   updatedAt: Date | null
@@ -64,6 +71,7 @@ export type IngestionRunMaxAggregateOutputType = {
   sourceId: string | null
   startedAt: Date | null
   finishedAt: Date | null
+  durationMs: number | null
   status: $Enums.IngestionRunStatus | null
   completedCompletely: boolean | null
   fetchedCount: number | null
@@ -71,6 +79,8 @@ export type IngestionRunMaxAggregateOutputType = {
   updatedCount: number | null
   skippedCount: number | null
   failedCount: number | null
+  invalidCount: number | null
+  errorCode: string | null
   errorSummary: string | null
   createdAt: Date | null
   updatedAt: Date | null
@@ -81,6 +91,7 @@ export type IngestionRunCountAggregateOutputType = {
   sourceId: number
   startedAt: number
   finishedAt: number
+  durationMs: number
   status: number
   completedCompletely: number
   fetchedCount: number
@@ -88,6 +99,8 @@ export type IngestionRunCountAggregateOutputType = {
   updatedCount: number
   skippedCount: number
   failedCount: number
+  invalidCount: number
+  errorCode: number
   errorSummary: number
   createdAt: number
   updatedAt: number
@@ -96,19 +109,23 @@ export type IngestionRunCountAggregateOutputType = {
 
 
 export type IngestionRunAvgAggregateInputType = {
+  durationMs?: true
   fetchedCount?: true
   createdCount?: true
   updatedCount?: true
   skippedCount?: true
   failedCount?: true
+  invalidCount?: true
 }
 
 export type IngestionRunSumAggregateInputType = {
+  durationMs?: true
   fetchedCount?: true
   createdCount?: true
   updatedCount?: true
   skippedCount?: true
   failedCount?: true
+  invalidCount?: true
 }
 
 export type IngestionRunMinAggregateInputType = {
@@ -116,6 +133,7 @@ export type IngestionRunMinAggregateInputType = {
   sourceId?: true
   startedAt?: true
   finishedAt?: true
+  durationMs?: true
   status?: true
   completedCompletely?: true
   fetchedCount?: true
@@ -123,6 +141,8 @@ export type IngestionRunMinAggregateInputType = {
   updatedCount?: true
   skippedCount?: true
   failedCount?: true
+  invalidCount?: true
+  errorCode?: true
   errorSummary?: true
   createdAt?: true
   updatedAt?: true
@@ -133,6 +153,7 @@ export type IngestionRunMaxAggregateInputType = {
   sourceId?: true
   startedAt?: true
   finishedAt?: true
+  durationMs?: true
   status?: true
   completedCompletely?: true
   fetchedCount?: true
@@ -140,6 +161,8 @@ export type IngestionRunMaxAggregateInputType = {
   updatedCount?: true
   skippedCount?: true
   failedCount?: true
+  invalidCount?: true
+  errorCode?: true
   errorSummary?: true
   createdAt?: true
   updatedAt?: true
@@ -150,6 +173,7 @@ export type IngestionRunCountAggregateInputType = {
   sourceId?: true
   startedAt?: true
   finishedAt?: true
+  durationMs?: true
   status?: true
   completedCompletely?: true
   fetchedCount?: true
@@ -157,6 +181,8 @@ export type IngestionRunCountAggregateInputType = {
   updatedCount?: true
   skippedCount?: true
   failedCount?: true
+  invalidCount?: true
+  errorCode?: true
   errorSummary?: true
   createdAt?: true
   updatedAt?: true
@@ -254,6 +280,7 @@ export type IngestionRunGroupByOutputType = {
   sourceId: string
   startedAt: Date
   finishedAt: Date | null
+  durationMs: number | null
   status: $Enums.IngestionRunStatus
   completedCompletely: boolean
   fetchedCount: number
@@ -261,6 +288,8 @@ export type IngestionRunGroupByOutputType = {
   updatedCount: number
   skippedCount: number
   failedCount: number
+  invalidCount: number
+  errorCode: string | null
   errorSummary: string | null
   createdAt: Date
   updatedAt: Date
@@ -294,6 +323,7 @@ export type IngestionRunWhereInput = {
   sourceId?: Prisma.StringFilter<"IngestionRun"> | string
   startedAt?: Prisma.DateTimeFilter<"IngestionRun"> | Date | string
   finishedAt?: Prisma.DateTimeNullableFilter<"IngestionRun"> | Date | string | null
+  durationMs?: Prisma.IntNullableFilter<"IngestionRun"> | number | null
   status?: Prisma.EnumIngestionRunStatusFilter<"IngestionRun"> | $Enums.IngestionRunStatus
   completedCompletely?: Prisma.BoolFilter<"IngestionRun"> | boolean
   fetchedCount?: Prisma.IntFilter<"IngestionRun"> | number
@@ -301,6 +331,8 @@ export type IngestionRunWhereInput = {
   updatedCount?: Prisma.IntFilter<"IngestionRun"> | number
   skippedCount?: Prisma.IntFilter<"IngestionRun"> | number
   failedCount?: Prisma.IntFilter<"IngestionRun"> | number
+  invalidCount?: Prisma.IntFilter<"IngestionRun"> | number
+  errorCode?: Prisma.StringNullableFilter<"IngestionRun"> | string | null
   errorSummary?: Prisma.StringNullableFilter<"IngestionRun"> | string | null
   createdAt?: Prisma.DateTimeFilter<"IngestionRun"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"IngestionRun"> | Date | string
@@ -312,6 +344,7 @@ export type IngestionRunOrderByWithRelationInput = {
   sourceId?: Prisma.SortOrder
   startedAt?: Prisma.SortOrder
   finishedAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  durationMs?: Prisma.SortOrderInput | Prisma.SortOrder
   status?: Prisma.SortOrder
   completedCompletely?: Prisma.SortOrder
   fetchedCount?: Prisma.SortOrder
@@ -319,6 +352,8 @@ export type IngestionRunOrderByWithRelationInput = {
   updatedCount?: Prisma.SortOrder
   skippedCount?: Prisma.SortOrder
   failedCount?: Prisma.SortOrder
+  invalidCount?: Prisma.SortOrder
+  errorCode?: Prisma.SortOrderInput | Prisma.SortOrder
   errorSummary?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
@@ -333,6 +368,7 @@ export type IngestionRunWhereUniqueInput = Prisma.AtLeast<{
   sourceId?: Prisma.StringFilter<"IngestionRun"> | string
   startedAt?: Prisma.DateTimeFilter<"IngestionRun"> | Date | string
   finishedAt?: Prisma.DateTimeNullableFilter<"IngestionRun"> | Date | string | null
+  durationMs?: Prisma.IntNullableFilter<"IngestionRun"> | number | null
   status?: Prisma.EnumIngestionRunStatusFilter<"IngestionRun"> | $Enums.IngestionRunStatus
   completedCompletely?: Prisma.BoolFilter<"IngestionRun"> | boolean
   fetchedCount?: Prisma.IntFilter<"IngestionRun"> | number
@@ -340,6 +376,8 @@ export type IngestionRunWhereUniqueInput = Prisma.AtLeast<{
   updatedCount?: Prisma.IntFilter<"IngestionRun"> | number
   skippedCount?: Prisma.IntFilter<"IngestionRun"> | number
   failedCount?: Prisma.IntFilter<"IngestionRun"> | number
+  invalidCount?: Prisma.IntFilter<"IngestionRun"> | number
+  errorCode?: Prisma.StringNullableFilter<"IngestionRun"> | string | null
   errorSummary?: Prisma.StringNullableFilter<"IngestionRun"> | string | null
   createdAt?: Prisma.DateTimeFilter<"IngestionRun"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"IngestionRun"> | Date | string
@@ -351,6 +389,7 @@ export type IngestionRunOrderByWithAggregationInput = {
   sourceId?: Prisma.SortOrder
   startedAt?: Prisma.SortOrder
   finishedAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  durationMs?: Prisma.SortOrderInput | Prisma.SortOrder
   status?: Prisma.SortOrder
   completedCompletely?: Prisma.SortOrder
   fetchedCount?: Prisma.SortOrder
@@ -358,6 +397,8 @@ export type IngestionRunOrderByWithAggregationInput = {
   updatedCount?: Prisma.SortOrder
   skippedCount?: Prisma.SortOrder
   failedCount?: Prisma.SortOrder
+  invalidCount?: Prisma.SortOrder
+  errorCode?: Prisma.SortOrderInput | Prisma.SortOrder
   errorSummary?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
@@ -376,6 +417,7 @@ export type IngestionRunScalarWhereWithAggregatesInput = {
   sourceId?: Prisma.StringWithAggregatesFilter<"IngestionRun"> | string
   startedAt?: Prisma.DateTimeWithAggregatesFilter<"IngestionRun"> | Date | string
   finishedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"IngestionRun"> | Date | string | null
+  durationMs?: Prisma.IntNullableWithAggregatesFilter<"IngestionRun"> | number | null
   status?: Prisma.EnumIngestionRunStatusWithAggregatesFilter<"IngestionRun"> | $Enums.IngestionRunStatus
   completedCompletely?: Prisma.BoolWithAggregatesFilter<"IngestionRun"> | boolean
   fetchedCount?: Prisma.IntWithAggregatesFilter<"IngestionRun"> | number
@@ -383,6 +425,8 @@ export type IngestionRunScalarWhereWithAggregatesInput = {
   updatedCount?: Prisma.IntWithAggregatesFilter<"IngestionRun"> | number
   skippedCount?: Prisma.IntWithAggregatesFilter<"IngestionRun"> | number
   failedCount?: Prisma.IntWithAggregatesFilter<"IngestionRun"> | number
+  invalidCount?: Prisma.IntWithAggregatesFilter<"IngestionRun"> | number
+  errorCode?: Prisma.StringNullableWithAggregatesFilter<"IngestionRun"> | string | null
   errorSummary?: Prisma.StringNullableWithAggregatesFilter<"IngestionRun"> | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"IngestionRun"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"IngestionRun"> | Date | string
@@ -392,6 +436,7 @@ export type IngestionRunCreateInput = {
   id?: string
   startedAt?: Date | string
   finishedAt?: Date | string | null
+  durationMs?: number | null
   status?: $Enums.IngestionRunStatus
   completedCompletely?: boolean
   fetchedCount?: number
@@ -399,6 +444,8 @@ export type IngestionRunCreateInput = {
   updatedCount?: number
   skippedCount?: number
   failedCount?: number
+  invalidCount?: number
+  errorCode?: string | null
   errorSummary?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -410,6 +457,7 @@ export type IngestionRunUncheckedCreateInput = {
   sourceId: string
   startedAt?: Date | string
   finishedAt?: Date | string | null
+  durationMs?: number | null
   status?: $Enums.IngestionRunStatus
   completedCompletely?: boolean
   fetchedCount?: number
@@ -417,6 +465,8 @@ export type IngestionRunUncheckedCreateInput = {
   updatedCount?: number
   skippedCount?: number
   failedCount?: number
+  invalidCount?: number
+  errorCode?: string | null
   errorSummary?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -426,6 +476,7 @@ export type IngestionRunUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   startedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   finishedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  durationMs?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   status?: Prisma.EnumIngestionRunStatusFieldUpdateOperationsInput | $Enums.IngestionRunStatus
   completedCompletely?: Prisma.BoolFieldUpdateOperationsInput | boolean
   fetchedCount?: Prisma.IntFieldUpdateOperationsInput | number
@@ -433,6 +484,8 @@ export type IngestionRunUpdateInput = {
   updatedCount?: Prisma.IntFieldUpdateOperationsInput | number
   skippedCount?: Prisma.IntFieldUpdateOperationsInput | number
   failedCount?: Prisma.IntFieldUpdateOperationsInput | number
+  invalidCount?: Prisma.IntFieldUpdateOperationsInput | number
+  errorCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   errorSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -444,6 +497,7 @@ export type IngestionRunUncheckedUpdateInput = {
   sourceId?: Prisma.StringFieldUpdateOperationsInput | string
   startedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   finishedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  durationMs?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   status?: Prisma.EnumIngestionRunStatusFieldUpdateOperationsInput | $Enums.IngestionRunStatus
   completedCompletely?: Prisma.BoolFieldUpdateOperationsInput | boolean
   fetchedCount?: Prisma.IntFieldUpdateOperationsInput | number
@@ -451,6 +505,8 @@ export type IngestionRunUncheckedUpdateInput = {
   updatedCount?: Prisma.IntFieldUpdateOperationsInput | number
   skippedCount?: Prisma.IntFieldUpdateOperationsInput | number
   failedCount?: Prisma.IntFieldUpdateOperationsInput | number
+  invalidCount?: Prisma.IntFieldUpdateOperationsInput | number
+  errorCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   errorSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -461,6 +517,7 @@ export type IngestionRunCreateManyInput = {
   sourceId: string
   startedAt?: Date | string
   finishedAt?: Date | string | null
+  durationMs?: number | null
   status?: $Enums.IngestionRunStatus
   completedCompletely?: boolean
   fetchedCount?: number
@@ -468,6 +525,8 @@ export type IngestionRunCreateManyInput = {
   updatedCount?: number
   skippedCount?: number
   failedCount?: number
+  invalidCount?: number
+  errorCode?: string | null
   errorSummary?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -477,6 +536,7 @@ export type IngestionRunUpdateManyMutationInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   startedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   finishedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  durationMs?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   status?: Prisma.EnumIngestionRunStatusFieldUpdateOperationsInput | $Enums.IngestionRunStatus
   completedCompletely?: Prisma.BoolFieldUpdateOperationsInput | boolean
   fetchedCount?: Prisma.IntFieldUpdateOperationsInput | number
@@ -484,6 +544,8 @@ export type IngestionRunUpdateManyMutationInput = {
   updatedCount?: Prisma.IntFieldUpdateOperationsInput | number
   skippedCount?: Prisma.IntFieldUpdateOperationsInput | number
   failedCount?: Prisma.IntFieldUpdateOperationsInput | number
+  invalidCount?: Prisma.IntFieldUpdateOperationsInput | number
+  errorCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   errorSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -494,6 +556,7 @@ export type IngestionRunUncheckedUpdateManyInput = {
   sourceId?: Prisma.StringFieldUpdateOperationsInput | string
   startedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   finishedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  durationMs?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   status?: Prisma.EnumIngestionRunStatusFieldUpdateOperationsInput | $Enums.IngestionRunStatus
   completedCompletely?: Prisma.BoolFieldUpdateOperationsInput | boolean
   fetchedCount?: Prisma.IntFieldUpdateOperationsInput | number
@@ -501,6 +564,8 @@ export type IngestionRunUncheckedUpdateManyInput = {
   updatedCount?: Prisma.IntFieldUpdateOperationsInput | number
   skippedCount?: Prisma.IntFieldUpdateOperationsInput | number
   failedCount?: Prisma.IntFieldUpdateOperationsInput | number
+  invalidCount?: Prisma.IntFieldUpdateOperationsInput | number
+  errorCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   errorSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -521,6 +586,7 @@ export type IngestionRunCountOrderByAggregateInput = {
   sourceId?: Prisma.SortOrder
   startedAt?: Prisma.SortOrder
   finishedAt?: Prisma.SortOrder
+  durationMs?: Prisma.SortOrder
   status?: Prisma.SortOrder
   completedCompletely?: Prisma.SortOrder
   fetchedCount?: Prisma.SortOrder
@@ -528,17 +594,21 @@ export type IngestionRunCountOrderByAggregateInput = {
   updatedCount?: Prisma.SortOrder
   skippedCount?: Prisma.SortOrder
   failedCount?: Prisma.SortOrder
+  invalidCount?: Prisma.SortOrder
+  errorCode?: Prisma.SortOrder
   errorSummary?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
 
 export type IngestionRunAvgOrderByAggregateInput = {
+  durationMs?: Prisma.SortOrder
   fetchedCount?: Prisma.SortOrder
   createdCount?: Prisma.SortOrder
   updatedCount?: Prisma.SortOrder
   skippedCount?: Prisma.SortOrder
   failedCount?: Prisma.SortOrder
+  invalidCount?: Prisma.SortOrder
 }
 
 export type IngestionRunMaxOrderByAggregateInput = {
@@ -546,6 +616,7 @@ export type IngestionRunMaxOrderByAggregateInput = {
   sourceId?: Prisma.SortOrder
   startedAt?: Prisma.SortOrder
   finishedAt?: Prisma.SortOrder
+  durationMs?: Prisma.SortOrder
   status?: Prisma.SortOrder
   completedCompletely?: Prisma.SortOrder
   fetchedCount?: Prisma.SortOrder
@@ -553,6 +624,8 @@ export type IngestionRunMaxOrderByAggregateInput = {
   updatedCount?: Prisma.SortOrder
   skippedCount?: Prisma.SortOrder
   failedCount?: Prisma.SortOrder
+  invalidCount?: Prisma.SortOrder
+  errorCode?: Prisma.SortOrder
   errorSummary?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
@@ -563,6 +636,7 @@ export type IngestionRunMinOrderByAggregateInput = {
   sourceId?: Prisma.SortOrder
   startedAt?: Prisma.SortOrder
   finishedAt?: Prisma.SortOrder
+  durationMs?: Prisma.SortOrder
   status?: Prisma.SortOrder
   completedCompletely?: Prisma.SortOrder
   fetchedCount?: Prisma.SortOrder
@@ -570,17 +644,21 @@ export type IngestionRunMinOrderByAggregateInput = {
   updatedCount?: Prisma.SortOrder
   skippedCount?: Prisma.SortOrder
   failedCount?: Prisma.SortOrder
+  invalidCount?: Prisma.SortOrder
+  errorCode?: Prisma.SortOrder
   errorSummary?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
 
 export type IngestionRunSumOrderByAggregateInput = {
+  durationMs?: Prisma.SortOrder
   fetchedCount?: Prisma.SortOrder
   createdCount?: Prisma.SortOrder
   updatedCount?: Prisma.SortOrder
   skippedCount?: Prisma.SortOrder
   failedCount?: Prisma.SortOrder
+  invalidCount?: Prisma.SortOrder
 }
 
 export type IngestionRunCreateNestedManyWithoutSourceInput = {
@@ -633,6 +711,7 @@ export type IngestionRunCreateWithoutSourceInput = {
   id?: string
   startedAt?: Date | string
   finishedAt?: Date | string | null
+  durationMs?: number | null
   status?: $Enums.IngestionRunStatus
   completedCompletely?: boolean
   fetchedCount?: number
@@ -640,6 +719,8 @@ export type IngestionRunCreateWithoutSourceInput = {
   updatedCount?: number
   skippedCount?: number
   failedCount?: number
+  invalidCount?: number
+  errorCode?: string | null
   errorSummary?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -649,6 +730,7 @@ export type IngestionRunUncheckedCreateWithoutSourceInput = {
   id?: string
   startedAt?: Date | string
   finishedAt?: Date | string | null
+  durationMs?: number | null
   status?: $Enums.IngestionRunStatus
   completedCompletely?: boolean
   fetchedCount?: number
@@ -656,6 +738,8 @@ export type IngestionRunUncheckedCreateWithoutSourceInput = {
   updatedCount?: number
   skippedCount?: number
   failedCount?: number
+  invalidCount?: number
+  errorCode?: string | null
   errorSummary?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -695,6 +779,7 @@ export type IngestionRunScalarWhereInput = {
   sourceId?: Prisma.StringFilter<"IngestionRun"> | string
   startedAt?: Prisma.DateTimeFilter<"IngestionRun"> | Date | string
   finishedAt?: Prisma.DateTimeNullableFilter<"IngestionRun"> | Date | string | null
+  durationMs?: Prisma.IntNullableFilter<"IngestionRun"> | number | null
   status?: Prisma.EnumIngestionRunStatusFilter<"IngestionRun"> | $Enums.IngestionRunStatus
   completedCompletely?: Prisma.BoolFilter<"IngestionRun"> | boolean
   fetchedCount?: Prisma.IntFilter<"IngestionRun"> | number
@@ -702,6 +787,8 @@ export type IngestionRunScalarWhereInput = {
   updatedCount?: Prisma.IntFilter<"IngestionRun"> | number
   skippedCount?: Prisma.IntFilter<"IngestionRun"> | number
   failedCount?: Prisma.IntFilter<"IngestionRun"> | number
+  invalidCount?: Prisma.IntFilter<"IngestionRun"> | number
+  errorCode?: Prisma.StringNullableFilter<"IngestionRun"> | string | null
   errorSummary?: Prisma.StringNullableFilter<"IngestionRun"> | string | null
   createdAt?: Prisma.DateTimeFilter<"IngestionRun"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"IngestionRun"> | Date | string
@@ -711,6 +798,7 @@ export type IngestionRunCreateManySourceInput = {
   id?: string
   startedAt?: Date | string
   finishedAt?: Date | string | null
+  durationMs?: number | null
   status?: $Enums.IngestionRunStatus
   completedCompletely?: boolean
   fetchedCount?: number
@@ -718,6 +806,8 @@ export type IngestionRunCreateManySourceInput = {
   updatedCount?: number
   skippedCount?: number
   failedCount?: number
+  invalidCount?: number
+  errorCode?: string | null
   errorSummary?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -727,6 +817,7 @@ export type IngestionRunUpdateWithoutSourceInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   startedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   finishedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  durationMs?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   status?: Prisma.EnumIngestionRunStatusFieldUpdateOperationsInput | $Enums.IngestionRunStatus
   completedCompletely?: Prisma.BoolFieldUpdateOperationsInput | boolean
   fetchedCount?: Prisma.IntFieldUpdateOperationsInput | number
@@ -734,6 +825,8 @@ export type IngestionRunUpdateWithoutSourceInput = {
   updatedCount?: Prisma.IntFieldUpdateOperationsInput | number
   skippedCount?: Prisma.IntFieldUpdateOperationsInput | number
   failedCount?: Prisma.IntFieldUpdateOperationsInput | number
+  invalidCount?: Prisma.IntFieldUpdateOperationsInput | number
+  errorCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   errorSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -743,6 +836,7 @@ export type IngestionRunUncheckedUpdateWithoutSourceInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   startedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   finishedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  durationMs?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   status?: Prisma.EnumIngestionRunStatusFieldUpdateOperationsInput | $Enums.IngestionRunStatus
   completedCompletely?: Prisma.BoolFieldUpdateOperationsInput | boolean
   fetchedCount?: Prisma.IntFieldUpdateOperationsInput | number
@@ -750,6 +844,8 @@ export type IngestionRunUncheckedUpdateWithoutSourceInput = {
   updatedCount?: Prisma.IntFieldUpdateOperationsInput | number
   skippedCount?: Prisma.IntFieldUpdateOperationsInput | number
   failedCount?: Prisma.IntFieldUpdateOperationsInput | number
+  invalidCount?: Prisma.IntFieldUpdateOperationsInput | number
+  errorCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   errorSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -759,6 +855,7 @@ export type IngestionRunUncheckedUpdateManyWithoutSourceInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   startedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   finishedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  durationMs?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   status?: Prisma.EnumIngestionRunStatusFieldUpdateOperationsInput | $Enums.IngestionRunStatus
   completedCompletely?: Prisma.BoolFieldUpdateOperationsInput | boolean
   fetchedCount?: Prisma.IntFieldUpdateOperationsInput | number
@@ -766,6 +863,8 @@ export type IngestionRunUncheckedUpdateManyWithoutSourceInput = {
   updatedCount?: Prisma.IntFieldUpdateOperationsInput | number
   skippedCount?: Prisma.IntFieldUpdateOperationsInput | number
   failedCount?: Prisma.IntFieldUpdateOperationsInput | number
+  invalidCount?: Prisma.IntFieldUpdateOperationsInput | number
+  errorCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   errorSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -778,6 +877,7 @@ export type IngestionRunSelect<ExtArgs extends runtime.Types.Extensions.Internal
   sourceId?: boolean
   startedAt?: boolean
   finishedAt?: boolean
+  durationMs?: boolean
   status?: boolean
   completedCompletely?: boolean
   fetchedCount?: boolean
@@ -785,6 +885,8 @@ export type IngestionRunSelect<ExtArgs extends runtime.Types.Extensions.Internal
   updatedCount?: boolean
   skippedCount?: boolean
   failedCount?: boolean
+  invalidCount?: boolean
+  errorCode?: boolean
   errorSummary?: boolean
   createdAt?: boolean
   updatedAt?: boolean
@@ -796,6 +898,7 @@ export type IngestionRunSelectCreateManyAndReturn<ExtArgs extends runtime.Types.
   sourceId?: boolean
   startedAt?: boolean
   finishedAt?: boolean
+  durationMs?: boolean
   status?: boolean
   completedCompletely?: boolean
   fetchedCount?: boolean
@@ -803,6 +906,8 @@ export type IngestionRunSelectCreateManyAndReturn<ExtArgs extends runtime.Types.
   updatedCount?: boolean
   skippedCount?: boolean
   failedCount?: boolean
+  invalidCount?: boolean
+  errorCode?: boolean
   errorSummary?: boolean
   createdAt?: boolean
   updatedAt?: boolean
@@ -814,6 +919,7 @@ export type IngestionRunSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.
   sourceId?: boolean
   startedAt?: boolean
   finishedAt?: boolean
+  durationMs?: boolean
   status?: boolean
   completedCompletely?: boolean
   fetchedCount?: boolean
@@ -821,6 +927,8 @@ export type IngestionRunSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.
   updatedCount?: boolean
   skippedCount?: boolean
   failedCount?: boolean
+  invalidCount?: boolean
+  errorCode?: boolean
   errorSummary?: boolean
   createdAt?: boolean
   updatedAt?: boolean
@@ -832,6 +940,7 @@ export type IngestionRunSelectScalar = {
   sourceId?: boolean
   startedAt?: boolean
   finishedAt?: boolean
+  durationMs?: boolean
   status?: boolean
   completedCompletely?: boolean
   fetchedCount?: boolean
@@ -839,12 +948,14 @@ export type IngestionRunSelectScalar = {
   updatedCount?: boolean
   skippedCount?: boolean
   failedCount?: boolean
+  invalidCount?: boolean
+  errorCode?: boolean
   errorSummary?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }
 
-export type IngestionRunOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "sourceId" | "startedAt" | "finishedAt" | "status" | "completedCompletely" | "fetchedCount" | "createdCount" | "updatedCount" | "skippedCount" | "failedCount" | "errorSummary" | "createdAt" | "updatedAt", ExtArgs["result"]["ingestionRun"]>
+export type IngestionRunOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "sourceId" | "startedAt" | "finishedAt" | "durationMs" | "status" | "completedCompletely" | "fetchedCount" | "createdCount" | "updatedCount" | "skippedCount" | "failedCount" | "invalidCount" | "errorCode" | "errorSummary" | "createdAt" | "updatedAt", ExtArgs["result"]["ingestionRun"]>
 export type IngestionRunInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   source?: boolean | Prisma.SourceDefinitionDefaultArgs<ExtArgs>
 }
@@ -865,6 +976,7 @@ export type $IngestionRunPayload<ExtArgs extends runtime.Types.Extensions.Intern
     sourceId: string
     startedAt: Date
     finishedAt: Date | null
+    durationMs: number | null
     status: $Enums.IngestionRunStatus
     completedCompletely: boolean
     fetchedCount: number
@@ -872,6 +984,8 @@ export type $IngestionRunPayload<ExtArgs extends runtime.Types.Extensions.Intern
     updatedCount: number
     skippedCount: number
     failedCount: number
+    invalidCount: number
+    errorCode: string | null
     errorSummary: string | null
     createdAt: Date
     updatedAt: Date
@@ -1303,6 +1417,7 @@ export interface IngestionRunFieldRefs {
   readonly sourceId: Prisma.FieldRef<"IngestionRun", 'String'>
   readonly startedAt: Prisma.FieldRef<"IngestionRun", 'DateTime'>
   readonly finishedAt: Prisma.FieldRef<"IngestionRun", 'DateTime'>
+  readonly durationMs: Prisma.FieldRef<"IngestionRun", 'Int'>
   readonly status: Prisma.FieldRef<"IngestionRun", 'IngestionRunStatus'>
   readonly completedCompletely: Prisma.FieldRef<"IngestionRun", 'Boolean'>
   readonly fetchedCount: Prisma.FieldRef<"IngestionRun", 'Int'>
@@ -1310,6 +1425,8 @@ export interface IngestionRunFieldRefs {
   readonly updatedCount: Prisma.FieldRef<"IngestionRun", 'Int'>
   readonly skippedCount: Prisma.FieldRef<"IngestionRun", 'Int'>
   readonly failedCount: Prisma.FieldRef<"IngestionRun", 'Int'>
+  readonly invalidCount: Prisma.FieldRef<"IngestionRun", 'Int'>
+  readonly errorCode: Prisma.FieldRef<"IngestionRun", 'String'>
   readonly errorSummary: Prisma.FieldRef<"IngestionRun", 'String'>
   readonly createdAt: Prisma.FieldRef<"IngestionRun", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"IngestionRun", 'DateTime'>

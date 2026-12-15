@@ -281,6 +281,7 @@ export const IngestionRunScalarFieldEnum = {
   sourceId: 'sourceId',
   startedAt: 'startedAt',
   finishedAt: 'finishedAt',
+  durationMs: 'durationMs',
   status: 'status',
   completedCompletely: 'completedCompletely',
   fetchedCount: 'fetchedCount',
@@ -288,6 +289,8 @@ export const IngestionRunScalarFieldEnum = {
   updatedCount: 'updatedCount',
   skippedCount: 'skippedCount',
   failedCount: 'failedCount',
+  invalidCount: 'invalidCount',
+  errorCode: 'errorCode',
   errorSummary: 'errorSummary',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'

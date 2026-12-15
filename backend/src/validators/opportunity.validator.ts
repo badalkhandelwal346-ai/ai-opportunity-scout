@@ -209,6 +209,15 @@ export const listOpportunitiesQuerySchema = z
   })
   .strict();
 
+export const listSourceIngestionRunsQuerySchema = z
+  .object({
+    status: z.enum(['RUNNING', 'SUCCESS', 'PARTIAL', 'FAILED']).optional(),
+    page: z.coerce.number().int().min(1).max(1000).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+  })
+  .strict();
+
 export type CreateSourceDefinitionInput = z.infer<typeof createSourceDefinitionSchema>;
 export type NormalizedOpportunityInput = z.infer<typeof normalizedOpportunityInputSchema>;
 export type ListOpportunitiesQuery = z.infer<typeof listOpportunitiesQuerySchema>;
+export type ListSourceIngestionRunsQuery = z.infer<typeof listSourceIngestionRunsQuerySchema>;

@@ -1,5 +1,6 @@
 import { prisma } from '../config/prisma.js';
 import { Prisma, type PrismaClient } from '../generated/prisma/client.js';
+import { sanitizeIngestionErrorMessage } from '../ingestion/runErrors.js';
 import { BadRequestError, NotFoundError } from '../utils/appError.js';
 import {
   areOpportunitiesCompatible,
@@ -533,10 +534,14 @@ export interface ReconcileSourceRunInput {
   updatedCount: number;
   skippedCount: number;
   failedCount: number;
+  invalidCount?: number;
+  durationMs?: number | null;
+  errorCode?: string | null;
   seenExternalIds: string[];
   errorSummary?: string | null;
   missingThreshold?: number;
   now?: Date;
+  finishedAt?: Date;
 }
 
 /**
@@ -548,9 +553,17 @@ export async function reconcileSourceRunCompletion(
   input: ReconcileSourceRunInput,
   db: PrismaClient = prisma,
 ) {
-  const now = input.now ?? new Date();
+  const finishedAt = input.finishedAt ?? input.now ?? new Date();
+  const attemptTimestamp = input.now ?? finishedAt;
   const isCompleteSuccess = input.status === 'SUCCESS' && input.completedCompletely;
   const seenSet = new Set(input.seenExternalIds);
+  const sanitizedErrorSummary = input.errorSummary
+    ? sanitizeIngestionErrorMessage(input.errorSummary)
+    : null;
+  const normalizedErrorCode =
+    input.errorCode && input.errorCode.trim().length > 0
+      ? input.errorCode.trim().slice(0, 100)
+      : null;
 
   return db.$transaction(async (tx) => {
     const source = await tx.sourceDefinition.findUnique({
@@ -565,34 +578,69 @@ export async function reconcileSourceRunCompletion(
       );
     }
 
+    const existingRun = await tx.ingestionRun.findUnique({
+      where: { id: input.runId },
+      select: { id: true, sourceId: true, startedAt: true },
+    });
+
+    if (!existingRun) {
+      throw new NotFoundError(
+        `IngestionRun "${input.runId}" was not found.`,
+        'INGESTION_RUN_NOT_FOUND',
+      );
+    }
+
+    if (existingRun.sourceId !== input.sourceId) {
+      throw new BadRequestError(
+        `IngestionRun "${input.runId}" does not belong to SourceDefinition "${input.sourceId}".`,
+        'INGESTION_RUN_SOURCE_MISMATCH',
+      );
+    }
+
+    const effectiveFinishedAt =
+      finishedAt.getTime() < existingRun.startedAt.getTime()
+        ? existingRun.startedAt
+        : finishedAt;
+    const computedDurationMs = Math.max(
+      0,
+      input.durationMs ?? effectiveFinishedAt.getTime() - existingRun.startedAt.getTime(),
+    );
+
     const updatedRun = await tx.ingestionRun.update({
       where: { id: input.runId },
       data: {
-        finishedAt: now,
+        finishedAt: effectiveFinishedAt,
+        durationMs: computedDurationMs,
         status: input.status,
         completedCompletely: isCompleteSuccess,
-        fetchedCount: input.fetchedCount,
-        createdCount: input.createdCount,
-        updatedCount: input.updatedCount,
-        skippedCount: input.skippedCount,
-        failedCount: input.failedCount,
-        errorSummary: input.errorSummary ?? null,
+        fetchedCount: Math.max(0, input.fetchedCount),
+        createdCount: Math.max(0, input.createdCount),
+        updatedCount: Math.max(0, input.updatedCount),
+        skippedCount: Math.max(0, input.skippedCount),
+        failedCount: Math.max(0, input.failedCount),
+        invalidCount: Math.max(0, input.invalidCount ?? 0),
+        errorCode: normalizedErrorCode,
+        errorSummary: sanitizedErrorSummary,
       },
     });
+
+    const sourceLastErrorSummary = sanitizedErrorSummary
+      ? sanitizedErrorSummary
+      : `Run finished with status ${input.status}`;
 
     await tx.sourceDefinition.update({
       where: { id: input.sourceId },
       data: {
-        lastAttemptedRunAt: now,
+        lastAttemptedRunAt: attemptTimestamp,
         ...(isCompleteSuccess
           ? {
-              lastSuccessfulRunAt: now,
+              lastSuccessfulRunAt: attemptTimestamp,
               consecutiveFailures: 0,
               lastErrorSummary: null,
             }
           : {
               consecutiveFailures: source.consecutiveFailures + 1,
-              lastErrorSummary: input.errorSummary ?? `Run finished with status ${input.status}`,
+              lastErrorSummary: sourceLastErrorSummary,
             }),
       },
     });

@@ -279,6 +279,7 @@ model IngestionRun {
   source              SourceDefinition   @relation(fields: [sourceId], references: [id], onDelete: Cascade)
   startedAt           DateTime           @default(now())
   finishedAt          DateTime?
+  durationMs          Int?
   status              IngestionRunStatus @default(RUNNING)
   completedCompletely Boolean            @default(false)
   fetchedCount        Int                @default(0)
@@ -286,6 +287,8 @@ model IngestionRun {
   updatedCount        Int                @default(0)
   skippedCount        Int                @default(0)
   failedCount         Int                @default(0)
+  invalidCount        Int                @default(0)
+  errorCode           String?
   errorSummary        String?
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt

@@ -142,6 +142,7 @@ interface StoredIngestionRunRecord {
   sourceId: string;
   startedAt: Date;
   finishedAt: Date | null;
+  durationMs: number | null;
   status: string;
   completedCompletely: boolean;
   fetchedCount: number;
@@ -149,6 +150,8 @@ interface StoredIngestionRunRecord {
   updatedCount: number;
   skippedCount: number;
   failedCount: number;
+  invalidCount: number;
+  errorCode: string | null;
   errorSummary: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -673,6 +676,7 @@ export function createInMemoryPrismaMock(): {
         sourceId: String(args.data.sourceId),
         startedAt: (args.data.startedAt as Date) ?? now,
         finishedAt: (args.data.finishedAt as Date | null) ?? null,
+        durationMs: (args.data.durationMs as number | null) ?? null,
         status: String(args.data.status ?? 'RUNNING'),
         completedCompletely: Boolean(args.data.completedCompletely ?? false),
         fetchedCount: Number(args.data.fetchedCount ?? 0),
@@ -680,12 +684,93 @@ export function createInMemoryPrismaMock(): {
         updatedCount: Number(args.data.updatedCount ?? 0),
         skippedCount: Number(args.data.skippedCount ?? 0),
         failedCount: Number(args.data.failedCount ?? 0),
+        invalidCount: Number(args.data.invalidCount ?? 0),
+        errorCode: (args.data.errorCode as string | null) ?? null,
         errorSummary: (args.data.errorSummary as string | null) ?? null,
         createdAt: now,
         updatedAt: now,
       };
       ingestionRuns.push(record);
       return structuredClone(record);
+    },
+
+    async findUnique(args: { where: { id: string }; select?: Record<string, boolean> }) {
+      const match = ingestionRuns.find((r) => r.id === args.where.id);
+      if (!match) return null;
+      if (!args.select) return structuredClone(match);
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(args.select)) {
+        if (v) out[k] = structuredClone(match[k as keyof StoredIngestionRunRecord]);
+      }
+      return out;
+    },
+
+    async findFirst(args?: { where?: { id?: string; sourceId?: string; status?: string } }) {
+      const match = ingestionRuns.find((r) => {
+        const where = args?.where;
+        if (!where) return true;
+        if (where.id !== undefined && r.id !== where.id) return false;
+        if (where.sourceId !== undefined && r.sourceId !== where.sourceId) return false;
+        if (where.status !== undefined && r.status !== where.status) return false;
+        return true;
+      });
+      return match ? structuredClone(match) : null;
+    },
+
+    async findMany(args?: {
+      where?: { sourceId?: string; status?: string };
+      orderBy?:
+        | Record<string, 'asc' | 'desc'>
+        | Array<Record<string, 'asc' | 'desc'>>;
+      skip?: number;
+      take?: number;
+    }) {
+      const filtered = ingestionRuns.filter((r) => {
+        const where = args?.where;
+        if (!where) return true;
+        if (where.sourceId !== undefined && r.sourceId !== where.sourceId) return false;
+        if (where.status !== undefined && r.status !== where.status) return false;
+        return true;
+      });
+
+      const orderClauses = Array.isArray(args?.orderBy)
+        ? args.orderBy
+        : args?.orderBy
+          ? [args.orderBy]
+          : [{ startedAt: 'desc' as const }];
+
+      filtered.sort((a, b) => {
+        for (const clause of orderClauses) {
+          for (const [field, dir] of Object.entries(clause)) {
+            const av = a[field as keyof StoredIngestionRunRecord];
+            const bv = b[field as keyof StoredIngestionRunRecord];
+            let cmp = 0;
+            if (av instanceof Date && bv instanceof Date) {
+              cmp = av.getTime() - bv.getTime();
+            } else if (typeof av === 'string' && typeof bv === 'string') {
+              cmp = av.localeCompare(bv);
+            }
+            if (cmp !== 0) {
+              return dir === 'desc' ? -cmp : cmp;
+            }
+          }
+        }
+        return 0;
+      });
+
+      const skip = args?.skip ?? 0;
+      const take = args?.take ?? filtered.length;
+      return filtered.slice(skip, skip + take).map((r) => structuredClone(r));
+    },
+
+    async count(args?: { where?: { sourceId?: string; status?: string } }) {
+      return ingestionRuns.filter((r) => {
+        const where = args?.where;
+        if (!where) return true;
+        if (where.sourceId !== undefined && r.sourceId !== where.sourceId) return false;
+        if (where.status !== undefined && r.status !== where.status) return false;
+        return true;
+      }).length;
     },
 
     async update(args: { where: { id: string }; data: Record<string, unknown> }) {

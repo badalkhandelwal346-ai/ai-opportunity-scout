@@ -9,6 +9,10 @@ import {
   adapterRegistry as defaultAdapterRegistry,
   type ReadonlyAdapterRegistry,
 } from './registry/adapterRegistry.js';
+import {
+  classifyIngestionError,
+  sanitizeIngestionErrorMessage,
+} from './runErrors.js';
 import type {
   AdapterExecutionContext,
   IngestionHttpClientLike,
@@ -108,33 +112,7 @@ export interface BatchIngestionResult {
 
 const DEFAULT_ACTIVE_SOURCE_IDS = new Set<string>();
 
-/**
- * Redacts credentials, tokens, userinfo, and secrets from error messages before
- * storing or surfacing per-source failure summaries.
- */
-export function sanitizeIngestionErrorMessage(error: unknown, fallback = 'Ingestion failed unexpectedly.'): string {
-  const raw =
-    error instanceof Error
-      ? error.message
-      : typeof error === 'string'
-        ? error
-        : fallback;
-
-  const trimmed = raw.trim();
-  if (!trimmed) {
-    return fallback;
-  }
-
-  const sanitized = trimmed
-    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED]')
-    .replace(/(https?:\/\/)[^/@\s]+@/gi, '$1[REDACTED]@')
-    .replace(
-      /\b(api[_-]?key|token|secret|password|passwd|credential|authorization|private[_-]?key)\b(\s*[:=]\s*)([^\s&;,"']+)/gi,
-      '$1$2[REDACTED]',
-    );
-
-  return sanitized.length > 500 ? `${sanitized.slice(0, 497)}...` : sanitized;
-}
+export { sanitizeIngestionErrorMessage } from './runErrors.js';
 
 function resolveConcurrency(rawConcurrency: number | undefined): number {
   const value = rawConcurrency ?? DEFAULT_INGESTION_CONCURRENCY;
@@ -484,16 +462,20 @@ export class SourceIngestionOrchestrator {
         executed: true,
         completedCompletely: summary.completedCompletely,
         summary,
-        errorCode: summary.status === 'SUCCESS' ? null : `INGESTION_${summary.status}`,
+        errorCode:
+          summary.status === 'SUCCESS'
+            ? null
+            : (summary.errorCode ?? `INGESTION_${summary.status}`),
         errorMessage: summary.errorSummary
           ? sanitizeIngestionErrorMessage(summary.errorSummary)
           : null,
-        startedAt,
-        finishedAt: new Date(),
+        startedAt: summary.startedAt,
+        finishedAt: summary.finishedAt,
       };
     } catch (error) {
+      const classified = classifyIngestionError(error);
       const errorCode =
-        error instanceof AppError ? error.code : 'ORCHESTRATION_SOURCE_ERROR';
+        error instanceof AppError ? error.code : classified.code;
 
       return {
         sourceId: source.id,
@@ -505,7 +487,7 @@ export class SourceIngestionOrchestrator {
         completedCompletely: false,
         summary: null,
         errorCode,
-        errorMessage: sanitizeIngestionErrorMessage(error),
+        errorMessage: classified.message,
         startedAt,
         finishedAt: new Date(),
       };

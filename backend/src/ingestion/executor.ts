@@ -1,3 +1,4 @@
+import { ZodError } from 'zod';
 import { prisma as defaultPrisma } from '../config/prisma.js';
 import type { PrismaClient } from '../generated/prisma/client.js';
 import {
@@ -5,6 +6,7 @@ import {
   upsertOpportunityFromSource,
 } from '../services/opportunity.service.js';
 import { normalizedOpportunityInputSchema } from '../validators/opportunity.validator.js';
+import { classifyIngestionError, sanitizeIngestionErrorMessage } from './runErrors.js';
 import type {
   AdapterExecutionContext,
   OpportunitySourceAdapter,
@@ -16,16 +18,39 @@ import type {
 export interface ExecuteAdapterOptions {
   db?: PrismaClient;
   now?: Date;
+  startedAt?: Date;
+  finishedAt?: Date;
   missingThreshold?: number;
+}
+
+function resolveFinishedTimestamp(
+  startedAt: Date,
+  wallStartMs: number,
+  options: ExecuteAdapterOptions,
+  ctx: AdapterExecutionContext,
+): Date {
+  if (options.finishedAt) {
+    return options.finishedAt.getTime() < startedAt.getTime() ? startedAt : options.finishedAt;
+  }
+
+  const elapsedMs = Math.max(0, Date.now() - wallStartMs);
+  if (options.startedAt || options.now || ctx.now) {
+    return new Date(startedAt.getTime() + elapsedMs);
+  }
+
+  const current = new Date();
+  return current.getTime() < startedAt.getTime() ? startedAt : current;
 }
 
 /**
  * Executes a single OpportunitySourceAdapter safely:
  * - Creates an `IngestionRun` record (`RUNNING`, `completedCompletely: false`).
- * - Isolates per-record normalization and Zod validation failures so malformed individual
- *   records are rejected without aborting valid records, marking the run `PARTIAL`.
- * - Marks the run `FAILED` if fetching itself throws, without touching existing availability.
- * - Reconciles metrics and source-record missingness atomically at completion.
+ * - Tracks precise fetched, created, updated, skipped, failed, and invalid counts.
+ * - Isolates per-record normalization, validation, and persistence failures so malformed
+ *   individual records are rejected without aborting valid records, marking the run `PARTIAL`.
+ * - Guarantees every created `IngestionRun` reaches a terminal state (`SUCCESS` | `PARTIAL` | `FAILED`)
+ *   with consistent timestamps, `durationMs`, and sanitized error info.
+ * - Reconciles missing source records ONLY on complete `SUCCESS` runs.
  */
 export async function executeSourceAdapter<TRaw = unknown>(
   adapter: OpportunitySourceAdapter<TRaw>,
@@ -34,12 +59,14 @@ export async function executeSourceAdapter<TRaw = unknown>(
   options: ExecuteAdapterOptions = {},
 ): Promise<SourceIngestionSummary> {
   const db = options.db ?? defaultPrisma;
-  const now = options.now ?? ctx.now ?? new Date();
+  const wallStartMs = Date.now();
+  const startedAt = options.startedAt ?? options.now ?? ctx.now ?? new Date();
+  const referenceNow = options.now ?? ctx.now ?? startedAt;
 
   const run = await db.ingestionRun.create({
     data: {
       sourceId: source.id,
-      startedAt: now,
+      startedAt,
       status: 'RUNNING',
       completedCompletely: false,
     },
@@ -51,54 +78,76 @@ export async function executeSourceAdapter<TRaw = unknown>(
   let mergedCount = 0;
   let skippedCount = 0;
   let failedCount = 0;
+  let invalidCount = 0;
+  let persistenceFailureCount = 0;
   const seenExternalIds: string[] = [];
   const itemErrors: SourceIngestionItemError[] = [];
 
   try {
     const fetchResult = await adapter.fetchPublishedRecords(source, ctx);
-    fetchedCount = fetchResult.fetchedCount;
+    fetchedCount = Math.max(0, fetchResult.fetchedCount);
 
     for (const rawRecord of fetchResult.items) {
       let externalId: string | null = null;
+      let outcome: Awaited<ReturnType<OpportunitySourceAdapter<TRaw>['normalizeRecord']>>;
+
       try {
         externalId = adapter.extractExternalId(rawRecord);
-        const outcome = await adapter.normalizeRecord(rawRecord, source);
+        outcome = await adapter.normalizeRecord(rawRecord, source);
+      } catch (normalizeError) {
+        failedCount += 1;
+        itemErrors.push({
+          externalId,
+          code: 'ITEM_PROCESSING_ERROR',
+          message: sanitizeIngestionErrorMessage(
+            normalizeError,
+            'Unexpected record normalization error',
+          ),
+        });
+        continue;
+      }
 
-        if (outcome.kind === 'filtered') {
-          skippedCount += 1;
-          continue;
-        }
+      if (outcome.kind === 'filtered') {
+        skippedCount += 1;
+        continue;
+      }
 
-        if (outcome.kind === 'invalid') {
-          failedCount += 1;
-          itemErrors.push({
-            externalId: outcome.externalId ?? externalId,
-            code: 'ADAPTER_INVALID_RECORD',
-            message: outcome.reason,
-          });
-          continue;
-        }
+      if (outcome.kind === 'invalid') {
+        invalidCount += 1;
+        failedCount += 1;
+        itemErrors.push({
+          externalId: outcome.externalId ?? externalId,
+          code: 'ADAPTER_INVALID_RECORD',
+          message: sanitizeIngestionErrorMessage(outcome.reason, 'Invalid provider record'),
+        });
+        continue;
+      }
 
-        const candidate = {
-          ...outcome.input,
-          sourceId: source.id,
+      const candidate = {
+        ...outcome.input,
+        sourceId: source.id,
+        externalId: outcome.externalId,
+      };
+
+      const validated = normalizedOpportunityInputSchema.safeParse(candidate);
+      if (!validated.success) {
+        invalidCount += 1;
+        failedCount += 1;
+        const issueSummary = validated.error.issues
+          .map((i) => `${i.path.join('.') || 'root'}: ${i.message}`)
+          .join('; ');
+        itemErrors.push({
           externalId: outcome.externalId,
-        };
+          code: 'VALIDATION_ERROR',
+          message: sanitizeIngestionErrorMessage(issueSummary, 'Opportunity validation failed'),
+        });
+        continue;
+      }
 
-        const validated = normalizedOpportunityInputSchema.safeParse(candidate);
-        if (!validated.success) {
-          failedCount += 1;
-          itemErrors.push({
-            externalId: outcome.externalId,
-            code: 'VALIDATION_ERROR',
-            message: validated.error.issues
-              .map((i) => `${i.path.join('.') || 'root'}: ${i.message}`)
-              .join('; '),
-          });
-          continue;
-        }
-
-        const upsertResult = await upsertOpportunityFromSource(validated.data, db, { now });
+      try {
+        const upsertResult = await upsertOpportunityFromSource(validated.data, db, {
+          now: referenceNow,
+        });
         seenExternalIds.push(outcome.externalId);
 
         if (upsertResult.action === 'created') {
@@ -108,15 +157,30 @@ export async function executeSourceAdapter<TRaw = unknown>(
         } else {
           updatedCount += 1;
         }
-      } catch (itemError) {
-        failedCount += 1;
-        const message =
-          itemError instanceof Error ? itemError.message : 'Unexpected record processing error';
-        itemErrors.push({
-          externalId,
-          code: 'ITEM_PROCESSING_ERROR',
-          message,
-        });
+      } catch (persistError) {
+        if (persistError instanceof ZodError) {
+          invalidCount += 1;
+          failedCount += 1;
+          itemErrors.push({
+            externalId: outcome.externalId,
+            code: 'VALIDATION_ERROR',
+            message: sanitizeIngestionErrorMessage(
+              persistError,
+              'Opportunity validation failed',
+            ),
+          });
+        } else {
+          persistenceFailureCount += 1;
+          failedCount += 1;
+          itemErrors.push({
+            externalId: outcome.externalId,
+            code: 'PERSISTENCE_ERROR',
+            message: sanitizeIngestionErrorMessage(
+              persistError,
+              'Failed to persist normalized opportunity.',
+            ),
+          });
+        }
       }
     }
 
@@ -126,12 +190,24 @@ export async function executeSourceAdapter<TRaw = unknown>(
       (fetchResult.skippedOrFailedPages ?? 0) === 0;
 
     const finalStatus: 'SUCCESS' | 'PARTIAL' = isCompleteSuccess ? 'SUCCESS' : 'PARTIAL';
-    const errorSummary =
+    const errorCode = isCompleteSuccess
+      ? null
+      : persistenceFailureCount > 0 && invalidCount === 0
+        ? 'PERSISTENCE_ERROR'
+        : itemErrors.length > 0
+          ? 'PARTIAL_ITEM_FAILURES'
+          : 'INCOMPLETE_FETCH';
+
+    const rawErrorSummary =
       itemErrors.length > 0
-        ? `${itemErrors.length} item(s) failed normalization/validation.`
-        : !fetchResult.completedCompletely
+        ? `${itemErrors.length} item(s) failed processing/validation (${invalidCount} invalid, ${persistenceFailureCount} persistence error(s)).`
+        : !isCompleteSuccess
           ? 'Adapter reported incomplete page/feed fetch.'
           : null;
+    const errorSummary = rawErrorSummary ? sanitizeIngestionErrorMessage(rawErrorSummary) : null;
+
+    const finishedAt = resolveFinishedTimestamp(startedAt, wallStartMs, options, ctx);
+    const durationMs = Math.max(0, finishedAt.getTime() - startedAt.getTime());
 
     const reconciled = await reconcileSourceRunCompletion(
       {
@@ -144,10 +220,14 @@ export async function executeSourceAdapter<TRaw = unknown>(
         updatedCount: updatedCount + mergedCount,
         skippedCount,
         failedCount,
+        invalidCount,
+        durationMs,
+        errorCode,
         seenExternalIds,
         errorSummary,
         missingThreshold: options.missingThreshold,
-        now,
+        now: referenceNow,
+        finishedAt,
       },
       db,
     );
@@ -158,38 +238,81 @@ export async function executeSourceAdapter<TRaw = unknown>(
       sourceKey: source.sourceKey,
       status: finalStatus,
       completedCompletely: isCompleteSuccess,
+      startedAt,
+      finishedAt: reconciled.run.finishedAt ?? finishedAt,
+      durationMs: reconciled.run.durationMs ?? durationMs,
       fetchedCount,
       createdCount,
       updatedCount,
       mergedCount,
       skippedCount,
       failedCount,
+      invalidCount,
       markedMissingCount: reconciled.markedMissingCount,
       itemErrors,
+      errorCode,
       errorSummary,
     };
   } catch (fatalError) {
-    const errorSummary =
-      fatalError instanceof Error ? fatalError.message : 'Source fetch failed unexpectedly';
+    const classified = classifyIngestionError(fatalError);
+    const finishedAt = resolveFinishedTimestamp(startedAt, wallStartMs, options, ctx);
+    const durationMs = Math.max(0, finishedAt.getTime() - startedAt.getTime());
+    const totalUpdatedCount = updatedCount + mergedCount;
 
-    await reconcileSourceRunCompletion(
-      {
-        runId: run.id,
-        sourceId: source.id,
-        status: 'FAILED',
-        completedCompletely: false,
-        fetchedCount,
-        createdCount,
-        updatedCount: updatedCount + mergedCount,
-        skippedCount,
-        failedCount: Math.max(1, failedCount),
-        seenExternalIds: [],
-        errorSummary,
-        missingThreshold: options.missingThreshold,
-        now,
-      },
-      db,
-    );
+    let finalErrorCode = classified.code;
+    let finalErrorSummary = classified.message;
+
+    try {
+      await reconcileSourceRunCompletion(
+        {
+          runId: run.id,
+          sourceId: source.id,
+          status: 'FAILED',
+          completedCompletely: false,
+          fetchedCount,
+          createdCount,
+          updatedCount: totalUpdatedCount,
+          skippedCount,
+          failedCount,
+          invalidCount,
+          durationMs,
+          errorCode: finalErrorCode,
+          seenExternalIds: [],
+          errorSummary: finalErrorSummary,
+          missingThreshold: options.missingThreshold,
+          now: referenceNow,
+          finishedAt,
+        },
+        db,
+      );
+    } catch (reconcileError) {
+      finalErrorCode = 'PERSISTENCE_ERROR';
+      finalErrorSummary = sanitizeIngestionErrorMessage(
+        reconcileError,
+        'Failed to reconcile run completion.',
+      );
+
+      // Last-resort direct row update so a persisted RUNNING row always reaches terminal FAILED.
+      await db.ingestionRun
+        .update({
+          where: { id: run.id },
+          data: {
+            finishedAt,
+            durationMs,
+            status: 'FAILED',
+            completedCompletely: false,
+            fetchedCount,
+            createdCount,
+            updatedCount: totalUpdatedCount,
+            skippedCount,
+            failedCount,
+            invalidCount,
+            errorCode: finalErrorCode,
+            errorSummary: finalErrorSummary,
+          },
+        })
+        .catch(() => undefined);
+    }
 
     return {
       runId: run.id,
@@ -197,15 +320,20 @@ export async function executeSourceAdapter<TRaw = unknown>(
       sourceKey: source.sourceKey,
       status: 'FAILED',
       completedCompletely: false,
+      startedAt,
+      finishedAt,
+      durationMs,
       fetchedCount,
       createdCount,
       updatedCount,
       mergedCount,
       skippedCount,
-      failedCount: Math.max(1, failedCount),
+      failedCount,
+      invalidCount,
       markedMissingCount: 0,
       itemErrors,
-      errorSummary,
+      errorCode: finalErrorCode,
+      errorSummary: finalErrorSummary,
     };
   }
 }

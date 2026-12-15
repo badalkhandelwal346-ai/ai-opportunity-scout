@@ -111,13 +111,18 @@ export interface SourceIngestionSummary {
   sourceKey: string;
   status: 'SUCCESS' | 'PARTIAL' | 'FAILED';
   completedCompletely: boolean;
+  startedAt: Date;
+  finishedAt: Date;
+  durationMs: number;
   fetchedCount: number;
   createdCount: number;
   updatedCount: number;
   mergedCount: number;
   skippedCount: number;
   failedCount: number;
+  invalidCount: number;
   markedMissingCount: number;
   itemErrors: SourceIngestionItemError[];
+  errorCode: string | null;
   errorSummary: string | null;
 }
