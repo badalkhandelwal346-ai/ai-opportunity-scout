@@ -67,6 +67,14 @@ export function evaluateOpportunityStatusTransition(
     };
   }
 
+  if (input.currentStatus === 'UNKNOWN' && input.explicitReopenEvidence) {
+    return {
+      nextStatus: 'OPEN',
+      reason: 'EXPLICIT_REOPEN',
+      changed: true,
+    };
+  }
+
   return {
     nextStatus: input.currentStatus,
     reason: 'UNCHANGED',

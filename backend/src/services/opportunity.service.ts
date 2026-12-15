@@ -187,6 +187,18 @@ export async function upsertOpportunityFromSource(
         opportunity: {
           select: {
             id: true,
+            organization: true,
+            category: true,
+            countryCode: true,
+            location: true,
+            workMode: true,
+            employmentType: true,
+            eligibilityCriteria: true,
+            degreeRequirements: true,
+            graduationYears: true,
+            applicationDeadline: true,
+            sourceDeadlineText: true,
+            publishedAt: true,
             status: true,
             statusReason: true,
           },
@@ -195,9 +207,11 @@ export async function upsertOpportunityFromSource(
     });
 
     if (existingSourceRecord) {
+      const existingOpp = existingSourceRecord.opportunity;
+      const effectiveDeadline = input.applicationDeadline ?? existingOpp.applicationDeadline;
       const transition = evaluateOpportunityStatusTransition({
-        currentStatus: existingSourceRecord.opportunity.status,
-        applicationDeadline: input.applicationDeadline,
+        currentStatus: existingOpp.status,
+        applicationDeadline: effectiveDeadline,
         now,
         explicitClosureEvidence: input.explicitClosureEvidence,
         explicitReopenEvidence: input.explicitReopenEvidence,
@@ -207,30 +221,38 @@ export async function upsertOpportunityFromSource(
         where: { id: existingSourceRecord.opportunityId },
         data: {
           title: input.title,
-          organization: input.organization,
-          category: input.category,
+          organization: input.organization ?? existingOpp.organization,
+          category: input.category !== 'UNKNOWN' ? input.category : existingOpp.category,
           description: input.description,
           applicationUrl: input.applicationUrl,
           canonicalApplicationUrl: canonicalUrl,
-          countryCode: input.countryCode,
-          location: input.location,
-          workMode: input.workMode,
-          employmentType: input.employmentType,
-          eligibilityCriteria: input.eligibilityCriteria,
-          degreeRequirements: input.degreeRequirements,
-          graduationYears: input.graduationYears,
-          applicationDeadline: input.applicationDeadline,
-          sourceDeadlineText: input.sourceDeadlineText,
-          publishedAt: input.publishedAt,
+          countryCode: input.countryCode !== 'UNKNOWN' ? input.countryCode : existingOpp.countryCode,
+          location: input.location ?? existingOpp.location,
+          workMode: input.workMode !== 'UNKNOWN' ? input.workMode : existingOpp.workMode,
+          employmentType: input.employmentType ?? existingOpp.employmentType,
+          eligibilityCriteria: input.eligibilityCriteria ?? existingOpp.eligibilityCriteria,
+          degreeRequirements:
+            input.degreeRequirements.length > 0
+              ? input.degreeRequirements
+              : existingOpp.degreeRequirements,
+          graduationYears:
+            input.graduationYears.length > 0
+              ? input.graduationYears
+              : existingOpp.graduationYears,
+          applicationDeadline: effectiveDeadline,
+          sourceDeadlineText: input.sourceDeadlineText ?? existingOpp.sourceDeadlineText,
+          publishedAt: input.publishedAt ?? existingOpp.publishedAt,
           lastVerifiedAt: input.lastVerifiedAt ?? now,
           status: transition.nextStatus,
-          statusReason: transition.changed
-            ? transition.reason
-            : existingSourceRecord.opportunity.statusReason,
-          skills: {
-            deleteMany: {},
-            create: dedupedSkills,
-          },
+          statusReason: transition.changed ? transition.reason : existingOpp.statusReason,
+          ...(dedupedSkills.length > 0
+            ? {
+                skills: {
+                  deleteMany: {},
+                  create: dedupedSkills,
+                },
+              }
+            : {}),
           sourceRecords: {
             update: {
               where: { id: existingSourceRecord.id },
@@ -397,7 +419,7 @@ export async function upsertOpportunityFromSource(
         status: initialTransition.nextStatus,
         statusReason: initialTransition.changed
           ? initialTransition.reason
-          : 'DISCOVERED_OPEN',
+          : `DISCOVERED_${initialTransition.nextStatus}`,
         skills: {
           create: dedupedSkills,
         },

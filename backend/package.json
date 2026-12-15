@@ -14,6 +14,7 @@
     "test:nvidia": "tsx scripts/verify-nvidia.ts",
     "source:register:cern": "tsx scripts/register-cern-source.ts",
     "source:register:euraxess": "tsx scripts/register-euraxess-source.ts",
+    "source:register:curated": "tsx scripts/register-curated-source.ts",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:migrate:deploy": "prisma migrate deploy"
