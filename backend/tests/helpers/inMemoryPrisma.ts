@@ -892,6 +892,58 @@ export function createInMemoryPrismaMock(): {
       Object.assign(target, args.data, { updatedAt: new Date() });
       return structuredClone(target);
     },
+
+    async updateMany(args?: {
+      where?: { id?: string; sourceId?: string; status?: string };
+      data?: Record<string, unknown>;
+    }) {
+      let count = 0;
+      const now = new Date();
+      for (const r of ingestionRuns) {
+        if (args?.where?.id !== undefined && r.id !== args.where.id) continue;
+        if (args?.where?.sourceId !== undefined && r.sourceId !== args.where.sourceId) continue;
+        if (args?.where?.status !== undefined && r.status !== args.where.status) continue;
+        if (args?.data) {
+          Object.assign(r, args.data, { updatedAt: now });
+        }
+        count += 1;
+      }
+      return { count };
+    },
+
+    async deleteMany(args?: {
+      where?: { id?: string | { in?: string[] }; sourceId?: string | { in?: string[] }; status?: string };
+    }) {
+      const before = ingestionRuns.length;
+      for (let i = ingestionRuns.length - 1; i >= 0; i -= 1) {
+        const r = ingestionRuns[i]!;
+        const w = args?.where;
+        let match = true;
+        if (w?.id !== undefined) {
+          if (typeof w.id === 'string' && r.id !== w.id) match = false;
+          else if (typeof w.id === 'object' && Array.isArray(w.id.in) && !w.id.in.includes(r.id)) {
+            match = false;
+          }
+        }
+        if (match && w?.sourceId !== undefined) {
+          if (typeof w.sourceId === 'string' && r.sourceId !== w.sourceId) match = false;
+          else if (
+            typeof w.sourceId === 'object' &&
+            Array.isArray(w.sourceId.in) &&
+            !w.sourceId.in.includes(r.sourceId)
+          ) {
+            match = false;
+          }
+        }
+        if (match && w?.status !== undefined && r.status !== w.status) {
+          match = false;
+        }
+        if (match) {
+          ingestionRuns.splice(i, 1);
+        }
+      }
+      return { count: before - ingestionRuns.length };
+    },
   };
 
   const hydrateOpportunity = (opp: StoredOpportunityRecord) => {

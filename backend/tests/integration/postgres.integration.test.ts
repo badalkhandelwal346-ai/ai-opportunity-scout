@@ -21,6 +21,10 @@ import type {
   OpportunitySourceAdapter,
 } from '../../src/ingestion/types.js';
 import { createAdminRetryRateLimiter } from '../../src/routes/ingestionAdmin.routes.js';
+import {
+  detectStaleIngestionRuns,
+  retrySourceIngestion,
+} from '../../src/services/ingestionObservability.service.js';
 import { getSourceIngestionRunById } from '../../src/services/ingestionRun.service.js';
 import {
   acquireTransactionAdvisoryLocks,
@@ -1122,8 +1126,19 @@ describe('M3.6.4.0 — Real PostgreSQL Integration Suite (Isolated Neon Test Bra
         },
         testDb,
       );
+      const runningSource = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: `${tag}-running`,
+          name: `Retry Running ${tag}`,
+          provider: 'GREENHOUSE',
+          enabled: true,
+          config: { boardSlug: `${tag}-running` },
+        },
+        testDb,
+      );
       tracker.sourceIds.add(enabledSource.id);
       tracker.sourceIds.add(disabledSource.id);
+      tracker.sourceIds.add(runningSource.id);
       mergeTracker(globalTracker, tracker);
 
       const failedRun = await testDb.ingestionRun.create({
@@ -1150,7 +1165,7 @@ describe('M3.6.4.0 — Real PostgreSQL Integration Suite (Isolated Neon Test Bra
       });
       const runningRun = await testDb.ingestionRun.create({
         data: {
-          sourceId: enabledSource.id,
+          sourceId: runningSource.id,
           startedAt: new Date(Date.now() - 60 * 60_000),
           status: 'RUNNING',
           completedCompletely: false,
@@ -1187,7 +1202,7 @@ describe('M3.6.4.0 — Real PostgreSQL Integration Suite (Isolated Neon Test Bra
 
       // 3. Request 2/3 against limiter: RUNNING & SUCCESS restrictions
       const runningRes = await request(app)
-        .post(`/api/v1/admin/ingestion/sources/${enabledSource.id}/retry`)
+        .post(`/api/v1/admin/ingestion/sources/${runningSource.id}/retry`)
         .set('Origin', FRONTEND_ORIGIN)
         .set('Cookie', adminCookie)
         .send({ runId: runningRun.id });
@@ -2182,6 +2197,384 @@ describe('M3.6.4.0 — Real PostgreSQL Integration Suite (Isolated Neon Test Bra
           }),
         ).toBe(2);
       }
+    } finally {
+      await cleanupExactRecords(testDb, tracker);
+    }
+  });
+
+  it('N1. Cross-process retry guard: rejects older RUNNING or stale RUNNING run even behind a newer FAILED run or when targeting explicit FAILED runId', async () => {
+    const tracker = createTracker();
+    const tag = makeUniqueRunTag('stale-retry');
+
+    try {
+      const source = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: tag,
+          name: `Cross Process Stale ${tag}`,
+          provider: 'GREENHOUSE',
+          enabled: true,
+          config: { boardSlug: tag },
+        },
+        testDb,
+      );
+      tracker.sourceIds.add(source.id);
+      mergeTracker(globalTracker, tracker);
+
+      const now = new Date();
+      // Older stale RUNNING run (90m old)
+      const olderStaleRunning = await testDb.ingestionRun.create({
+        data: {
+          sourceId: source.id,
+          startedAt: new Date(now.getTime() - 90 * 60_000),
+          status: 'RUNNING',
+          completedCompletely: false,
+        },
+      });
+      // Newer FAILED run (10m old)
+      const newerFailed = await testDb.ingestionRun.create({
+        data: {
+          sourceId: source.id,
+          startedAt: new Date(now.getTime() - 10 * 60_000),
+          finishedAt: new Date(now.getTime() - 9 * 60_000),
+          durationMs: 60_000,
+          status: 'FAILED',
+          completedCompletely: false,
+        },
+      });
+      tracker.runIds.add(olderStaleRunning.id);
+      tracker.runIds.add(newerFailed.id);
+      mergeTracker(globalTracker, tracker);
+
+      // Fresh orchestrator with empty activeSourceIds (simulates second Node.js worker process)
+      const workerOrchestrator = createSourceIngestionOrchestrator({
+        db: testDb,
+        httpClient: createNoExternalNetworkHttpClient(),
+        activeSourceIds: new Set(),
+      });
+
+      // 1. Omitting runId fails closed because olderStaleRunning is active/unresolved
+      await expect(
+        retrySourceIngestion(source.id, {}, { db: testDb, orchestrator: workerOrchestrator, now }),
+      ).rejects.toMatchObject({ code: 'SOURCE_INGESTION_IN_PROGRESS' });
+
+      // 2. Explicit FAILED runId also fails closed
+      await expect(
+        retrySourceIngestion(
+          source.id,
+          { runId: newerFailed.id },
+          { db: testDb, orchestrator: workerOrchestrator, now },
+        ),
+      ).rejects.toMatchObject({ code: 'SOURCE_INGESTION_IN_PROGRESS' });
+
+      // 3. Stale RUNNING row was NOT auto-marked FAILED; stale observability still detects it read-only
+      const staleRow = await testDb.ingestionRun.findUnique({ where: { id: olderStaleRunning.id } });
+      expect(staleRow?.status).toBe('RUNNING');
+      const staleReport = await detectStaleIngestionRuns(
+        { sourceId: source.id, staleThresholdMinutes: 30 },
+        testDb,
+        { now },
+      );
+      expect(staleReport.totalStaleCount).toBe(1);
+      expect(staleReport.staleRuns[0]?.runId).toBe(olderStaleRunning.id);
+
+      // No third IngestionRun was created
+      expect(await testDb.ingestionRun.count({ where: { sourceId: source.id } })).toBe(2);
+    } finally {
+      await cleanupExactRecords(testDb, tracker);
+    }
+  });
+
+  it('N2. Cross-process retry race: two independent orchestrator instances retrying the same source concurrently allow only one retry and reject the other with 409', async () => {
+    const tracker = createTracker();
+    const tag = makeUniqueRunTag('xproc-race');
+
+    try {
+      const source = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: tag,
+          name: `Cross Process Race ${tag}`,
+          provider: 'GREENHOUSE',
+          enabled: true,
+          config: { boardSlug: tag },
+        },
+        testDb,
+      );
+      tracker.sourceIds.add(source.id);
+      mergeTracker(globalTracker, tracker);
+
+      const initialFailed = await testDb.ingestionRun.create({
+        data: {
+          sourceId: source.id,
+          startedAt: new Date(Date.now() - 20 * 60_000),
+          finishedAt: new Date(Date.now() - 19 * 60_000),
+          durationMs: 60_000,
+          status: 'FAILED',
+          completedCompletely: false,
+        },
+      });
+      tracker.runIds.add(initialFailed.id);
+      mergeTracker(globalTracker, tracker);
+
+      let fetchExecutions = 0;
+      const makeWorkerOrchestrator = () => {
+        const adapter: OpportunitySourceAdapter<{ id: string }> = {
+          provider: 'GREENHOUSE',
+          async fetchPublishedRecords() {
+            fetchExecutions += 1;
+            return {
+              items: [{ id: `xp-${tag}-${fetchExecutions}` }],
+              completedCompletely: true,
+              fetchedCount: 1,
+            };
+          },
+          extractExternalId: (r) => r.id,
+          normalizeRecord: (r) => ({
+            kind: 'opportunity',
+            externalId: r.id,
+            input: makeCandidate(tag, r.id, `Cross Process Retried ${tag}`),
+          }),
+        };
+
+        const registry = createAdapterRegistry(
+          DEFAULT_ADAPTER_REGISTRATIONS.map((reg) =>
+            reg.provider === 'GREENHOUSE'
+              ? { ...reg, adapter: adapter as OpportunitySourceAdapter<unknown> }
+              : reg,
+          ),
+        );
+
+        // Each orchestrator owns its own independent activeSourceIds Set (distinct worker process)
+        return createSourceIngestionOrchestrator({
+          db: testDb,
+          registry,
+          httpClient: createNoExternalNetworkHttpClient(),
+          activeSourceIds: new Set(),
+        });
+      };
+
+      const orchestratorWorker1 = makeWorkerOrchestrator();
+      const orchestratorWorker2 = makeWorkerOrchestrator();
+
+      // Barrier releases both independent workers simultaneously against PostgreSQL
+      const barrier = createRaceBarrier(2);
+      const settled = await Promise.allSettled([
+        (async () => {
+          await barrier();
+          return retrySourceIngestion(
+            source.id,
+            { runId: initialFailed.id },
+            { db: testDb, orchestrator: orchestratorWorker1 },
+          );
+        })(),
+        (async () => {
+          await barrier();
+          return retrySourceIngestion(
+            source.id,
+            { runId: initialFailed.id },
+            { db: testDb, orchestrator: orchestratorWorker2 },
+          );
+        })(),
+      ]);
+
+      const fulfilled = settled.filter(
+        (r): r is PromiseFulfilledResult<Awaited<ReturnType<typeof retrySourceIngestion>>> =>
+          r.status === 'fulfilled',
+      );
+      const rejected = settled.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+
+      expect(fulfilled).toHaveLength(1);
+      expect(rejected).toHaveLength(1);
+      expect(fulfilled[0]!.value.outcome.status).toBe('SUCCESS');
+      expect(rejected[0]!.reason).toMatchObject({
+        statusCode: 409,
+        code: 'SOURCE_INGESTION_IN_PROGRESS',
+      });
+      expect(fetchExecutions).toBe(1);
+
+      // Only 1 new run created (total 2 runs: initialFailed + 1 retried SUCCESS run)
+      const allRuns = await testDb.ingestionRun.findMany({
+        where: { sourceId: source.id },
+        orderBy: [{ createdAt: 'asc' }],
+      });
+      expect(allRuns).toHaveLength(2);
+      expect(allRuns.filter((r) => r.status === 'SUCCESS')).toHaveLength(1);
+      expect(allRuns.filter((r) => r.status === 'RUNNING')).toHaveLength(0);
+    } finally {
+      await cleanupExactRecords(testDb, tracker);
+    }
+  });
+
+  it('N3. Independent sources: concurrent retries across two different sources both succeed without blocking each other', async () => {
+    const tracker = createTracker();
+    const tag = makeUniqueRunTag('xsrc-retry');
+
+    try {
+      const srcA = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: `${tag}-a`,
+          name: `Independent Retry A ${tag}`,
+          provider: 'GREENHOUSE',
+          enabled: true,
+          config: { boardSlug: `${tag}-a` },
+        },
+        testDb,
+      );
+      const srcB = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: `${tag}-b`,
+          name: `Independent Retry B ${tag}`,
+          provider: 'LEVER',
+          enabled: true,
+          config: { siteSlug: `${tag}-b` },
+        },
+        testDb,
+      );
+      tracker.sourceIds.add(srcA.id);
+      tracker.sourceIds.add(srcB.id);
+      mergeTracker(globalTracker, tracker);
+
+      const failA = await testDb.ingestionRun.create({
+        data: {
+          sourceId: srcA.id,
+          startedAt: new Date(Date.now() - 15 * 60_000),
+          finishedAt: new Date(Date.now() - 14 * 60_000),
+          durationMs: 60_000,
+          status: 'FAILED',
+          completedCompletely: false,
+        },
+      });
+      const failB = await testDb.ingestionRun.create({
+        data: {
+          sourceId: srcB.id,
+          startedAt: new Date(Date.now() - 15 * 60_000),
+          finishedAt: new Date(Date.now() - 14 * 60_000),
+          durationMs: 60_000,
+          status: 'FAILED',
+          completedCompletely: false,
+        },
+      });
+      tracker.runIds.add(failA.id);
+      tracker.runIds.add(failB.id);
+      mergeTracker(globalTracker, tracker);
+
+      const ghAdapter: OpportunitySourceAdapter<{ id: string }> = {
+        provider: 'GREENHOUSE',
+        async fetchPublishedRecords() {
+          return { items: [{ id: `ind-a-${tag}` }], completedCompletely: true, fetchedCount: 1 };
+        },
+        extractExternalId: (r) => r.id,
+        normalizeRecord: (r) => ({
+          kind: 'opportunity',
+          externalId: r.id,
+          input: makeCandidate(tag, r.id, `Independent A ${tag}`),
+        }),
+      };
+      const lvAdapter: OpportunitySourceAdapter<{ id: string }> = {
+        provider: 'LEVER',
+        async fetchPublishedRecords() {
+          return { items: [{ id: `ind-b-${tag}` }], completedCompletely: true, fetchedCount: 1 };
+        },
+        extractExternalId: (r) => r.id,
+        normalizeRecord: (r) => ({
+          kind: 'opportunity',
+          externalId: r.id,
+          input: makeCandidate(tag, r.id, `Independent B ${tag}`),
+        }),
+      };
+
+      const registry = createAdapterRegistry(
+        DEFAULT_ADAPTER_REGISTRATIONS.map((reg) => {
+          if (reg.provider === 'GREENHOUSE') {
+            return { ...reg, adapter: ghAdapter as OpportunitySourceAdapter<unknown> };
+          }
+          if (reg.provider === 'LEVER') {
+            return { ...reg, adapter: lvAdapter as OpportunitySourceAdapter<unknown> };
+          }
+          return reg;
+        }),
+      );
+
+      const worker1 = createSourceIngestionOrchestrator({
+        db: testDb,
+        registry,
+        httpClient: createNoExternalNetworkHttpClient(),
+        activeSourceIds: new Set(),
+      });
+      const worker2 = createSourceIngestionOrchestrator({
+        db: testDb,
+        registry,
+        httpClient: createNoExternalNetworkHttpClient(),
+        activeSourceIds: new Set(),
+      });
+
+      const barrier = createRaceBarrier(2);
+      const [resA, resB] = await Promise.all([
+        (async () => {
+          await barrier();
+          return retrySourceIngestion(srcA.id, {}, { db: testDb, orchestrator: worker1 });
+        })(),
+        (async () => {
+          await barrier();
+          return retrySourceIngestion(srcB.id, {}, { db: testDb, orchestrator: worker2 });
+        })(),
+      ]);
+
+      expect(resA.outcome.status).toBe('SUCCESS');
+      expect(resB.outcome.status).toBe('SUCCESS');
+      expect(await testDb.ingestionRun.count({ where: { sourceId: srcA.id, status: 'SUCCESS' } })).toBe(1);
+      expect(await testDb.ingestionRun.count({ where: { sourceId: srcB.id, status: 'SUCCESS' } })).toBe(1);
+    } finally {
+      await cleanupExactRecords(testDb, tracker);
+    }
+  });
+
+  it('N4. Pre-execution failure cleanup: preclaimed RUNNING run transitions cleanly to FAILED when orchestrator rejects config before adapter execution', async () => {
+    const tracker = createTracker();
+    const tag = makeUniqueRunTag('preclaim-fail');
+
+    try {
+      // Invalid Greenhouse config stored directly on source causes orchestrator.validateSourceConfig to fail pre-adapter
+      const source = await testDb.sourceDefinition.create({
+        data: {
+          sourceKey: tag,
+          name: `Preclaim Fail ${tag}`,
+          provider: 'GREENHOUSE',
+          enabled: true,
+          config: { invalidKeyForSchema: true },
+        },
+      });
+      tracker.sourceIds.add(source.id);
+      mergeTracker(globalTracker, tracker);
+
+      const failedPrior = await testDb.ingestionRun.create({
+        data: {
+          sourceId: source.id,
+          startedAt: new Date(Date.now() - 10 * 60_000),
+          finishedAt: new Date(Date.now() - 9 * 60_000),
+          durationMs: 60_000,
+          status: 'FAILED',
+          completedCompletely: false,
+        },
+      });
+      tracker.runIds.add(failedPrior.id);
+      mergeTracker(globalTracker, tracker);
+
+      const worker = createSourceIngestionOrchestrator({
+        db: testDb,
+        httpClient: createNoExternalNetworkHttpClient(),
+        activeSourceIds: new Set(),
+      });
+
+      const res = await retrySourceIngestion(source.id, {}, { db: testDb, orchestrator: worker });
+      expect(res.outcome.status).toBe('FAILED');
+      expect(res.outcome.executed).toBe(false);
+
+      // Crucially: zero runs left stuck in RUNNING state in PostgreSQL!
+      const stuckRunning = await testDb.ingestionRun.count({
+        where: { sourceId: source.id, status: 'RUNNING' },
+      });
+      expect(stuckRunning).toBe(0);
+      expect(await testDb.ingestionRun.count({ where: { sourceId: source.id, status: 'FAILED' } })).toBe(2);
     } finally {
       await cleanupExactRecords(testDb, tracker);
     }

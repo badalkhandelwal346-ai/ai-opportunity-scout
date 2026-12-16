@@ -2,9 +2,12 @@ import { ZodError } from 'zod';
 import { prisma as defaultPrisma } from '../config/prisma.js';
 import type { PrismaClient } from '../generated/prisma/client.js';
 import {
+  deriveAdvisoryLockPair,
   reconcileSourceRunCompletion,
   upsertOpportunityFromSource,
+  type AdvisoryLockPair,
 } from '../services/opportunity.service.js';
+import { NotFoundError } from '../utils/appError.js';
 import { normalizedOpportunityInputSchema } from '../validators/opportunity.validator.js';
 import { classifyIngestionError, sanitizeIngestionErrorMessage } from './runErrors.js';
 import type {
@@ -15,12 +18,17 @@ import type {
   SourceMetadata,
 } from './types.js';
 
+export function buildSourceExecutionLockPair(sourceId: string): AdvisoryLockPair {
+  return deriveAdvisoryLockPair(`ingestion:source-execution:${sourceId}`);
+}
+
 export interface ExecuteAdapterOptions {
   db?: PrismaClient;
   now?: Date;
   startedAt?: Date;
   finishedAt?: Date;
   missingThreshold?: number;
+  preclaimedRunId?: string;
 }
 
 function resolveFinishedTimestamp(
@@ -60,17 +68,36 @@ export async function executeSourceAdapter<TRaw = unknown>(
 ): Promise<SourceIngestionSummary> {
   const db = options.db ?? defaultPrisma;
   const wallStartMs = Date.now();
-  const startedAt = options.startedAt ?? options.now ?? ctx.now ?? new Date();
+  let startedAt = options.startedAt ?? options.now ?? ctx.now ?? new Date();
   const referenceNow = options.now ?? ctx.now ?? startedAt;
 
-  const run = await db.ingestionRun.create({
-    data: {
-      sourceId: source.id,
-      startedAt,
-      status: 'RUNNING',
-      completedCompletely: false,
-    },
-  });
+  let run;
+  if (options.preclaimedRunId) {
+    const preclaimed = await db.ingestionRun.findFirst({
+      where: {
+        id: options.preclaimedRunId,
+        sourceId: source.id,
+        status: 'RUNNING',
+      },
+    });
+    if (!preclaimed) {
+      throw new NotFoundError(
+        `Pre-claimed RUNNING IngestionRun "${options.preclaimedRunId}" was not found for source "${source.id}".`,
+        'INGESTION_RUN_NOT_FOUND',
+      );
+    }
+    run = preclaimed;
+    startedAt = options.startedAt ?? preclaimed.startedAt;
+  } else {
+    run = await db.ingestionRun.create({
+      data: {
+        sourceId: source.id,
+        startedAt,
+        status: 'RUNNING',
+        completedCompletely: false,
+      },
+    });
+  }
 
   let fetchedCount = 0;
   let createdCount = 0;

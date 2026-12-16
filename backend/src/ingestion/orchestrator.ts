@@ -55,6 +55,7 @@ export interface RunSingleSourceOptions {
   signal?: AbortSignal;
   missingThreshold?: number;
   httpClient?: IngestionHttpClientLike;
+  preclaimedRunId?: string;
 }
 
 export interface RunBatchIngestionOptions {
@@ -240,6 +241,7 @@ export class SourceIngestionOrchestrator {
       signal: options.signal,
       missingThreshold: options.missingThreshold,
       httpClient: options.httpClient ?? this.sharedHttpClient,
+      preclaimedRunId: options.preclaimedRunId,
     });
   }
 
@@ -362,6 +364,7 @@ export class SourceIngestionOrchestrator {
       signal?: AbortSignal;
       missingThreshold?: number;
       httpClient: IngestionHttpClientLike;
+      preclaimedRunId?: string;
     },
   ): Promise<SourceExecutionOutcome> {
     const startedAt = new Date();
@@ -454,6 +457,7 @@ export class SourceIngestionOrchestrator {
           db: runtime.db,
           now: runtime.now,
           missingThreshold: runtime.missingThreshold,
+          preclaimedRunId: runtime.preclaimedRunId,
         },
       );
 

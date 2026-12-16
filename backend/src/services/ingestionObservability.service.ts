@@ -1,5 +1,6 @@
 import { prisma as defaultPrisma } from '../config/prisma.js';
 import type { IngestionRun, PrismaClient } from '../generated/prisma/client.js';
+import { buildSourceExecutionLockPair } from '../ingestion/executor.js';
 import {
   type SourceExecutionOutcome,
   type SourceIngestionOrchestrator,
@@ -7,6 +8,7 @@ import {
 } from '../ingestion/orchestrator.js';
 import { sanitizeIngestionErrorMessage } from '../ingestion/runErrors.js';
 import type { IngestionHttpClientLike } from '../ingestion/types.js';
+import { acquireTransactionAdvisoryLocks } from './opportunity.service.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../utils/appError.js';
 import {
   type RetrySourceIngestionInput,
@@ -493,10 +495,25 @@ export async function detectStaleIngestionRuns(
   };
 }
 
+const RETRY_CLAIM_TRANSACTION_OPTIONS = {
+  maxWait: 15000,
+  timeout: 30000,
+};
+
+const DEFAULT_STALE_THRESHOLD_MINUTES = 30;
+
 /**
  * Safely retries a FAILED or PARTIAL ingestion for a persisted, enabled SourceDefinition
- * using the existing orchestrator. Rejects missing sources, disabled sources, concurrent active
- * runs, and SUCCESS runs (unless `allowRetryAfterSuccess: true`). Never reuses prior raw payloads.
+ * using the existing orchestrator.
+ *
+ * Cross-process concurrency guard:
+ * - Acquires a transaction-scoped PostgreSQL advisory lock (`buildSourceExecutionLockPair`)
+ *   before checking persisted `RUNNING` rows so separate worker processes cannot pass
+ *   the check simultaneously.
+ * - Rejects any source that has ANY persisted `RUNNING` run (regardless of whether `runId`
+ *   is provided or whether a newer `FAILED` run exists ahead of an older/stale `RUNNING` row).
+ * - Atomically pre-claims a `RUNNING` `IngestionRun` inside the locked transaction before
+ *   releasing the lock, preventing TOCTOU duplicate dispatches across processes.
  */
 export async function retrySourceIngestion(
   sourceId: string,
@@ -511,86 +528,174 @@ export async function retrySourceIngestion(
   const options = retrySourceIngestionInputSchema.parse(rawOptions ?? {});
   const db = deps.db ?? defaultPrisma;
   const orchestrator = deps.orchestrator ?? defaultOrchestrator;
+  const claimStartedAt = deps.now ?? new Date();
 
-  const source = await db.sourceDefinition.findUnique({
-    where: { id: trimmedSourceId },
-    select: { id: true, sourceKey: true, enabled: true },
-  });
-
-  if (!source) {
-    throw new NotFoundError(
-      `SourceDefinition "${trimmedSourceId}" was not found.`,
-      'SOURCE_NOT_FOUND',
-    );
-  }
-
-  if (!source.enabled) {
-    throw new BadRequestError(
-      `Source "${source.sourceKey}" is disabled and cannot be retried.`,
-      'SOURCE_DISABLED',
-    );
-  }
-
-  if (orchestrator.isSourceRunning(source.id)) {
+  if (orchestrator.isSourceRunning(trimmedSourceId)) {
     throw new ConflictError(
-      `Ingestion is already running for source "${source.sourceKey}".`,
+      `Ingestion is already running for source "${trimmedSourceId}".`,
       'SOURCE_INGESTION_IN_PROGRESS',
     );
   }
 
-  const targetRun = options.runId
-    ? await db.ingestionRun.findFirst({
-        where: {
-          id: options.runId,
-          sourceId: source.id,
-        },
-      })
-    : await db.ingestionRun.findFirst({
-        where: { sourceId: source.id },
-        orderBy: [{ startedAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
-      });
+  const { source, targetRun, claimedRun } = await db.$transaction(async (tx) => {
+    await acquireTransactionAdvisoryLocks(tx, [buildSourceExecutionLockPair(trimmedSourceId)]);
 
-  if (!targetRun) {
-    if (options.runId) {
+    const foundSource = await tx.sourceDefinition.findUnique({
+      where: { id: trimmedSourceId },
+      select: { id: true, sourceKey: true, enabled: true },
+    });
+
+    if (!foundSource) {
       throw new NotFoundError(
-        `IngestionRun "${options.runId}" was not found for source "${source.id}".`,
-        'INGESTION_RUN_NOT_FOUND',
+        `SourceDefinition "${trimmedSourceId}" was not found.`,
+        'SOURCE_NOT_FOUND',
       );
     }
-    throw new BadRequestError(
-      `Source "${source.sourceKey}" has no ingestion runs to retry.`,
-      'NO_RUN_TO_RETRY',
-    );
-  }
 
-  if (targetRun.status === 'RUNNING') {
-    throw new ConflictError(
-      `Source "${source.sourceKey}" has a RUNNING execution ("${targetRun.id}") and cannot be retried yet.`,
-      'SOURCE_INGESTION_IN_PROGRESS',
-    );
-  }
+    if (!foundSource.enabled) {
+      throw new BadRequestError(
+        `Source "${foundSource.sourceKey}" is disabled and cannot be retried.`,
+        'SOURCE_DISABLED',
+      );
+    }
 
-  if (targetRun.status === 'SUCCESS' && !options.allowRetryAfterSuccess) {
-    throw new BadRequestError(
-      `Run "${targetRun.id}" for source "${source.sourceKey}" already succeeded; retrying SUCCESS runs is disabled by default.`,
-      'RETRY_NOT_ALLOWED_FOR_SUCCESS_RUN',
-    );
-  }
+    if (orchestrator.isSourceRunning(foundSource.id)) {
+      throw new ConflictError(
+        `Ingestion is already running for source "${foundSource.sourceKey}".`,
+        'SOURCE_INGESTION_IN_PROGRESS',
+      );
+    }
 
-  const outcome = await orchestrator.runSourceById(source.id, {
-    db,
-    dryRun: options.dryRun,
-    missingThreshold: options.missingThreshold,
-    now: deps.now,
-    signal: deps.signal,
-    httpClient: deps.httpClient,
-  });
+    const activeRunningRun = await tx.ingestionRun.findFirst({
+      where: {
+        sourceId: foundSource.id,
+        status: 'RUNNING',
+      },
+      orderBy: [{ startedAt: 'asc' }, { id: 'asc' }],
+      select: { id: true, startedAt: true },
+    });
+
+    if (activeRunningRun) {
+      const ageMs = Math.max(0, claimStartedAt.getTime() - activeRunningRun.startedAt.getTime());
+      const staleHint =
+        ageMs >= DEFAULT_STALE_THRESHOLD_MINUTES * 60_000
+          ? ' The RUNNING execution exceeds the stale threshold and requires explicit operational inspection before retrying.'
+          : '';
+      throw new ConflictError(
+        `Source "${foundSource.sourceKey}" has a RUNNING execution ("${activeRunningRun.id}") and cannot be retried yet.${staleHint}`,
+        'SOURCE_INGESTION_IN_PROGRESS',
+      );
+    }
+
+    const foundTargetRun = options.runId
+      ? await tx.ingestionRun.findFirst({
+          where: {
+            id: options.runId,
+            sourceId: foundSource.id,
+          },
+        })
+      : await tx.ingestionRun.findFirst({
+          where: { sourceId: foundSource.id },
+          orderBy: [{ startedAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+        });
+
+    if (!foundTargetRun) {
+      if (options.runId) {
+        throw new NotFoundError(
+          `IngestionRun "${options.runId}" was not found for source "${foundSource.id}".`,
+          'INGESTION_RUN_NOT_FOUND',
+        );
+      }
+      throw new BadRequestError(
+        `Source "${foundSource.sourceKey}" has no ingestion runs to retry.`,
+        'NO_RUN_TO_RETRY',
+      );
+    }
+
+    if (foundTargetRun.status === 'SUCCESS' && !options.allowRetryAfterSuccess) {
+      throw new BadRequestError(
+        `Run "${foundTargetRun.id}" for source "${foundSource.sourceKey}" already succeeded; retrying SUCCESS runs is disabled by default.`,
+        'RETRY_NOT_ALLOWED_FOR_SUCCESS_RUN',
+      );
+    }
+
+    const preclaimed = options.dryRun
+      ? null
+      : await tx.ingestionRun.create({
+          data: {
+            sourceId: foundSource.id,
+            startedAt: claimStartedAt,
+            status: 'RUNNING',
+            completedCompletely: false,
+          },
+          select: { id: true, startedAt: true },
+        });
+
+    return { source: foundSource, targetRun: foundTargetRun, claimedRun: preclaimed };
+  }, RETRY_CLAIM_TRANSACTION_OPTIONS);
+
+  let outcome: SourceExecutionOutcome;
+  try {
+    outcome = await orchestrator.runSourceById(source.id, {
+      db,
+      dryRun: options.dryRun,
+      missingThreshold: options.missingThreshold,
+      now: deps.now,
+      signal: deps.signal,
+      httpClient: deps.httpClient,
+      ...(claimedRun ? { preclaimedRunId: claimedRun.id } : {}),
+    });
+  } catch (error) {
+    if (claimedRun) {
+      const finishedAt = new Date();
+      await db.ingestionRun
+        .updateMany({
+          where: { id: claimedRun.id, status: 'RUNNING' },
+          data: {
+            finishedAt,
+            durationMs: Math.max(0, finishedAt.getTime() - claimedRun.startedAt.getTime()),
+            status: 'FAILED',
+            completedCompletely: false,
+            errorCode: 'RETRY_DISPATCH_FAILED',
+            errorSummary: sanitizeIngestionErrorMessage(error, 'Retry dispatch failed.'),
+          },
+        })
+        .catch(() => undefined);
+    }
+    throw error;
+  }
 
   if (outcome.status === 'SKIPPED_ALREADY_RUNNING') {
+    if (claimedRun) {
+      await db.ingestionRun
+        .deleteMany({
+          where: { id: claimedRun.id, status: 'RUNNING' },
+        })
+        .catch(() => undefined);
+    }
     throw new ConflictError(
       `Ingestion is already running for source "${source.sourceKey}".`,
       'SOURCE_INGESTION_IN_PROGRESS',
     );
+  }
+
+  if (claimedRun && !outcome.executed) {
+    const finishedAt = outcome.finishedAt ?? new Date();
+    await db.ingestionRun
+      .updateMany({
+        where: { id: claimedRun.id, status: 'RUNNING' },
+        data: {
+          finishedAt,
+          durationMs: Math.max(0, finishedAt.getTime() - claimedRun.startedAt.getTime()),
+          status: 'FAILED',
+          completedCompletely: false,
+          errorCode: outcome.errorCode ?? 'RETRY_PRE_EXECUTION_FAILED',
+          errorSummary: outcome.errorMessage
+            ? sanitizeIngestionErrorMessage(outcome.errorMessage)
+            : 'Retry did not execute.',
+        },
+      })
+      .catch(() => undefined);
   }
 
   return {

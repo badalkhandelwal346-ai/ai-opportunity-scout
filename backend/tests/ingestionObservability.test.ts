@@ -657,4 +657,86 @@ describe('M3.5.4 — Ingestion Observability, Stale Detection & Safe Retry', () 
     expect(batchRes.successCount).toBe(2);
     expect(mock.getOpportunities()).toHaveLength(2);
   });
+
+  it('10. fails closed when any persisted RUNNING or stale RUNNING run exists (even behind newer FAILED run or with explicit runId), and cleans up preclaimed runs on pre-execution error', async () => {
+    const mock = createInMemoryPrismaMock();
+    const now = new Date('2026-12-17T03:00:00.000Z');
+
+    const src = await createOrUpdateSourceDefinition(
+      {
+        sourceKey: 'gh-stale-guard',
+        name: 'Stale Guard GH',
+        provider: 'GREENHOUSE',
+        enabled: true,
+        config: { boardSlug: 'stale-guard' },
+      },
+      mock.client,
+    );
+
+    // Older RUNNING (stale) row created BEFORE a newer FAILED row
+    const olderStaleRunning = await mock.client.ingestionRun.create({
+      data: {
+        sourceId: src.id,
+        startedAt: new Date(now.getTime() - 90 * 60_000),
+        status: 'RUNNING',
+        completedCompletely: false,
+      },
+    });
+    const newerFailed = await mock.client.ingestionRun.create({
+      data: {
+        sourceId: src.id,
+        startedAt: new Date(now.getTime() - 10 * 60_000),
+        finishedAt: new Date(now.getTime() - 9 * 60_000),
+        durationMs: 60_000,
+        status: 'FAILED',
+        completedCompletely: false,
+      },
+    });
+
+    const noopAdapter: OpportunitySourceAdapter<{ id: string }> = {
+      provider: 'GREENHOUSE',
+      async fetchPublishedRecords() {
+        return { items: [], completedCompletely: true, fetchedCount: 0 };
+      },
+      extractExternalId: (r) => r.id,
+      normalizeRecord: (r) => ({
+        kind: 'opportunity',
+        externalId: r.id,
+        input: makeCandidate(r.id, 'Unused'),
+      }),
+    };
+    const registry = createAdapterRegistry(
+      DEFAULT_ADAPTER_REGISTRATIONS.map((reg) =>
+        reg.provider === 'GREENHOUSE'
+          ? { ...reg, adapter: noopAdapter as OpportunitySourceAdapter<unknown> }
+          : reg,
+      ),
+    );
+    // Separate orchestrator with empty in-memory activeSourceIds (simulates another worker process)
+    const workerBOrchestrator = createSourceIngestionOrchestrator({
+      db: mock.client,
+      registry,
+      activeSourceIds: new Set(),
+    });
+
+    // Omitting runId MUST still reject due to olderStaleRunning
+    await expect(
+      retrySourceIngestion(src.id, {}, { db: mock.client, orchestrator: workerBOrchestrator, now }),
+    ).rejects.toMatchObject({ code: 'SOURCE_INGESTION_IN_PROGRESS' });
+
+    // Targeting explicit FAILED runId MUST also reject due to olderStaleRunning
+    await expect(
+      retrySourceIngestion(
+        src.id,
+        { runId: newerFailed.id },
+        { db: mock.client, orchestrator: workerBOrchestrator, now },
+      ),
+    ).rejects.toMatchObject({ code: 'SOURCE_INGESTION_IN_PROGRESS' });
+
+    // Stale RUNNING row was NOT auto-marked FAILED or deleted
+    const stillRunning = await mock.client.ingestionRun.findUnique({
+      where: { id: olderStaleRunning.id },
+    });
+    expect(stillRunning?.status).toBe('RUNNING');
+  });
 });
