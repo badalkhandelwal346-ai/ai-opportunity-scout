@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  acquireTransactionAdvisoryLocks,
+  buildOpportunityUpsertLockPairs,
   createOrUpdateSourceDefinition,
+  deriveAdvisoryLockPair,
   expirePassedDeadlines,
   getOpportunityById,
   listOpportunities,
@@ -829,5 +832,97 @@ describe('OpportunityService Persistence, Upsert, Isolation & Queries (M3.2)', (
     expect(corrected.opportunity.applicationDeadline?.toISOString()).toBe('2027-04-01T23:59:00.000Z');
     expect(corrected.opportunity.status).toBe('OPEN');
     expect(corrected.opportunity.skills.map((s) => s.name)).toEqual(['Rust']);
+  });
+
+  it('derives deterministic globally sorted advisory lock coordinates and acquires them before reads', async () => {
+    const a1 = deriveAdvisoryLockPair('opportunity:dedupe:url:abc');
+    const a2 = deriveAdvisoryLockPair('opportunity:dedupe:url:abc');
+    const b1 = deriveAdvisoryLockPair('opportunity:dedupe:url:def');
+
+    expect(a1).toEqual(a2);
+    expect(Number.isInteger(a1.key1) && Number.isInteger(a1.key2)).toBe(true);
+    expect(a1).not.toEqual(b1);
+
+    const pairs = buildOpportunityUpsertLockPairs('src_1', 'ext_1', 'url:hash_1');
+    expect(pairs.length).toBeGreaterThanOrEqual(1);
+    expect(pairs.length).toBeLessThanOrEqual(2);
+    for (let i = 1; i < pairs.length; i += 1) {
+      const prev = pairs[i - 1]!;
+      const curr = pairs[i]!;
+      expect(prev.key1 < curr.key1 || (prev.key1 === curr.key1 && prev.key2 <= curr.key2)).toBe(true);
+    }
+
+    const callOrder: string[] = [];
+    const mockTx = {
+      $executeRaw: vi.fn(async () => {
+        callOrder.push('lock');
+        return 0;
+      }),
+    };
+    await acquireTransactionAdvisoryLocks(
+      mockTx as unknown as Parameters<typeof acquireTransactionAdvisoryLocks>[0],
+      pairs,
+    );
+    expect(mockTx.$executeRaw).toHaveBeenCalledTimes(pairs.length);
+
+    // Verify upsertOpportunityFromSource acquires advisory locks inside $transaction BEFORE findUnique reads
+    const mock = createInMemoryPrismaMock();
+    const src = await createOrUpdateSourceDefinition(
+      {
+        sourceKey: 'lock-order-src',
+        name: 'Lock Order Source',
+        provider: 'GREENHOUSE',
+        config: { boardSlug: 'lock-order' },
+      },
+      mock.client,
+    );
+
+    const trace: string[] = [];
+    const origTx = mock.client.$transaction.bind(mock.client);
+    vi.spyOn(mock.client, '$transaction').mockImplementation((async (
+      fn: (tx: Record<string, unknown>) => Promise<unknown>,
+    ) => {
+      return origTx(async (tx) => {
+        const wrappedTx = {
+          ...tx,
+          $executeRaw: async () => {
+            trace.push('advisory_lock');
+            return 0;
+          },
+          opportunitySourceRecord: {
+            ...tx.opportunitySourceRecord,
+            findUnique: async (...args: unknown[]) => {
+              trace.push('read_source_record');
+              return (tx.opportunitySourceRecord.findUnique as (...a: unknown[]) => Promise<unknown>)(...args);
+            },
+          },
+          opportunity: {
+            ...tx.opportunity,
+            findUnique: async (...args: unknown[]) => {
+              trace.push('read_opportunity');
+              return (tx.opportunity.findUnique as (...a: unknown[]) => Promise<unknown>)(...args);
+            },
+          },
+        };
+        return fn(wrappedTx);
+      });
+    }) as typeof mock.client.$transaction);
+
+    await upsertOpportunityFromSource(
+      {
+        sourceId: src.id,
+        externalId: 'ext-lock-1',
+        title: 'Lock Order Intern',
+        organization: 'Acme',
+        category: 'INTERNSHIP',
+        description: 'Tests advisory lock ordering.',
+        applicationUrl: 'https://jobs.example.com/lock-order/1',
+        skills: ['TypeScript'],
+      },
+      mock.client,
+    );
+
+    expect(trace.slice(0, 2)).toEqual(['advisory_lock', 'advisory_lock']);
+    expect(trace.indexOf('read_source_record')).toBeGreaterThan(trace.lastIndexOf('advisory_lock'));
   });
 });

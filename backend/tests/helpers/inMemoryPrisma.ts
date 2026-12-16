@@ -1233,22 +1233,25 @@ export function createInMemoryPrismaMock(): {
     },
   };
 
-  const txClient = {
+  const txScopedDelegates = {
     user: userDelegate,
     profile: profileDelegate,
     sourceDefinition: sourceDefinitionDelegate,
     ingestionRun: ingestionRunDelegate,
     opportunity: opportunityDelegate,
     opportunitySourceRecord: opportunitySourceRecordDelegate,
+    async $executeRaw(): Promise<number> {
+      return 0;
+    },
+    async $queryRaw<R = unknown>(): Promise<R[]> {
+      return [];
+    },
+  };
+
+  const txClient = {
+    ...txScopedDelegates,
     async $transaction<T>(
-      fn: (tx: {
-        user: typeof userDelegate;
-        profile: typeof profileDelegate;
-        sourceDefinition: typeof sourceDefinitionDelegate;
-        ingestionRun: typeof ingestionRunDelegate;
-        opportunity: typeof opportunityDelegate;
-        opportunitySourceRecord: typeof opportunitySourceRecordDelegate;
-      }) => Promise<T>,
+      fn: (tx: typeof txScopedDelegates) => Promise<T>,
     ): Promise<T> {
       const userSnapshot = structuredClone(users);
       const profileSnapshot = structuredClone(profiles);
@@ -1258,14 +1261,7 @@ export function createInMemoryPrismaMock(): {
       const oppSkillSnapshot = structuredClone(opportunitySkills);
       const oppSrSnapshot = structuredClone(opportunitySourceRecords);
       try {
-        return await fn({
-          user: userDelegate,
-          profile: profileDelegate,
-          sourceDefinition: sourceDefinitionDelegate,
-          ingestionRun: ingestionRunDelegate,
-          opportunity: opportunityDelegate,
-          opportunitySourceRecord: opportunitySourceRecordDelegate,
-        });
+        return await fn(txScopedDelegates);
       } catch (error) {
         users.length = 0;
         users.push(...userSnapshot);

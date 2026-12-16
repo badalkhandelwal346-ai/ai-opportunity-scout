@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { prisma } from '../config/prisma.js';
 import { Prisma, type PrismaClient } from '../generated/prisma/client.js';
 import { sanitizeIngestionErrorMessage } from '../ingestion/runErrors.js';
@@ -28,6 +29,63 @@ const NEON_TRANSACTION_OPTIONS = {
   maxWait: 15000,
   timeout: 30000,
 };
+
+export interface AdvisoryLockPair {
+  key1: number;
+  key2: number;
+}
+
+/**
+ * Derives a deterministic pair of signed 32-bit PostgreSQL advisory lock keys from an
+ * arbitrary logical identity string using SHA-256.
+ */
+export function deriveAdvisoryLockPair(lockIdentity: string): AdvisoryLockPair {
+  const digest = createHash('sha256').update(lockIdentity, 'utf8').digest();
+  return {
+    key1: digest.readInt32BE(0),
+    key2: digest.readInt32BE(4),
+  };
+}
+
+/**
+ * Computes deduplicated, globally sorted PostgreSQL advisory lock coordinates for an
+ * opportunity upsert. Sorting by `(key1, key2)` guarantees every transaction acquires
+ * locks in the same total order, preventing lock-ordering deadlocks.
+ */
+export function buildOpportunityUpsertLockPairs(
+  sourceId: string,
+  externalId: string,
+  dedupeKey: string,
+): AdvisoryLockPair[] {
+  const rawIdentities = [
+    `opportunity:source-record:${sourceId}\0${externalId}`,
+    `opportunity:dedupe:${dedupeKey}`,
+  ];
+
+  const uniquePairs = new Map<string, AdvisoryLockPair>();
+  for (const identity of rawIdentities) {
+    const pair = deriveAdvisoryLockPair(identity);
+    uniquePairs.set(`${pair.key1}:${pair.key2}`, pair);
+  }
+
+  return Array.from(uniquePairs.values()).sort(
+    (a, b) => a.key1 - b.key1 || a.key2 - b.key2,
+  );
+}
+
+/**
+ * Acquires transaction-scoped PostgreSQL advisory locks (`pg_advisory_xact_lock`) inside
+ * an active Prisma transaction so pooled Neon/PgBouncer connections release locks
+ * automatically on COMMIT or ROLLBACK.
+ */
+export async function acquireTransactionAdvisoryLocks(
+  tx: Pick<Prisma.TransactionClient, '$executeRaw'>,
+  lockPairs: readonly AdvisoryLockPair[],
+): Promise<void> {
+  for (const pair of lockPairs) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${pair.key1}::integer, ${pair.key2}::integer)`;
+  }
+}
 
 export const OPPORTUNITY_INCLUDE = {
   skills: {
@@ -176,7 +234,15 @@ export async function upsertOpportunityFromSource(
   const sourceTitle = input.sourceTitle ?? input.title;
   const sourceUrl = input.sourceUrl ?? canonicalUrl;
 
+  const lockPairs = buildOpportunityUpsertLockPairs(
+    source.id,
+    input.externalId,
+    dedupeResult.dedupeKey,
+  );
+
   return db.$transaction(async (tx) => {
+    await acquireTransactionAdvisoryLocks(tx, lockPairs);
+
     const existingSourceRecord = await tx.opportunitySourceRecord.findUnique({
       where: {
         sourceId_externalId: {

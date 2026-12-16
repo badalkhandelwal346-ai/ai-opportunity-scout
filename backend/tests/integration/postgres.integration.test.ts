@@ -23,12 +23,15 @@ import type {
 import { createAdminRetryRateLimiter } from '../../src/routes/ingestionAdmin.routes.js';
 import { getSourceIngestionRunById } from '../../src/services/ingestionRun.service.js';
 import {
+  acquireTransactionAdvisoryLocks,
+  buildOpportunityUpsertLockPairs,
   createOrUpdateSourceDefinition,
   getOpportunityById,
   listOpportunities,
   reconcileSourceRunCompletion,
   upsertOpportunityFromSource,
 } from '../../src/services/opportunity.service.js';
+import { computeOpportunityDedupeKey } from '../../src/utils/opportunityDedupe.js';
 
 const EXPECTED_PROJECT = 'opportunity-scout';
 const EXPECTED_BRANCH = 'aos-m3-6-1-test';
@@ -63,6 +66,21 @@ function mergeTracker(target: ScopedRecordTracker, source: ScopedRecordTracker):
 
 function makeUniqueRunTag(label: string): string {
   return `m3640-${label}-${Date.now()}-${randomUUID().slice(0, 8)}`;
+}
+
+function createRaceBarrier(parties: number) {
+  let arrived = 0;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return async (): Promise<void> => {
+    arrived += 1;
+    if (arrived >= parties) {
+      release();
+    }
+    await gate;
+  };
 }
 
 function createNoExternalNetworkHttpClient(): IngestionHttpClientLike {
@@ -521,7 +539,7 @@ describe('M3.6.4.0 — Real PostgreSQL Integration Suite (Isolated Neon Test Bra
           name: `Dedupe Source A ${tag}`,
           provider: 'LEVER',
           enabled: true,
-          config: { site: `${tag}-a` },
+          config: { siteSlug: `${tag}-a` },
         },
         testDb,
       );
@@ -735,7 +753,7 @@ describe('M3.6.4.0 — Real PostgreSQL Integration Suite (Isolated Neon Test Bra
           name: `Partial Source ${tag}`,
           provider: 'LEVER',
           enabled: true,
-          config: { site: tag },
+          config: { siteSlug: tag },
         },
         testDb,
       );
@@ -1322,5 +1340,850 @@ describe('M3.6.4.0 — Real PostgreSQL Integration Suite (Isolated Neon Test Bra
     expect(await testDb.opportunity.count({ where: { id: oppId } })).toBe(0);
     expect(await testDb.opportunitySkill.count({ where: { opportunityId: oppId } })).toBe(0);
     expect(await testDb.opportunitySourceRecord.count({ where: { opportunityId: oppId } })).toBe(0);
+  });
+
+  it('K. Reliability & failure-path cleanup: cleans up exact records after assertion/service/HTTP failures and enforces fail-closed identity/opt-in checks', async () => {
+    // 1. Missing opt-in fails closed without connecting
+    expect(() =>
+      loadIntegrationTestEnv({
+        env: { INTEGRATION_TEST_DB_ENABLED: 'false' },
+        requireOptIn: true,
+      }),
+    ).toThrowError(/Explicit opt-in is required/);
+
+    // 2. Wrong expected branch fails closed against real Neon metadata without writes
+    await expect(
+      verifyTestDatabaseIdentity({
+        expectedProjectName: EXPECTED_PROJECT,
+        expectedBranchName: `nonexistent-branch-${makeUniqueRunTag('branch')}`,
+        expectedDatabaseName: EXPECTED_DATABASE,
+      }),
+    ).rejects.toMatchObject({ code: 'TEST_DB_BRANCH_NOT_FOUND' });
+
+    // 3. Cleanup after simulated mid-test assertion error, service error, and HTTP 403 error
+    const tracker = createTracker();
+    const tag = makeUniqueRunTag('failclean');
+    let createdSourceId = '';
+    let createdUserId = '';
+    let createdOppId = '';
+
+    await expect(
+      (async () => {
+        try {
+          const app = createApp({
+            db: testDb,
+            frontendUrl: FRONTEND_ORIGIN,
+            jwtSecret: TEST_JWT_SECRET,
+            jwtExpiresIn: '1h',
+            adminEmails: [`other-admin-${tag}@example.com`],
+            authRateLimiter: createNoopLimiter(),
+            registerRateLimiter: createNoopLimiter(),
+            loginRateLimiter: createNoopLimiter(),
+          });
+
+          const reg = await registerUserAndGetCookie(
+            app,
+            `fail-user-${tag}@example.com`,
+            'Fail Cleanup User',
+            tracker,
+          );
+          createdUserId = reg.userId;
+
+          const src = await createOrUpdateSourceDefinition(
+            {
+              sourceKey: tag,
+              name: `Fail Cleanup Source ${tag}`,
+              provider: 'GREENHOUSE',
+              enabled: true,
+              config: { boardSlug: tag },
+            },
+            testDb,
+          );
+          createdSourceId = src.id;
+          tracker.sourceIds.add(createdSourceId);
+
+          const opp = await upsertOpportunityFromSource(
+            {
+              sourceId: createdSourceId,
+              externalId: `ext-${tag}`,
+              ...makeCandidate(tag, `ext-${tag}`, `Cleanup Guard Role ${tag}`),
+            },
+            testDb,
+          );
+          createdOppId = opp.opportunity.id;
+          tracker.opportunityIds.add(createdOppId);
+          mergeTracker(globalTracker, tracker);
+
+          // Trigger failed HTTP request (403)
+          const denied = await request(app)
+            .get('/api/v1/admin/ingestion/sources')
+            .set('Cookie', reg.cookie);
+          expect(denied.status).toBe(403);
+
+          // Trigger service exception (404)
+          await expect(getOpportunityById('nonexistent-id-m3650', testDb)).rejects.toMatchObject({
+            code: 'OPPORTUNITY_NOT_FOUND',
+          });
+
+          // Simulate sudden test assertion failure mid-flight
+          throw new Error('Simulated mid-test assertion failure');
+        } finally {
+          await cleanupExactRecords(testDb, tracker);
+        }
+      })(),
+    ).rejects.toThrowError('Simulated mid-test assertion failure');
+
+    expect(await testDb.user.count({ where: { id: createdUserId } })).toBe(0);
+    expect(await testDb.sourceDefinition.count({ where: { id: createdSourceId } })).toBe(0);
+    expect(await testDb.opportunity.count({ where: { id: createdOppId } })).toBe(0);
+    expect(await testDb.opportunitySkill.count({ where: { opportunityId: createdOppId } })).toBe(0);
+    expect(
+      await testDb.opportunitySourceRecord.count({ where: { opportunityId: createdOppId } }),
+    ).toBe(0);
+  });
+
+  it('L1. Concurrency: simultaneous updates on an already-persisted source record succeed cleanly with normalized skills', async () => {
+    const tracker = createTracker();
+    const tag = makeUniqueRunTag('conc-upd');
+
+    try {
+      const source = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: tag,
+          name: `Concurrent Update Source ${tag}`,
+          provider: 'GREENHOUSE',
+          enabled: true,
+          config: { boardSlug: tag },
+        },
+        testDb,
+      );
+      tracker.sourceIds.add(source.id);
+      mergeTracker(globalTracker, tracker);
+
+      const seeded = await upsertOpportunityFromSource(
+        {
+          sourceId: source.id,
+          externalId: `ext-${tag}`,
+          ...makeCandidate(tag, `ext-${tag}`, `Concurrent Update Role ${tag}`),
+        },
+        testDb,
+      );
+      tracker.opportunityIds.add(seeded.opportunity.id);
+      mergeTracker(globalTracker, tracker);
+
+      const results = await Promise.allSettled([
+        upsertOpportunityFromSource(
+          {
+            sourceId: source.id,
+            externalId: `ext-${tag}`,
+            ...makeCandidate(tag, `ext-${tag}`, `Concurrent Update Role A ${tag}`),
+            skills: ['TypeScript', 'PostgreSQL', 'Node.js'],
+          },
+          testDb,
+        ),
+        upsertOpportunityFromSource(
+          {
+            sourceId: source.id,
+            externalId: `ext-${tag}`,
+            ...makeCandidate(tag, `ext-${tag}`, `Concurrent Update Role B ${tag}`),
+            skills: ['TypeScript', 'PostgreSQL', 'Docker'],
+          },
+          testDb,
+        ),
+      ]);
+
+      expect(results.every((r) => r.status === 'fulfilled')).toBe(true);
+      expect(await testDb.opportunity.count({ where: { id: seeded.opportunity.id } })).toBe(1);
+      expect(
+        await testDb.opportunitySourceRecord.count({ where: { sourceId: source.id } }),
+      ).toBe(1);
+    } finally {
+      await cleanupExactRecords(testDb, tracker);
+    }
+  });
+
+  it('L2. Concurrency: simultaneous initial upserts (same source record & cross-source canonical URL) without prior row', async () => {
+    const tracker = createTracker();
+    const tag = makeUniqueRunTag('conc-new');
+
+    try {
+      const src1 = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: `${tag}-a`,
+          name: `Conc New A ${tag}`,
+          provider: 'GREENHOUSE',
+          enabled: true,
+          config: { boardSlug: `${tag}-a` },
+        },
+        testDb,
+      );
+      const src2 = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: `${tag}-b`,
+          name: `Conc New B ${tag}`,
+          provider: 'LEVER',
+          enabled: true,
+          config: { siteSlug: `${tag}-b` },
+        },
+        testDb,
+      );
+      tracker.sourceIds.add(src1.id);
+      tracker.sourceIds.add(src2.id);
+      mergeTracker(globalTracker, tracker);
+
+      // Deterministic barrier so concurrent initial inserts genuinely overlap in PostgreSQL
+      const sameBarrier = createRaceBarrier(2);
+      const sameRecordRace = await Promise.allSettled([
+        (async () => {
+          await sameBarrier();
+          return upsertOpportunityFromSource(
+            {
+              sourceId: src1.id,
+              externalId: `same-${tag}`,
+              ...makeCandidate(tag, `same-${tag}`, `Concurrent New Same ${tag}`),
+            },
+            testDb,
+          );
+        })(),
+        (async () => {
+          await sameBarrier();
+          return upsertOpportunityFromSource(
+            {
+              sourceId: src1.id,
+              externalId: `same-${tag}`,
+              ...makeCandidate(tag, `same-${tag}`, `Concurrent New Same ${tag}`),
+            },
+            testDb,
+          );
+        })(),
+      ]);
+
+      // Deterministic barrier for cross-source canonical URL race
+      const crossBarrier = createRaceBarrier(2);
+      const sharedUrl = `https://careers.example.com/conc/${tag}`;
+      const crossSourceRace = await Promise.allSettled([
+        (async () => {
+          await crossBarrier();
+          return upsertOpportunityFromSource(
+            {
+              sourceId: src1.id,
+              externalId: `cross-a-${tag}`,
+              ...makeCandidate(tag, `cross-a-${tag}`, `Concurrent Cross URL ${tag}`, sharedUrl),
+            },
+            testDb,
+          );
+        })(),
+        (async () => {
+          await crossBarrier();
+          return upsertOpportunityFromSource(
+            {
+              sourceId: src2.id,
+              externalId: `cross-b-${tag}`,
+              ...makeCandidate(
+                tag,
+                `cross-b-${tag}`,
+                `Concurrent Cross URL ${tag}`,
+                `${sharedUrl}?gh_src=race`,
+              ),
+            },
+            testDb,
+          );
+        })(),
+      ]);
+
+      const sameRejections = sameRecordRace
+        .filter((r): r is PromiseRejectedResult => r.status === 'rejected')
+        .map((r) => ({
+          code:
+            typeof r.reason === 'object' && r.reason !== null && 'code' in r.reason
+              ? (r.reason as { code?: unknown }).code
+              : null,
+          message: r.reason instanceof Error ? r.reason.message : String(r.reason),
+        }));
+
+      const crossRejections = crossSourceRace
+        .filter((r): r is PromiseRejectedResult => r.status === 'rejected')
+        .map((r) => ({
+          code:
+            typeof r.reason === 'object' && r.reason !== null && 'code' in r.reason
+              ? (r.reason as { code?: unknown }).code
+              : null,
+          message: r.reason instanceof Error ? r.reason.message : String(r.reason),
+        }));
+
+      expect({ sameRejections, crossRejections }).toEqual({
+        sameRejections: [],
+        crossRejections: [],
+      });
+
+      const sameResults = sameRecordRace.map(
+        (r) => (r as PromiseFulfilledResult<Awaited<ReturnType<typeof upsertOpportunityFromSource>>>).value,
+      );
+      expect(sameResults.map((r) => r.action).sort()).toEqual(['created', 'updated']);
+      expect(sameResults[0]!.opportunity.id).toBe(sameResults[1]!.opportunity.id);
+      expect(
+        await testDb.opportunity.count({ where: { id: sameResults[0]!.opportunity.id } }),
+      ).toBe(1);
+      expect(
+        await testDb.opportunitySourceRecord.count({
+          where: { opportunityId: sameResults[0]!.opportunity.id },
+        }),
+      ).toBe(1);
+      expect(
+        await testDb.opportunitySkill.count({
+          where: { opportunityId: sameResults[0]!.opportunity.id },
+        }),
+      ).toBe(2);
+
+      const crossResults = crossSourceRace.map(
+        (r) => (r as PromiseFulfilledResult<Awaited<ReturnType<typeof upsertOpportunityFromSource>>>).value,
+      );
+      expect(crossResults.map((r) => r.action).sort()).toEqual(['created', 'merged_source']);
+      expect(crossResults[0]!.opportunity.id).toBe(crossResults[1]!.opportunity.id);
+      expect(
+        await testDb.opportunity.count({ where: { id: crossResults[0]!.opportunity.id } }),
+      ).toBe(1);
+      expect(
+        await testDb.opportunitySourceRecord.count({
+          where: { opportunityId: crossResults[0]!.opportunity.id },
+        }),
+      ).toBe(2);
+      expect(
+        await testDb.opportunitySkill.count({
+          where: { opportunityId: crossResults[0]!.opportunity.id },
+        }),
+      ).toBe(2);
+    } finally {
+      await cleanupExactRecords(testDb, tracker);
+    }
+  });
+
+  it('L3. Concurrency & idempotency: duplicate externalIds in one feed, concurrent same-source orchestrations, concurrent complete+partial runs, and active-run retry guard', async () => {
+    const tracker = createTracker();
+    const tag = makeUniqueRunTag('orch-conc');
+    const adminEmail = `conc-admin-${tag}@example.com`;
+
+    try {
+      const completeSrc = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: `${tag}-complete`,
+          name: `Conc Complete ${tag}`,
+          provider: 'GREENHOUSE',
+          enabled: true,
+          config: { boardSlug: `${tag}-complete` },
+        },
+        testDb,
+      );
+      const partialSrc = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: `${tag}-partial`,
+          name: `Conc Partial ${tag}`,
+          provider: 'LEVER',
+          enabled: true,
+          config: { siteSlug: `${tag}-partial` },
+        },
+        testDb,
+      );
+      tracker.sourceIds.add(completeSrc.id);
+      tracker.sourceIds.add(partialSrc.id);
+      mergeTracker(globalTracker, tracker);
+
+      // 1. Duplicate externalIds inside one adapter execution
+      const dupAdapter: OpportunitySourceAdapter<{ id: string; title: string }> = {
+        provider: 'GREENHOUSE',
+        async fetchPublishedRecords() {
+          return {
+            items: [
+              { id: `dup-${tag}`, title: `Duplicate First ${tag}` },
+              { id: `dup-${tag}`, title: `Duplicate Second ${tag}` },
+            ],
+            completedCompletely: true,
+            fetchedCount: 2,
+          };
+        },
+        extractExternalId: (r) => r.id,
+        normalizeRecord: (r) => ({
+          kind: 'opportunity',
+          externalId: r.id,
+          input: makeCandidate(tag, r.id, r.title),
+        }),
+      };
+
+      const dupSummary = await executeSourceAdapter(
+        dupAdapter,
+        {
+          id: completeSrc.id,
+          sourceKey: completeSrc.sourceKey,
+          name: completeSrc.name,
+          provider: 'GREENHOUSE',
+          baseUrl: null,
+          boardUrl: null,
+          pollIntervalMinutes: 360,
+          config: null,
+        },
+        { httpClient: createNoExternalNetworkHttpClient() },
+        { db: testDb },
+      );
+      tracker.runIds.add(dupSummary.runId);
+
+      expect(dupSummary.status).toBe('SUCCESS');
+      expect(dupSummary.fetchedCount).toBe(2);
+      expect(dupSummary.createdCount).toBe(1);
+      expect(dupSummary.updatedCount).toBe(1);
+      expect(dupSummary.failedCount).toBe(0);
+      expect(
+        await testDb.opportunitySourceRecord.count({ where: { sourceId: completeSrc.id } }),
+      ).toBe(1);
+
+      // 2. Concurrent ingestion attempts for same source + concurrent complete & partial runs
+      let releaseGate!: () => void;
+      const gatePromise = new Promise<void>((resolve) => {
+        releaseGate = resolve;
+      });
+      let firstRunStarted!: () => void;
+      const firstStartedPromise = new Promise<void>((resolve) => {
+        firstRunStarted = resolve;
+      });
+
+      const slowCompleteAdapter: OpportunitySourceAdapter<{ id: string }> = {
+        provider: 'GREENHOUSE',
+        async fetchPublishedRecords() {
+          firstRunStarted();
+          await gatePromise;
+          return {
+            items: [{ id: `dup-${tag}` }],
+            completedCompletely: true,
+            fetchedCount: 1,
+          };
+        },
+        extractExternalId: (r) => r.id,
+        normalizeRecord: (r) => ({
+          kind: 'opportunity',
+          externalId: r.id,
+          input: makeCandidate(tag, r.id, `Gated Complete ${tag}`),
+        }),
+      };
+
+      const partialAdapter: OpportunitySourceAdapter<{ id: string }> = {
+        provider: 'LEVER',
+        async fetchPublishedRecords() {
+          return {
+            items: [{ id: `p-item-${tag}` }],
+            completedCompletely: false,
+            fetchedCount: 1,
+            skippedOrFailedPages: 1,
+          };
+        },
+        extractExternalId: (r) => r.id,
+        normalizeRecord: (r) => ({
+          kind: 'opportunity',
+          externalId: r.id,
+          input: makeCandidate(tag, r.id, `Partial Concurrent ${tag}`),
+        }),
+      };
+
+      const registry = createAdapterRegistry(
+        DEFAULT_ADAPTER_REGISTRATIONS.map((reg) => {
+          if (reg.provider === 'GREENHOUSE') {
+            return { ...reg, adapter: slowCompleteAdapter as OpportunitySourceAdapter<unknown> };
+          }
+          if (reg.provider === 'LEVER') {
+            return { ...reg, adapter: partialAdapter as OpportunitySourceAdapter<unknown> };
+          }
+          return reg;
+        }),
+      );
+
+      const orchestrator = createSourceIngestionOrchestrator({
+        db: testDb,
+        registry,
+        httpClient: createNoExternalNetworkHttpClient(),
+        activeSourceIds: new Set(),
+      });
+
+      const app = createApp({
+        db: testDb,
+        frontendUrl: FRONTEND_ORIGIN,
+        jwtSecret: TEST_JWT_SECRET,
+        jwtExpiresIn: '1h',
+        adminEmails: [adminEmail],
+        ingestionOrchestrator: orchestrator,
+        authRateLimiter: createNoopLimiter(),
+        registerRateLimiter: createNoopLimiter(),
+        loginRateLimiter: createNoopLimiter(),
+        adminRetryRateLimiter: createNoopLimiter(),
+      });
+
+      const { cookie: adminCookie } = await registerUserAndGetCookie(
+        app,
+        adminEmail,
+        'Concurrency Admin',
+        tracker,
+      );
+      mergeTracker(globalTracker, tracker);
+
+      // Start first ingestion on completeSrc and wait until it enters fetchPublishedRecords
+      const firstRunPromise = orchestrator.runSourceById(completeSrc.id, { db: testDb });
+      await firstStartedPromise;
+
+      // While first run is active: overlap runSourceById, run partialSrc concurrently, and try admin retry
+      const [overlapOutcome, partialOutcome, retryWhileActiveRes] = await Promise.all([
+        orchestrator.runSourceById(completeSrc.id, { db: testDb }),
+        orchestrator.runSourceById(partialSrc.id, { db: testDb }),
+        request(app)
+          .post(`/api/v1/admin/ingestion/sources/${completeSrc.id}/retry`)
+          .set('Origin', FRONTEND_ORIGIN)
+          .set('Cookie', adminCookie)
+          .send({ runId: dupSummary.runId }),
+      ]);
+
+      releaseGate();
+      const firstOutcome = await firstRunPromise;
+
+      expect(firstOutcome.status).toBe('SUCCESS');
+      expect(overlapOutcome.status).toBe('SKIPPED_ALREADY_RUNNING');
+      expect(partialOutcome.status).toBe('PARTIAL');
+      expect(partialOutcome.completedCompletely).toBe(false);
+      expect(retryWhileActiveRes.status).toBe(409);
+      expect(retryWhileActiveRes.body.error.code).toBe('SOURCE_INGESTION_IN_PROGRESS');
+    } finally {
+      await cleanupExactRecords(testDb, tracker);
+    }
+  });
+
+  it('M. Consistency: mixed SUCCESS -> PARTIAL -> FAILED -> SUCCESS updates source counters cleanly without unintended Opportunity closure', async () => {
+    const tracker = createTracker();
+    const tag = makeUniqueRunTag('consist');
+
+    try {
+      const source = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: tag,
+          name: `Consistency Source ${tag}`,
+          provider: 'ASHBY',
+          enabled: true,
+          config: { jobBoardName: tag },
+        },
+        testDb,
+      );
+      tracker.sourceIds.add(source.id);
+      mergeTracker(globalTracker, tracker);
+
+      let step: 'ok' | 'partial' | 'fail' = 'ok';
+      const adapter: OpportunitySourceAdapter<{ id: string }> = {
+        provider: 'ASHBY',
+        async fetchPublishedRecords() {
+          if (step === 'fail') {
+            throw new Error('Downstream error during consistency test');
+          }
+          if (step === 'partial') {
+            return { items: [], completedCompletely: false, fetchedCount: 0, skippedOrFailedPages: 1 };
+          }
+          return { items: [{ id: `cons-${tag}` }], completedCompletely: true, fetchedCount: 1 };
+        },
+        extractExternalId: (r) => r.id,
+        normalizeRecord: (r) => ({
+          kind: 'opportunity',
+          externalId: r.id,
+          input: makeCandidate(tag, r.id, `Consistency Role ${tag}`),
+        }),
+      };
+
+      const sourceMeta = {
+        id: source.id,
+        sourceKey: source.sourceKey,
+        name: source.name,
+        provider: 'ASHBY' as const,
+        baseUrl: null,
+        boardUrl: null,
+        pollIntervalMinutes: 360,
+        config: null,
+      };
+      const httpClient = createNoExternalNetworkHttpClient();
+
+      const r1 = await executeSourceAdapter(adapter, sourceMeta, { httpClient }, { db: testDb });
+      tracker.runIds.add(r1.runId);
+      expect(r1.status).toBe('SUCCESS');
+
+      step = 'partial';
+      const r2 = await executeSourceAdapter(adapter, sourceMeta, { httpClient }, { db: testDb });
+      tracker.runIds.add(r2.runId);
+      expect(r2.status).toBe('PARTIAL');
+
+      let srcRow = await testDb.sourceDefinition.findUnique({ where: { id: source.id } });
+      expect(srcRow?.consecutiveFailures).toBe(1);
+
+      step = 'fail';
+      const r3 = await executeSourceAdapter(adapter, sourceMeta, { httpClient }, { db: testDb });
+      tracker.runIds.add(r3.runId);
+      expect(r3.status).toBe('FAILED');
+
+      srcRow = await testDb.sourceDefinition.findUnique({ where: { id: source.id } });
+      expect(srcRow?.consecutiveFailures).toBe(2);
+
+      step = 'ok';
+      const r4 = await executeSourceAdapter(adapter, sourceMeta, { httpClient }, { db: testDb });
+      tracker.runIds.add(r4.runId);
+      expect(r4.status).toBe('SUCCESS');
+
+      srcRow = await testDb.sourceDefinition.findUnique({ where: { id: source.id } });
+      expect(srcRow?.consecutiveFailures).toBe(0);
+      expect(srcRow?.lastErrorSummary).toBeNull();
+      expect(srcRow?.lastSuccessfulRunAt).not.toBeNull();
+
+      const oppRec = await testDb.opportunitySourceRecord.findUnique({
+        where: { sourceId_externalId: { sourceId: source.id, externalId: `cons-${tag}` } },
+        include: { opportunity: true },
+      });
+      expect(oppRec?.availability).toBe('ACTIVE');
+      expect(oppRec?.opportunity.status).toBe('OPEN');
+    } finally {
+      await cleanupExactRecords(testDb, tracker);
+    }
+  });
+
+  it('L4. Concurrency: unrelated dedupe keys execute concurrently and persist independently', async () => {
+    const tracker = createTracker();
+    const tag = makeUniqueRunTag('unrelated');
+
+    try {
+      const source = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: tag,
+          name: `Unrelated Concurrent ${tag}`,
+          provider: 'GREENHOUSE',
+          enabled: true,
+          config: { boardSlug: tag },
+        },
+        testDb,
+      );
+      tracker.sourceIds.add(source.id);
+      mergeTracker(globalTracker, tracker);
+
+      const barrier = createRaceBarrier(2);
+      const [resA, resB] = await Promise.all([
+        (async () => {
+          await barrier();
+          return upsertOpportunityFromSource(
+            {
+              sourceId: source.id,
+              externalId: `unrel-a-${tag}`,
+              ...makeCandidate(tag, `unrel-a-${tag}`, `Unrelated Role A ${tag}`),
+            },
+            testDb,
+          );
+        })(),
+        (async () => {
+          await barrier();
+          return upsertOpportunityFromSource(
+            {
+              sourceId: source.id,
+              externalId: `unrel-b-${tag}`,
+              ...makeCandidate(tag, `unrel-b-${tag}`, `Unrelated Role B ${tag}`),
+            },
+            testDb,
+          );
+        })(),
+      ]);
+
+      tracker.opportunityIds.add(resA.opportunity.id);
+      tracker.opportunityIds.add(resB.opportunity.id);
+      mergeTracker(globalTracker, tracker);
+
+      expect(resA.action).toBe('created');
+      expect(resB.action).toBe('created');
+      expect(resA.opportunity.id).not.toBe(resB.opportunity.id);
+      expect(
+        await testDb.opportunitySourceRecord.count({ where: { sourceId: source.id } }),
+      ).toBe(2);
+    } finally {
+      await cleanupExactRecords(testDb, tracker);
+    }
+  });
+
+  it('L5. Rollback & lock release: failed transaction rolls back writes and releases advisory locks for subsequent upsert', async () => {
+    const tracker = createTracker();
+    const tag = makeUniqueRunTag('rollback-lock');
+
+    try {
+      const source = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: tag,
+          name: `Rollback Lock Source ${tag}`,
+          provider: 'ASHBY',
+          enabled: true,
+          config: { jobBoardName: tag },
+        },
+        testDb,
+      );
+      tracker.sourceIds.add(source.id);
+      mergeTracker(globalTracker, tracker);
+
+      const extId = `rb-${tag}`;
+      const candidate = makeCandidate(tag, extId, `Rollback Lock Role ${tag}`);
+      const dedupe = computeOpportunityDedupeKey({
+        sourceKey: source.sourceKey,
+        externalId: extId,
+        title: candidate.title,
+        organization: candidate.organization,
+        applicationUrl: candidate.applicationUrl,
+      });
+      const lockPairs = buildOpportunityUpsertLockPairs(source.id, extId, dedupe.dedupeKey);
+
+      // Acquire advisory locks, write a provisional row inside tx, then fail intentionally
+      await expect(
+        testDb.$transaction(async (tx) => {
+          await acquireTransactionAdvisoryLocks(tx, lockPairs);
+          await tx.opportunity.create({
+            data: {
+              dedupeKey: dedupe.dedupeKey,
+              title: candidate.title,
+              organization: candidate.organization,
+              category: 'INTERNSHIP',
+              description: candidate.description,
+              applicationUrl: candidate.applicationUrl,
+              canonicalApplicationUrl: dedupe.canonicalApplicationUrl!,
+              countryCode: 'IN',
+              workMode: 'HYBRID',
+              status: 'OPEN',
+            },
+          });
+          throw new Error('Intentional post-lock transaction abort');
+        }),
+      ).rejects.toThrowError('Intentional post-lock transaction abort');
+
+      // Confirm rollback occurred
+      expect(await testDb.opportunity.count({ where: { dedupeKey: dedupe.dedupeKey } })).toBe(0);
+
+      // Immediately acquire the same locks in upsertOpportunityFromSource and succeed
+      const recovered = await upsertOpportunityFromSource(
+        {
+          sourceId: source.id,
+          externalId: extId,
+          ...candidate,
+        },
+        testDb,
+      );
+      tracker.opportunityIds.add(recovered.opportunity.id);
+      mergeTracker(globalTracker, tracker);
+
+      expect(recovered.action).toBe('created');
+      expect(await testDb.opportunity.count({ where: { dedupeKey: dedupe.dedupeKey } })).toBe(1);
+    } finally {
+      await cleanupExactRecords(testDb, tracker);
+    }
+  });
+
+  it('L6. Repeated race stress: 3 rounds of concurrent same-source and cross-source initial inserts produce zero P2002 failures or duplicates', async () => {
+    const tracker = createTracker();
+    const baseTag = makeUniqueRunTag('repeat-race');
+
+    try {
+      const src1 = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: `${baseTag}-a`,
+          name: `Repeat Race A ${baseTag}`,
+          provider: 'GREENHOUSE',
+          enabled: true,
+          config: { boardSlug: `${baseTag}-a` },
+        },
+        testDb,
+      );
+      const src2 = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: `${baseTag}-b`,
+          name: `Repeat Race B ${baseTag}`,
+          provider: 'LEVER',
+          enabled: true,
+          config: { siteSlug: `${baseTag}-b` },
+        },
+        testDb,
+      );
+      tracker.sourceIds.add(src1.id);
+      tracker.sourceIds.add(src2.id);
+      mergeTracker(globalTracker, tracker);
+
+      for (let round = 1; round <= 3; round += 1) {
+        const roundTag = `${baseTag}-r${round}`;
+
+        // Same-source initial insert race
+        const sameBarrier = createRaceBarrier(2);
+        const sameResults = await Promise.all([
+          (async () => {
+            await sameBarrier();
+            return upsertOpportunityFromSource(
+              {
+                sourceId: src1.id,
+                externalId: `same-${roundTag}`,
+                ...makeCandidate(roundTag, `same-${roundTag}`, `Repeat Same ${roundTag}`),
+              },
+              testDb,
+            );
+          })(),
+          (async () => {
+            await sameBarrier();
+            return upsertOpportunityFromSource(
+              {
+                sourceId: src1.id,
+                externalId: `same-${roundTag}`,
+                ...makeCandidate(roundTag, `same-${roundTag}`, `Repeat Same ${roundTag}`),
+              },
+              testDb,
+            );
+          })(),
+        ]);
+
+        expect(sameResults[0].opportunity.id).toBe(sameResults[1].opportunity.id);
+        expect(sameResults.map((r) => r.action).sort()).toEqual(['created', 'updated']);
+        expect(
+          await testDb.opportunitySourceRecord.count({
+            where: { opportunityId: sameResults[0].opportunity.id },
+          }),
+        ).toBe(1);
+
+        // Cross-source canonical URL race
+        const crossBarrier = createRaceBarrier(2);
+        const sharedUrl = `https://careers.example.com/repeat/${roundTag}`;
+        const crossResults = await Promise.all([
+          (async () => {
+            await crossBarrier();
+            return upsertOpportunityFromSource(
+              {
+                sourceId: src1.id,
+                externalId: `cross-a-${roundTag}`,
+                ...makeCandidate(roundTag, `cross-a-${roundTag}`, `Repeat Cross ${roundTag}`, sharedUrl),
+              },
+              testDb,
+            );
+          })(),
+          (async () => {
+            await crossBarrier();
+            return upsertOpportunityFromSource(
+              {
+                sourceId: src2.id,
+                externalId: `cross-b-${roundTag}`,
+                ...makeCandidate(
+                  roundTag,
+                  `cross-b-${roundTag}`,
+                  `Repeat Cross ${roundTag}`,
+                  `${sharedUrl}?utm_medium=agg`,
+                ),
+              },
+              testDb,
+            );
+          })(),
+        ]);
+
+        expect(crossResults[0].opportunity.id).toBe(crossResults[1].opportunity.id);
+        expect(crossResults.map((r) => r.action).sort()).toEqual(['created', 'merged_source']);
+        expect(
+          await testDb.opportunitySourceRecord.count({
+            where: { opportunityId: crossResults[0].opportunity.id },
+          }),
+        ).toBe(2);
+      }
+    } finally {
+      await cleanupExactRecords(testDb, tracker);
+    }
   });
 });
