@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import { prisma as defaultPrisma } from '../config/prisma.js';
 import type { PrismaClient } from '../generated/prisma/client.js';
 import {
+  createSourceIngestionOrchestrator,
   type SourceIngestionOrchestrator,
   sourceIngestionOrchestrator as defaultOrchestrator,
 } from '../ingestion/orchestrator.js';
@@ -42,7 +43,9 @@ export function createIngestionAdminController(
   const db = options.db ?? defaultPrisma;
   const observabilityService = options.observabilityService ?? defaultObservabilityService;
   const runService = options.runService ?? defaultRunService;
-  const orchestrator = options.orchestrator ?? defaultOrchestrator;
+  const orchestrator =
+    options.orchestrator ??
+    (options.db ? createSourceIngestionOrchestrator({ db }) : defaultOrchestrator);
 
   return {
     async listSourcesHealth(_req: Request, res: Response): Promise<void> {

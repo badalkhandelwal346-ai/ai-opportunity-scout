@@ -73,6 +73,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
   app.use(
     '/api/v1/auth',
     createAuthRouter({
+      db: options.db,
       authService: options.authService,
       jwtSecret: options.jwtSecret,
       jwtExpiresIn: options.jwtExpiresIn,
@@ -85,6 +86,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
   app.use(
     '/api/v1/profile',
     createProfileRouter({
+      db: options.db,
       profileService: options.profileService,
       jwtSecret: options.jwtSecret,
       cookieName: options.cookieName,

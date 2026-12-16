@@ -448,3 +448,21 @@ export async function getCurrentProfileSkills(
 
   return profile.skills;
 }
+
+/**
+ * Creates a database-scoped profile service bound to the provided PrismaClient instance,
+ * ensuring isolated tests and custom runtimes never touch the default singleton.
+ */
+export function createProfileService(db: PrismaClient = prisma) {
+  return {
+    processUploadedCv: (
+      userId: string,
+      buffer: Buffer,
+      deps: Omit<ProcessCvDependencies, 'db'> = {},
+    ) => processUploadedCv(userId, buffer, { ...deps, db }),
+    getCurrentProfile: (userId: string) => getCurrentProfile(userId, db),
+    updateCurrentProfile: (userId: string, input: UpdateProfileInput) =>
+      updateCurrentProfile(userId, input, db),
+    getCurrentProfileSkills: (userId: string) => getCurrentProfileSkills(userId, db),
+  };
+}

@@ -24,9 +24,35 @@ export function createPrismaClient(connectionString = getEnv().DATABASE_URL): Pr
   return new PrismaClient({ adapter });
 }
 
-export const prisma: PrismaClient =
-  globalForPrisma.prisma ?? createPrismaClient();
+let cachedDefaultPrisma: PrismaClient | undefined;
 
-if (process.env.NODE_ENV !== 'production') {
-  globalForPrisma.prisma = prisma;
+export function getDefaultPrismaClient(): PrismaClient {
+  if (cachedDefaultPrisma) {
+    return cachedDefaultPrisma;
+  }
+
+  if (globalForPrisma.prisma) {
+    cachedDefaultPrisma = globalForPrisma.prisma;
+    return cachedDefaultPrisma;
+  }
+
+  const client = createPrismaClient();
+  cachedDefaultPrisma = client;
+  if (process.env.NODE_ENV !== 'production') {
+    globalForPrisma.prisma = client;
+  }
+  return client;
 }
+
+/**
+ * Lazily resolved default application Prisma client.
+ * Deferring instantiation until property access prevents modules that only accept `db` via DI
+ * from constructing a development database pool merely by being imported in isolated tests.
+ */
+export const prisma: PrismaClient = new Proxy({} as PrismaClient, {
+  get(_target, prop, _receiver) {
+    const client = getDefaultPrismaClient();
+    const value = Reflect.get(client, prop, client);
+    return typeof value === 'function' ? value.bind(client) : value;
+  },
+});

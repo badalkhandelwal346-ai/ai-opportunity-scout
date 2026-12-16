@@ -4,12 +4,15 @@ import {
   createProfileController,
   type ProfileServiceLike,
 } from '../controllers/profile.controller.js';
+import type { PrismaClient } from '../generated/prisma/client.js';
 import { createRequireAuth } from '../middleware/auth.middleware.js';
 import { uploadCvMiddleware } from '../middleware/upload.middleware.js';
 import { validateBody } from '../middleware/validate.middleware.js';
+import { createProfileService } from '../services/profile.service.js';
 import { updateProfileSchema } from '../validators/profile.validator.js';
 
 export interface CreateProfileRouterOptions {
+  db?: PrismaClient;
   profileService?: ProfileServiceLike;
   jwtSecret?: string;
   cookieName?: string;
@@ -38,7 +41,9 @@ export function createProfileRouter(
   options: CreateProfileRouterOptions = {},
 ): Router {
   const router = Router();
-  const controller = createProfileController(options.profileService);
+  const profileService =
+    options.profileService ?? (options.db ? createProfileService(options.db) : undefined);
+  const controller = createProfileController(profileService);
   const requireAuthMiddleware = createRequireAuth({
     jwtSecret: options.jwtSecret,
     cookieName: options.cookieName,

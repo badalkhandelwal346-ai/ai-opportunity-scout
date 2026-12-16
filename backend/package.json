@@ -17,7 +17,8 @@
     "source:register:curated": "tsx scripts/register-curated-source.ts",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
-    "db:migrate:deploy": "prisma migrate deploy"
+    "db:migrate:deploy": "prisma migrate deploy",
+    "db:migrate:test": "tsx scripts/migrate-test-db.ts"
   },
   "keywords": [],
   "author": "",

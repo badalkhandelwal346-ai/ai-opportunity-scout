@@ -1,12 +1,14 @@
 import { Router, type RequestHandler } from 'express';
 import rateLimit from 'express-rate-limit';
 import { createAuthController } from '../controllers/auth.controller.js';
+import type { PrismaClient } from '../generated/prisma/client.js';
 import { createRequireAuth } from '../middleware/auth.middleware.js';
 import { validateBody } from '../middleware/validate.middleware.js';
-import type { AuthServiceLike } from '../services/auth.service.js';
+import { createAuthService, type AuthServiceLike } from '../services/auth.service.js';
 import { loginSchema, registerSchema } from '../validators/auth.validator.js';
 
 export interface CreateAuthRouterOptions {
+  db?: PrismaClient;
   authService?: AuthServiceLike;
   jwtSecret?: string;
   jwtExpiresIn?: string;
@@ -39,8 +41,16 @@ export function createAuthRateLimiter(
 
 export function createAuthRouter(options: CreateAuthRouterOptions = {}): Router {
   const router = Router();
+  const authService =
+    options.authService ??
+    (options.db
+      ? createAuthService(options.db, {
+          secret: options.jwtSecret,
+          expiresIn: options.jwtExpiresIn,
+        })
+      : undefined);
   const controller = createAuthController({
-    authService: options.authService,
+    authService,
     cookieName: options.cookieName,
     jwtExpiresIn: options.jwtExpiresIn,
   });
