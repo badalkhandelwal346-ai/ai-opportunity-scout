@@ -6,6 +6,7 @@ export default defineConfig({
     globals: false,
     testTimeout: 15000,
     include: ['tests/**/*.test.ts'],
+    exclude: ['tests/integration/**'],
     clearMocks: true,
     restoreMocks: true,
     coverage: {
