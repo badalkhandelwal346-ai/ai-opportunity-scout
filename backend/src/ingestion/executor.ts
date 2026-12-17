@@ -2,14 +2,16 @@ import { ZodError } from 'zod';
 import { prisma as defaultPrisma } from '../config/prisma.js';
 import type { PrismaClient } from '../generated/prisma/client.js';
 import {
-  deriveAdvisoryLockPair,
   reconcileSourceRunCompletion,
   upsertOpportunityFromSource,
-  type AdvisoryLockPair,
 } from '../services/opportunity.service.js';
 import { NotFoundError } from '../utils/appError.js';
 import { normalizedOpportunityInputSchema } from '../validators/opportunity.validator.js';
 import { classifyIngestionError, sanitizeIngestionErrorMessage } from './runErrors.js';
+import {
+  buildSourceExecutionLockPair,
+  claimSourceExecution,
+} from './sourceExecutionCoordinator.js';
 import type {
   AdapterExecutionContext,
   OpportunitySourceAdapter,
@@ -18,9 +20,7 @@ import type {
   SourceMetadata,
 } from './types.js';
 
-export function buildSourceExecutionLockPair(sourceId: string): AdvisoryLockPair {
-  return deriveAdvisoryLockPair(`ingestion:source-execution:${sourceId}`);
-}
+export { buildSourceExecutionLockPair };
 
 export interface ExecuteAdapterOptions {
   db?: PrismaClient;
@@ -71,7 +71,7 @@ export async function executeSourceAdapter<TRaw = unknown>(
   let startedAt = options.startedAt ?? options.now ?? ctx.now ?? new Date();
   const referenceNow = options.now ?? ctx.now ?? startedAt;
 
-  let run;
+  let run: { id: string; startedAt: Date };
   if (options.preclaimedRunId) {
     const preclaimed = await db.ingestionRun.findFirst({
       where: {
@@ -79,6 +79,7 @@ export async function executeSourceAdapter<TRaw = unknown>(
         sourceId: source.id,
         status: 'RUNNING',
       },
+      select: { id: true, startedAt: true },
     });
     if (!preclaimed) {
       throw new NotFoundError(
@@ -89,14 +90,21 @@ export async function executeSourceAdapter<TRaw = unknown>(
     run = preclaimed;
     startedAt = options.startedAt ?? preclaimed.startedAt;
   } else {
-    run = await db.ingestionRun.create({
-      data: {
-        sourceId: source.id,
-        startedAt,
-        status: 'RUNNING',
-        completedCompletely: false,
-      },
+    const claim = await claimSourceExecution({
+      sourceId: source.id,
+      sourceKey: source.sourceKey,
+      db,
+      startedAt,
+      now: referenceNow,
     });
+    if (!claim.claimedRun) {
+      throw new NotFoundError(
+        `Failed to claim RUNNING IngestionRun for source "${source.id}".`,
+        'INGESTION_RUN_NOT_FOUND',
+      );
+    }
+    run = claim.claimedRun;
+    startedAt = options.startedAt ?? run.startedAt;
   }
 
   let fetchedCount = 0;

@@ -1,6 +1,6 @@
 import { prisma as defaultPrisma } from '../config/prisma.js';
 import type { PrismaClient, SourceDefinition } from '../generated/prisma/client.js';
-import { AppError, BadRequestError, NotFoundError } from '../utils/appError.js';
+import { AppError, BadRequestError, ConflictError, NotFoundError } from '../utils/appError.js';
 import { sourceConfigSchema } from '../validators/opportunity.validator.js';
 import { executeSourceAdapter, type ExecuteAdapterOptions } from './executor.js';
 import { IngestionHttpClient } from './httpClient.js';
@@ -13,6 +13,10 @@ import {
   classifyIngestionError,
   sanitizeIngestionErrorMessage,
 } from './runErrors.js';
+import {
+  claimSourceExecution,
+  failUnstartedClaimedRun,
+} from './sourceExecutionCoordinator.js';
 import type {
   AdapterExecutionContext,
   IngestionHttpClientLike,
@@ -445,21 +449,75 @@ export class SourceIngestionOrchestrator {
         };
       }
 
-      const summary = await this.executeAdapterFn(
-        adapter,
-        preparedMetadata,
-        {
-          httpClient: runtime.httpClient,
-          now: runtime.now,
-          signal: runtime.signal,
-        },
-        {
-          db: runtime.db,
-          now: runtime.now,
-          missingThreshold: runtime.missingThreshold,
-          preclaimedRunId: runtime.preclaimedRunId,
-        },
-      );
+      let preclaimedRunId = runtime.preclaimedRunId;
+      let ownClaimedStartedAt: Date | null = null;
+
+      if (!preclaimedRunId) {
+        try {
+          const claim = await claimSourceExecution({
+            sourceId: source.id,
+            sourceKey: source.sourceKey,
+            db: runtime.db,
+            startedAt: runtime.now,
+            now: runtime.now,
+          });
+          preclaimedRunId = claim.claimedRun?.id;
+          ownClaimedStartedAt = claim.claimedRun?.startedAt ?? runtime.now;
+        } catch (claimError) {
+          if (
+            claimError instanceof ConflictError &&
+            claimError.code === 'SOURCE_INGESTION_IN_PROGRESS'
+          ) {
+            return {
+              sourceId: source.id,
+              sourceKey: source.sourceKey,
+              provider: source.provider,
+              status: 'SKIPPED_ALREADY_RUNNING',
+              dryRun: false,
+              executed: false,
+              completedCompletely: false,
+              summary: null,
+              errorCode: 'SOURCE_INGESTION_IN_PROGRESS',
+              errorMessage: sanitizeIngestionErrorMessage(
+                claimError.message,
+                `Ingestion is already in progress for source "${source.sourceKey}".`,
+              ),
+              startedAt,
+              finishedAt: new Date(),
+            };
+          }
+          throw claimError;
+        }
+      }
+
+      let summary: SourceIngestionSummary;
+      try {
+        summary = await this.executeAdapterFn(
+          adapter,
+          preparedMetadata,
+          {
+            httpClient: runtime.httpClient,
+            now: runtime.now,
+            signal: runtime.signal,
+          },
+          {
+            db: runtime.db,
+            now: runtime.now,
+            missingThreshold: runtime.missingThreshold,
+            ...(preclaimedRunId ? { preclaimedRunId } : {}),
+          },
+        );
+      } catch (execError) {
+        if (!runtime.preclaimedRunId && preclaimedRunId && ownClaimedStartedAt) {
+          await failUnstartedClaimedRun(runtime.db, preclaimedRunId, {
+            startedAt: ownClaimedStartedAt,
+            error: execError,
+            errorCode: 'EXECUTION_DISPATCH_FAILED',
+            fallbackMessage: 'Source adapter execution failed before completion.',
+          });
+        }
+        throw execError;
+      }
 
       return {
         sourceId: source.id,

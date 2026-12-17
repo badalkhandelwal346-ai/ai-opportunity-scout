@@ -452,20 +452,25 @@ describe('M3.5.3 — Ingestion Run Lifecycle, Metrics, Errors & History', () => 
 
     // Fail only transactions touching ingestionRun.update inside reconcile, leaving fallback direct update alive
     const realTransaction = mock.client.$transaction.bind(mock.client);
-    let txCalls = 0;
     vi.spyOn(mock.client, '$transaction').mockImplementation((async (
       fn: Parameters<typeof realTransaction>[0],
     ) => {
-      txCalls += 1;
-      // Call 1 = upsertOpportunityFromSource for ext-1; Call 2 = reconcileSourceRunCompletion -> throw!
-      if (txCalls === 2 || txCalls === 3) {
-        const err = new Error('Simulated DB transaction timeout during reconciliation') as Error & {
-          code: string;
+      return realTransaction((tx) => {
+        const txWithFailingRunUpdate = {
+          ...tx,
+          ingestionRun: {
+            ...tx.ingestionRun,
+            update: (async () => {
+              const err = new Error('Simulated DB transaction timeout during reconciliation') as Error & {
+                code: string;
+              };
+              err.code = 'P2028';
+              throw err;
+            }) as unknown as typeof tx.ingestionRun.update,
+          },
         };
-        err.code = 'P2028';
-        throw err;
-      }
-      return realTransaction(fn);
+        return fn(txWithFailingRunUpdate);
+      });
     }) as typeof realTransaction);
 
     const adapter: OpportunitySourceAdapter<{ id: string }> = {

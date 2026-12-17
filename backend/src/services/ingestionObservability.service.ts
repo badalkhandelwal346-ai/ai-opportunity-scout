@@ -1,14 +1,17 @@
 import { prisma as defaultPrisma } from '../config/prisma.js';
 import type { IngestionRun, PrismaClient } from '../generated/prisma/client.js';
-import { buildSourceExecutionLockPair } from '../ingestion/executor.js';
 import {
   type SourceExecutionOutcome,
   type SourceIngestionOrchestrator,
   sourceIngestionOrchestrator as defaultOrchestrator,
 } from '../ingestion/orchestrator.js';
 import { sanitizeIngestionErrorMessage } from '../ingestion/runErrors.js';
+import {
+  claimSourceExecution,
+  failUnstartedClaimedRun,
+  releaseUnstartedClaimedRun,
+} from '../ingestion/sourceExecutionCoordinator.js';
 import type { IngestionHttpClientLike } from '../ingestion/types.js';
-import { acquireTransactionAdvisoryLocks } from './opportunity.service.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../utils/appError.js';
 import {
   type RetrySourceIngestionInput,
@@ -495,25 +498,14 @@ export async function detectStaleIngestionRuns(
   };
 }
 
-const RETRY_CLAIM_TRANSACTION_OPTIONS = {
-  maxWait: 15000,
-  timeout: 30000,
-};
-
-const DEFAULT_STALE_THRESHOLD_MINUTES = 30;
-
 /**
  * Safely retries a FAILED or PARTIAL ingestion for a persisted, enabled SourceDefinition
- * using the existing orchestrator.
+ * using the centralized source-execution coordinator and existing orchestrator.
  *
  * Cross-process concurrency guard:
- * - Acquires a transaction-scoped PostgreSQL advisory lock (`buildSourceExecutionLockPair`)
- *   before checking persisted `RUNNING` rows so separate worker processes cannot pass
- *   the check simultaneously.
- * - Rejects any source that has ANY persisted `RUNNING` run (regardless of whether `runId`
- *   is provided or whether a newer `FAILED` run exists ahead of an older/stale `RUNNING` row).
- * - Atomically pre-claims a `RUNNING` `IngestionRun` inside the locked transaction before
- *   releasing the lock, preventing TOCTOU duplicate dispatches across processes.
+ * - Delegates advisory locking, active/stale `RUNNING` detection, target validation hooks,
+ *   and atomic `RUNNING` claim creation to `claimSourceExecution()` so retry participates
+ *   in the exact same coordination protocol as normal/batch/direct executions.
  */
 export async function retrySourceIngestion(
   sourceId: string,
@@ -537,102 +529,77 @@ export async function retrySourceIngestion(
     );
   }
 
-  const { source, targetRun, claimedRun } = await db.$transaction(async (tx) => {
-    await acquireTransactionAdvisoryLocks(tx, [buildSourceExecutionLockPair(trimmedSourceId)]);
+  let verifiedSource: { id: string; sourceKey: string; enabled: boolean } | null = null;
 
-    const foundSource = await tx.sourceDefinition.findUnique({
-      where: { id: trimmedSourceId },
-      select: { id: true, sourceKey: true, enabled: true },
-    });
+  const { claimedRun, extra: targetRun } = await claimSourceExecution({
+    sourceId: trimmedSourceId,
+    db,
+    startedAt: claimStartedAt,
+    now: claimStartedAt,
+    dryRun: options.dryRun,
+    isActiveInProcess: (id) => orchestrator.isSourceRunning(id),
+    beforeActiveRunCheck: async (tx) => {
+      const foundSource = await tx.sourceDefinition.findUnique({
+        where: { id: trimmedSourceId },
+        select: { id: true, sourceKey: true, enabled: true },
+      });
 
-    if (!foundSource) {
-      throw new NotFoundError(
-        `SourceDefinition "${trimmedSourceId}" was not found.`,
-        'SOURCE_NOT_FOUND',
-      );
-    }
-
-    if (!foundSource.enabled) {
-      throw new BadRequestError(
-        `Source "${foundSource.sourceKey}" is disabled and cannot be retried.`,
-        'SOURCE_DISABLED',
-      );
-    }
-
-    if (orchestrator.isSourceRunning(foundSource.id)) {
-      throw new ConflictError(
-        `Ingestion is already running for source "${foundSource.sourceKey}".`,
-        'SOURCE_INGESTION_IN_PROGRESS',
-      );
-    }
-
-    const activeRunningRun = await tx.ingestionRun.findFirst({
-      where: {
-        sourceId: foundSource.id,
-        status: 'RUNNING',
-      },
-      orderBy: [{ startedAt: 'asc' }, { id: 'asc' }],
-      select: { id: true, startedAt: true },
-    });
-
-    if (activeRunningRun) {
-      const ageMs = Math.max(0, claimStartedAt.getTime() - activeRunningRun.startedAt.getTime());
-      const staleHint =
-        ageMs >= DEFAULT_STALE_THRESHOLD_MINUTES * 60_000
-          ? ' The RUNNING execution exceeds the stale threshold and requires explicit operational inspection before retrying.'
-          : '';
-      throw new ConflictError(
-        `Source "${foundSource.sourceKey}" has a RUNNING execution ("${activeRunningRun.id}") and cannot be retried yet.${staleHint}`,
-        'SOURCE_INGESTION_IN_PROGRESS',
-      );
-    }
-
-    const foundTargetRun = options.runId
-      ? await tx.ingestionRun.findFirst({
-          where: {
-            id: options.runId,
-            sourceId: foundSource.id,
-          },
-        })
-      : await tx.ingestionRun.findFirst({
-          where: { sourceId: foundSource.id },
-          orderBy: [{ startedAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
-        });
-
-    if (!foundTargetRun) {
-      if (options.runId) {
+      if (!foundSource) {
         throw new NotFoundError(
-          `IngestionRun "${options.runId}" was not found for source "${foundSource.id}".`,
-          'INGESTION_RUN_NOT_FOUND',
+          `SourceDefinition "${trimmedSourceId}" was not found.`,
+          'SOURCE_NOT_FOUND',
         );
       }
-      throw new BadRequestError(
-        `Source "${foundSource.sourceKey}" has no ingestion runs to retry.`,
-        'NO_RUN_TO_RETRY',
-      );
-    }
 
-    if (foundTargetRun.status === 'SUCCESS' && !options.allowRetryAfterSuccess) {
-      throw new BadRequestError(
-        `Run "${foundTargetRun.id}" for source "${foundSource.sourceKey}" already succeeded; retrying SUCCESS runs is disabled by default.`,
-        'RETRY_NOT_ALLOWED_FOR_SUCCESS_RUN',
-      );
-    }
+      if (!foundSource.enabled) {
+        throw new BadRequestError(
+          `Source "${foundSource.sourceKey}" is disabled and cannot be retried.`,
+          'SOURCE_DISABLED',
+        );
+      }
 
-    const preclaimed = options.dryRun
-      ? null
-      : await tx.ingestionRun.create({
-          data: {
-            sourceId: foundSource.id,
-            startedAt: claimStartedAt,
-            status: 'RUNNING',
-            completedCompletely: false,
-          },
-          select: { id: true, startedAt: true },
-        });
+      verifiedSource = foundSource;
+      return { sourceKey: foundSource.sourceKey };
+    },
+    afterActiveRunCheck: async (tx) => {
+      const sourceRef = verifiedSource!;
+      const foundTargetRun = options.runId
+        ? await tx.ingestionRun.findFirst({
+            where: {
+              id: options.runId,
+              sourceId: sourceRef.id,
+            },
+          })
+        : await tx.ingestionRun.findFirst({
+            where: { sourceId: sourceRef.id },
+            orderBy: [{ startedAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+          });
 
-    return { source: foundSource, targetRun: foundTargetRun, claimedRun: preclaimed };
-  }, RETRY_CLAIM_TRANSACTION_OPTIONS);
+      if (!foundTargetRun) {
+        if (options.runId) {
+          throw new NotFoundError(
+            `IngestionRun "${options.runId}" was not found for source "${sourceRef.id}".`,
+            'INGESTION_RUN_NOT_FOUND',
+          );
+        }
+        throw new BadRequestError(
+          `Source "${sourceRef.sourceKey}" has no ingestion runs to retry.`,
+          'NO_RUN_TO_RETRY',
+        );
+      }
+
+      if (foundTargetRun.status === 'SUCCESS' && !options.allowRetryAfterSuccess) {
+        throw new BadRequestError(
+          `Run "${foundTargetRun.id}" for source "${sourceRef.sourceKey}" already succeeded; retrying SUCCESS runs is disabled by default.`,
+          'RETRY_NOT_ALLOWED_FOR_SUCCESS_RUN',
+        );
+      }
+
+      return foundTargetRun;
+    },
+  });
+
+  const source = verifiedSource!;
 
   let outcome: SourceExecutionOutcome;
   try {
@@ -647,31 +614,19 @@ export async function retrySourceIngestion(
     });
   } catch (error) {
     if (claimedRun) {
-      const finishedAt = new Date();
-      await db.ingestionRun
-        .updateMany({
-          where: { id: claimedRun.id, status: 'RUNNING' },
-          data: {
-            finishedAt,
-            durationMs: Math.max(0, finishedAt.getTime() - claimedRun.startedAt.getTime()),
-            status: 'FAILED',
-            completedCompletely: false,
-            errorCode: 'RETRY_DISPATCH_FAILED',
-            errorSummary: sanitizeIngestionErrorMessage(error, 'Retry dispatch failed.'),
-          },
-        })
-        .catch(() => undefined);
+      await failUnstartedClaimedRun(db, claimedRun.id, {
+        startedAt: claimedRun.startedAt,
+        error,
+        errorCode: 'RETRY_DISPATCH_FAILED',
+        fallbackMessage: 'Retry dispatch failed.',
+      });
     }
     throw error;
   }
 
   if (outcome.status === 'SKIPPED_ALREADY_RUNNING') {
     if (claimedRun) {
-      await db.ingestionRun
-        .deleteMany({
-          where: { id: claimedRun.id, status: 'RUNNING' },
-        })
-        .catch(() => undefined);
+      await releaseUnstartedClaimedRun(db, claimedRun.id);
     }
     throw new ConflictError(
       `Ingestion is already running for source "${source.sourceKey}".`,
@@ -680,22 +635,13 @@ export async function retrySourceIngestion(
   }
 
   if (claimedRun && !outcome.executed) {
-    const finishedAt = outcome.finishedAt ?? new Date();
-    await db.ingestionRun
-      .updateMany({
-        where: { id: claimedRun.id, status: 'RUNNING' },
-        data: {
-          finishedAt,
-          durationMs: Math.max(0, finishedAt.getTime() - claimedRun.startedAt.getTime()),
-          status: 'FAILED',
-          completedCompletely: false,
-          errorCode: outcome.errorCode ?? 'RETRY_PRE_EXECUTION_FAILED',
-          errorSummary: outcome.errorMessage
-            ? sanitizeIngestionErrorMessage(outcome.errorMessage)
-            : 'Retry did not execute.',
-        },
-      })
-      .catch(() => undefined);
+    await failUnstartedClaimedRun(db, claimedRun.id, {
+      startedAt: claimedRun.startedAt,
+      finishedAt: outcome.finishedAt,
+      errorCode: outcome.errorCode ?? 'RETRY_PRE_EXECUTION_FAILED',
+      errorMessage: outcome.errorMessage ?? undefined,
+      fallbackMessage: 'Retry did not execute.',
+    });
   }
 
   return {

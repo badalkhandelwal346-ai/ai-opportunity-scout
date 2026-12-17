@@ -1300,37 +1300,45 @@ export function createInMemoryPrismaMock(): {
     },
   };
 
+  let txQueue: Promise<unknown> = Promise.resolve();
+
   const txClient = {
     ...txScopedDelegates,
     async $transaction<T>(
       fn: (tx: typeof txScopedDelegates) => Promise<T>,
     ): Promise<T> {
-      const userSnapshot = structuredClone(users);
-      const profileSnapshot = structuredClone(profiles);
-      const sourceSnapshot = structuredClone(sources);
-      const runSnapshot = structuredClone(ingestionRuns);
-      const oppSnapshot = structuredClone(opportunities);
-      const oppSkillSnapshot = structuredClone(opportunitySkills);
-      const oppSrSnapshot = structuredClone(opportunitySourceRecords);
-      try {
-        return await fn(txScopedDelegates);
-      } catch (error) {
-        users.length = 0;
-        users.push(...userSnapshot);
-        profiles.length = 0;
-        profiles.push(...profileSnapshot);
-        sources.length = 0;
-        sources.push(...sourceSnapshot);
-        ingestionRuns.length = 0;
-        ingestionRuns.push(...runSnapshot);
-        opportunities.length = 0;
-        opportunities.push(...oppSnapshot);
-        opportunitySkills.length = 0;
-        opportunitySkills.push(...oppSkillSnapshot);
-        opportunitySourceRecords.length = 0;
-        opportunitySourceRecords.push(...oppSrSnapshot);
-        throw error;
-      }
+      const runTx = async (): Promise<T> => {
+        const userSnapshot = structuredClone(users);
+        const profileSnapshot = structuredClone(profiles);
+        const sourceSnapshot = structuredClone(sources);
+        const runSnapshot = structuredClone(ingestionRuns);
+        const oppSnapshot = structuredClone(opportunities);
+        const oppSkillSnapshot = structuredClone(opportunitySkills);
+        const oppSrSnapshot = structuredClone(opportunitySourceRecords);
+        try {
+          return await fn(txScopedDelegates);
+        } catch (error) {
+          users.length = 0;
+          users.push(...userSnapshot);
+          profiles.length = 0;
+          profiles.push(...profileSnapshot);
+          sources.length = 0;
+          sources.push(...sourceSnapshot);
+          ingestionRuns.length = 0;
+          ingestionRuns.push(...runSnapshot);
+          opportunities.length = 0;
+          opportunities.push(...oppSnapshot);
+          opportunitySkills.length = 0;
+          opportunitySkills.push(...oppSkillSnapshot);
+          opportunitySourceRecords.length = 0;
+          opportunitySourceRecords.push(...oppSrSnapshot);
+          throw error;
+        }
+      };
+
+      const nextTx = txQueue.then(runTx, runTx);
+      txQueue = nextTx.catch(() => undefined);
+      return nextTx;
     },
   };
 

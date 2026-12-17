@@ -15,6 +15,7 @@ import {
   createAdapterRegistry,
   DEFAULT_ADAPTER_REGISTRATIONS,
 } from '../../src/ingestion/registry/adapterRegistry.js';
+import { claimSourceExecution } from '../../src/ingestion/sourceExecutionCoordinator.js';
 import type {
   AdapterFetchResult,
   IngestionHttpClientLike,
@@ -2575,6 +2576,523 @@ describe('M3.6.4.0 — Real PostgreSQL Integration Suite (Isolated Neon Test Bra
       });
       expect(stuckRunning).toBe(0);
       expect(await testDb.ingestionRun.count({ where: { sourceId: source.id, status: 'FAILED' } })).toBe(2);
+    } finally {
+      await cleanupExactRecords(testDb, tracker);
+    }
+  });
+
+  it('O1. Cross-process runSourceById race: two independent orchestrator instances racing on the same source allow only one execution', async () => {
+    const tracker = createTracker();
+    const tag = makeUniqueRunTag('xproc-run');
+
+    try {
+      const source = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: tag,
+          name: `Cross-Proc Run ${tag}`,
+          provider: 'GREENHOUSE',
+          enabled: true,
+          config: { boardSlug: tag },
+        },
+        testDb,
+      );
+      tracker.sourceIds.add(source.id);
+      mergeTracker(globalTracker, tracker);
+
+      let fetchExecutions = 0;
+      const makeWorker = () => {
+        const adapter: OpportunitySourceAdapter<{ id: string }> = {
+          provider: 'GREENHOUSE',
+          async fetchPublishedRecords() {
+            fetchExecutions += 1;
+            await new Promise((resolve) => setTimeout(resolve, 150));
+            return { items: [], completedCompletely: true, fetchedCount: 0 };
+          },
+          extractExternalId: (r) => r.id,
+          normalizeRecord: (r) => ({
+            kind: 'filtered',
+            externalId: r.id,
+            reason: 'empty test race',
+          }),
+        };
+        const registry = createAdapterRegistry(
+          DEFAULT_ADAPTER_REGISTRATIONS.map((reg) =>
+            reg.provider === 'GREENHOUSE'
+              ? { ...reg, adapter: adapter as OpportunitySourceAdapter<unknown> }
+              : reg,
+          ),
+        );
+        return createSourceIngestionOrchestrator({
+          db: testDb,
+          registry,
+          httpClient: createNoExternalNetworkHttpClient(),
+          activeSourceIds: new Set(),
+        });
+      };
+
+      const worker1 = makeWorker();
+      const worker2 = makeWorker();
+
+      const barrier = createRaceBarrier(2);
+      const outcomes = await Promise.all([
+        (async () => {
+          await barrier();
+          return worker1.runSourceById(source.id, { db: testDb });
+        })(),
+        (async () => {
+          await barrier();
+          return worker2.runSourceById(source.id, { db: testDb });
+        })(),
+      ]);
+
+      const succeeded = outcomes.filter((o) => o.status === 'SUCCESS');
+      const skipped = outcomes.filter((o) => o.status === 'SKIPPED_ALREADY_RUNNING');
+
+      expect(succeeded).toHaveLength(1);
+      expect(skipped).toHaveLength(1);
+      expect(skipped[0]!.executed).toBe(false);
+      expect(skipped[0]!.errorCode).toBe('SOURCE_INGESTION_IN_PROGRESS');
+      expect(fetchExecutions).toBe(1);
+
+      const persistedRuns = await testDb.ingestionRun.findMany({ where: { sourceId: source.id } });
+      expect(persistedRuns).toHaveLength(1);
+      expect(persistedRuns[0]!.status).toBe('SUCCESS');
+    } finally {
+      await cleanupExactRecords(testDb, tracker);
+    }
+  });
+
+  it('O2. Cross-process runSourceById vs retrySourceIngestion race: only one caller executes on PostgreSQL', async () => {
+    const tracker = createTracker();
+    const tag = makeUniqueRunTag('xproc-mix');
+
+    try {
+      const source = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: tag,
+          name: `Cross-Proc Mixed ${tag}`,
+          provider: 'GREENHOUSE',
+          enabled: true,
+          config: { boardSlug: tag },
+        },
+        testDb,
+      );
+      tracker.sourceIds.add(source.id);
+
+      const initialFailed = await testDb.ingestionRun.create({
+        data: {
+          sourceId: source.id,
+          startedAt: new Date(Date.now() - 10 * 60_000),
+          finishedAt: new Date(Date.now() - 9 * 60_000),
+          durationMs: 60_000,
+          status: 'FAILED',
+          completedCompletely: false,
+        },
+      });
+      tracker.runIds.add(initialFailed.id);
+      mergeTracker(globalTracker, tracker);
+
+      let fetchExecutions = 0;
+      const makeWorker = () => {
+        const adapter: OpportunitySourceAdapter<{ id: string }> = {
+          provider: 'GREENHOUSE',
+          async fetchPublishedRecords() {
+            fetchExecutions += 1;
+            await new Promise((resolve) => setTimeout(resolve, 150));
+            return { items: [], completedCompletely: true, fetchedCount: 0 };
+          },
+          extractExternalId: (r) => r.id,
+          normalizeRecord: (r) => ({
+            kind: 'filtered',
+            externalId: r.id,
+            reason: 'empty test mixed race',
+          }),
+        };
+        const registry = createAdapterRegistry(
+          DEFAULT_ADAPTER_REGISTRATIONS.map((reg) =>
+            reg.provider === 'GREENHOUSE'
+              ? { ...reg, adapter: adapter as OpportunitySourceAdapter<unknown> }
+              : reg,
+          ),
+        );
+        return createSourceIngestionOrchestrator({
+          db: testDb,
+          registry,
+          httpClient: createNoExternalNetworkHttpClient(),
+          activeSourceIds: new Set(),
+        });
+      };
+
+      const normalWorker = makeWorker();
+      const retryWorker = makeWorker();
+
+      const barrier = createRaceBarrier(2);
+      const [normalResult, retryResult] = await Promise.allSettled([
+        (async () => {
+          await barrier();
+          return normalWorker.runSourceById(source.id, { db: testDb });
+        })(),
+        (async () => {
+          await barrier();
+          return retrySourceIngestion(
+            source.id,
+            { runId: initialFailed.id },
+            { db: testDb, orchestrator: retryWorker },
+          );
+        })(),
+      ]);
+
+      expect(fetchExecutions).toBe(1);
+
+      const runsAfterRace = await testDb.ingestionRun.findMany({ where: { sourceId: source.id } });
+      expect(runsAfterRace).toHaveLength(2);
+      expect(runsAfterRace.filter((r) => r.status === 'SUCCESS')).toHaveLength(1);
+      expect(runsAfterRace.filter((r) => r.status === 'RUNNING')).toHaveLength(0);
+
+      // Whichever lost the advisory race must report conflict/skip cleanly
+      if (normalResult.status === 'fulfilled' && normalResult.value.status === 'SUCCESS') {
+        expect(retryResult.status).toBe('rejected');
+        if (retryResult.status === 'rejected') {
+          expect(retryResult.reason).toMatchObject({
+            statusCode: 409,
+            code: 'SOURCE_INGESTION_IN_PROGRESS',
+          });
+        }
+      } else {
+        expect(retryResult.status).toBe('fulfilled');
+        expect(normalResult.status).toBe('fulfilled');
+        if (normalResult.status === 'fulfilled') {
+          expect(normalResult.value.status).toBe('SKIPPED_ALREADY_RUNNING');
+          expect(normalResult.value.errorCode).toBe('SOURCE_INGESTION_IN_PROGRESS');
+        }
+      }
+    } finally {
+      await cleanupExactRecords(testDb, tracker);
+    }
+  });
+
+  it('O3. Cross-process runBatch coordination: shared source executes once while distinct sources execute concurrently', async () => {
+    const tracker = createTracker();
+    const tag = makeUniqueRunTag('xproc-batch');
+
+    try {
+      const [sharedSrc, uniqueSrcA, uniqueSrcB] = await Promise.all([
+        createOrUpdateSourceDefinition(
+          {
+            sourceKey: `${tag}-shared`,
+            name: `Batch Shared ${tag}`,
+            provider: 'GREENHOUSE',
+            enabled: true,
+            config: { boardSlug: `${tag}-shared` },
+          },
+          testDb,
+        ),
+        createOrUpdateSourceDefinition(
+          {
+            sourceKey: `${tag}-uniq-a`,
+            name: `Batch Unique A ${tag}`,
+            provider: 'GREENHOUSE',
+            enabled: true,
+            config: { boardSlug: `${tag}-uniq-a` },
+          },
+          testDb,
+        ),
+        createOrUpdateSourceDefinition(
+          {
+            sourceKey: `${tag}-uniq-b`,
+            name: `Batch Unique B ${tag}`,
+            provider: 'GREENHOUSE',
+            enabled: true,
+            config: { boardSlug: `${tag}-uniq-b` },
+          },
+          testDb,
+        ),
+      ]);
+      tracker.sourceIds.add(sharedSrc.id);
+      tracker.sourceIds.add(uniqueSrcA.id);
+      tracker.sourceIds.add(uniqueSrcB.id);
+      mergeTracker(globalTracker, tracker);
+
+      const fetchCounts = new Map<string, number>();
+      const makeBatchWorker = () => {
+        const adapter: OpportunitySourceAdapter<{ id: string }> = {
+          provider: 'GREENHOUSE',
+          async fetchPublishedRecords(src) {
+            fetchCounts.set(src.id, (fetchCounts.get(src.id) ?? 0) + 1);
+            await new Promise((resolve) => setTimeout(resolve, 150));
+            return { items: [], completedCompletely: true, fetchedCount: 0 };
+          },
+          extractExternalId: (r) => r.id,
+          normalizeRecord: (r) => ({
+            kind: 'filtered',
+            externalId: r.id,
+            reason: 'empty batch coord test',
+          }),
+        };
+        const registry = createAdapterRegistry(
+          DEFAULT_ADAPTER_REGISTRATIONS.map((reg) =>
+            reg.provider === 'GREENHOUSE'
+              ? { ...reg, adapter: adapter as OpportunitySourceAdapter<unknown> }
+              : reg,
+          ),
+        );
+        return createSourceIngestionOrchestrator({
+          db: testDb,
+          registry,
+          httpClient: createNoExternalNetworkHttpClient(),
+          activeSourceIds: new Set(),
+        });
+      };
+
+      const worker1 = makeBatchWorker();
+      const worker2 = makeBatchWorker();
+
+      const barrier = createRaceBarrier(2);
+      const [batch1, batch2] = await Promise.all([
+        (async () => {
+          await barrier();
+          return worker1.runBatch({
+            db: testDb,
+            sourceIds: [sharedSrc.id, uniqueSrcA.id],
+            concurrency: 2,
+          });
+        })(),
+        (async () => {
+          await barrier();
+          return worker2.runBatch({
+            db: testDb,
+            sourceIds: [sharedSrc.id, uniqueSrcB.id],
+            concurrency: 2,
+          });
+        })(),
+      ]);
+
+      const sharedOutcomes = [
+        batch1.results.find((r) => r.sourceId === sharedSrc.id)!,
+        batch2.results.find((r) => r.sourceId === sharedSrc.id)!,
+      ];
+      expect(sharedOutcomes.filter((o) => o.status === 'SUCCESS')).toHaveLength(1);
+      expect(sharedOutcomes.filter((o) => o.status === 'SKIPPED_ALREADY_RUNNING')).toHaveLength(1);
+      expect(fetchCounts.get(sharedSrc.id)).toBe(1);
+
+      expect(batch1.results.find((r) => r.sourceId === uniqueSrcA.id)?.status).toBe('SUCCESS');
+      expect(batch2.results.find((r) => r.sourceId === uniqueSrcB.id)?.status).toBe('SUCCESS');
+      expect(fetchCounts.get(uniqueSrcA.id)).toBe(1);
+      expect(fetchCounts.get(uniqueSrcB.id)).toBe(1);
+    } finally {
+      await cleanupExactRecords(testDb, tracker);
+    }
+  });
+
+  it('O4. Direct executeSourceAdapter coordination: serializes concurrent calls and blocks on existing stale RUNNING rows', async () => {
+    const tracker = createTracker();
+    const tag = makeUniqueRunTag('direct-exec');
+
+    try {
+      const raceSource = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: `${tag}-race`,
+          name: `Direct Exec Race ${tag}`,
+          provider: 'GREENHOUSE',
+          enabled: true,
+          config: { boardSlug: `${tag}-race` },
+        },
+        testDb,
+      );
+      const staleSource = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: `${tag}-stale`,
+          name: `Direct Exec Stale ${tag}`,
+          provider: 'GREENHOUSE',
+          enabled: true,
+          config: { boardSlug: `${tag}-stale` },
+        },
+        testDb,
+      );
+      tracker.sourceIds.add(raceSource.id);
+      tracker.sourceIds.add(staleSource.id);
+
+      const staleRun = await testDb.ingestionRun.create({
+        data: {
+          sourceId: staleSource.id,
+          startedAt: new Date(Date.now() - 90 * 60_000),
+          status: 'RUNNING',
+          completedCompletely: false,
+        },
+      });
+      const newerFailed = await testDb.ingestionRun.create({
+        data: {
+          sourceId: staleSource.id,
+          startedAt: new Date(Date.now() - 5 * 60_000),
+          finishedAt: new Date(Date.now() - 4 * 60_000),
+          durationMs: 60_000,
+          status: 'FAILED',
+          completedCompletely: false,
+        },
+      });
+      tracker.runIds.add(staleRun.id);
+      tracker.runIds.add(newerFailed.id);
+      mergeTracker(globalTracker, tracker);
+
+      let directFetches = 0;
+      const adapter: OpportunitySourceAdapter<{ id: string }> = {
+        provider: 'GREENHOUSE',
+        async fetchPublishedRecords() {
+          directFetches += 1;
+          await new Promise((resolve) => setTimeout(resolve, 150));
+          return { items: [], completedCompletely: true, fetchedCount: 0 };
+        },
+        extractExternalId: (r) => r.id,
+        normalizeRecord: (r) => ({ kind: 'filtered', externalId: r.id, reason: 'none' }),
+      };
+
+      const meta = {
+        id: raceSource.id,
+        sourceKey: raceSource.sourceKey,
+        name: raceSource.name,
+        provider: 'GREENHOUSE' as const,
+        baseUrl: null,
+        boardUrl: null,
+        pollIntervalMinutes: 360,
+        config: { boardSlug: `${tag}-race` },
+      };
+
+      const barrier = createRaceBarrier(2);
+      const settled = await Promise.allSettled([
+        (async () => {
+          await barrier();
+          return executeSourceAdapter(
+            adapter,
+            meta,
+            { httpClient: createNoExternalNetworkHttpClient() },
+            { db: testDb },
+          );
+        })(),
+        (async () => {
+          await barrier();
+          return executeSourceAdapter(
+            adapter,
+            meta,
+            { httpClient: createNoExternalNetworkHttpClient() },
+            { db: testDb },
+          );
+        })(),
+      ]);
+
+      const fulfilled = settled.filter((r) => r.status === 'fulfilled');
+      const rejected = settled.filter((r) => r.status === 'rejected');
+      expect(fulfilled).toHaveLength(1);
+      expect(rejected).toHaveLength(1);
+      expect(rejected[0]!.status === 'rejected' ? rejected[0]!.reason : null).toMatchObject({
+        statusCode: 409,
+        code: 'SOURCE_INGESTION_IN_PROGRESS',
+      });
+      expect(directFetches).toBe(1);
+      expect(await testDb.ingestionRun.count({ where: { sourceId: raceSource.id } })).toBe(1);
+
+      // Direct executeSourceAdapter on source with stale RUNNING behind newer FAILED fails closed
+      await expect(
+        executeSourceAdapter(
+          adapter,
+          {
+            ...meta,
+            id: staleSource.id,
+            sourceKey: staleSource.sourceKey,
+            name: staleSource.name,
+            config: { boardSlug: `${tag}-stale` },
+          },
+          { httpClient: createNoExternalNetworkHttpClient() },
+          { db: testDb },
+        ),
+      ).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'SOURCE_INGESTION_IN_PROGRESS',
+      });
+      expect((await testDb.ingestionRun.findUnique({ where: { id: staleRun.id } }))?.status).toBe(
+        'RUNNING',
+      );
+    } finally {
+      await cleanupExactRecords(testDb, tracker);
+    }
+  });
+
+  it('O5. Coordinator rollback & orchestrator dispatch failure cleanup: rolled-back claims leave no lock/run, and pre-reconcile throws transition to FAILED', async () => {
+    const tracker = createTracker();
+    const tag = makeUniqueRunTag('coord-rb');
+
+    try {
+      const source = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: tag,
+          name: `Coordinator Rollback ${tag}`,
+          provider: 'GREENHOUSE',
+          enabled: true,
+          config: { boardSlug: tag },
+        },
+        testDb,
+      );
+      tracker.sourceIds.add(source.id);
+      mergeTracker(globalTracker, tracker);
+
+      // 1. Force rollback inside claimSourceExecution -> zero RUNNING rows & advisory lock released
+      await expect(
+        claimSourceExecution({
+          sourceId: source.id,
+          sourceKey: source.sourceKey,
+          db: testDb,
+          afterActiveRunCheck: async () => {
+            throw new Error('Intentional coordinator rollback failure');
+          },
+        }),
+      ).rejects.toThrowError('Intentional coordinator rollback failure');
+
+      expect(await testDb.ingestionRun.count({ where: { sourceId: source.id } })).toBe(0);
+
+      // 2. Orchestrator dispatch failure after claiming transitions claimed run to FAILED cleanly
+      const failingDispatchOrch = createSourceIngestionOrchestrator({
+        db: testDb,
+        httpClient: createNoExternalNetworkHttpClient(),
+        activeSourceIds: new Set(),
+        executeAdapter: async () => {
+          throw new Error('Simulated pre-reconcile executor failure');
+        },
+      });
+      const failedOutcome = await failingDispatchOrch.runSourceById(source.id, { db: testDb });
+      expect(failedOutcome.status).toBe('FAILED');
+      expect(failedOutcome.executed).toBe(false);
+      expect(
+        await testDb.ingestionRun.count({ where: { sourceId: source.id, status: 'RUNNING' } }),
+      ).toBe(0);
+      expect(
+        await testDb.ingestionRun.count({ where: { sourceId: source.id, status: 'FAILED' } }),
+      ).toBe(1);
+
+      // 3. Subsequent normal execution succeeds immediately once lock & RUNNING state are clear
+      const okAdapter: OpportunitySourceAdapter<{ id: string }> = {
+        provider: 'GREENHOUSE',
+        async fetchPublishedRecords() {
+          return { items: [], completedCompletely: true, fetchedCount: 0 };
+        },
+        extractExternalId: (r) => r.id,
+        normalizeRecord: (r) => ({ kind: 'filtered', externalId: r.id, reason: 'none' }),
+      };
+      const okOrch = createSourceIngestionOrchestrator({
+        db: testDb,
+        registry: createAdapterRegistry(
+          DEFAULT_ADAPTER_REGISTRATIONS.map((reg) =>
+            reg.provider === 'GREENHOUSE'
+              ? { ...reg, adapter: okAdapter as OpportunitySourceAdapter<unknown> }
+              : reg,
+          ),
+        ),
+        httpClient: createNoExternalNetworkHttpClient(),
+        activeSourceIds: new Set(),
+      });
+      const recovered = await okOrch.runSourceById(source.id, { db: testDb });
+      expect(recovered.status).toBe('SUCCESS');
+      expect(
+        await testDb.ingestionRun.count({ where: { sourceId: source.id, status: 'SUCCESS' } }),
+      ).toBe(1);
     } finally {
       await cleanupExactRecords(testDb, tracker);
     }
