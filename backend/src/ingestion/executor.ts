@@ -9,8 +9,14 @@ import { NotFoundError } from '../utils/appError.js';
 import { normalizedOpportunityInputSchema } from '../validators/opportunity.validator.js';
 import { classifyIngestionError, sanitizeIngestionErrorMessage } from './runErrors.js';
 import {
+  assertIngestionRunLeaseOwnership,
   buildSourceExecutionLockPair,
   claimSourceExecution,
+  IngestionLeaseLostError,
+  isIngestionLeaseLostError,
+  resolveLeaseConfiguration,
+  type RunHeartbeatHandle,
+  startRunHeartbeatLoop,
 } from './sourceExecutionCoordinator.js';
 import type {
   AdapterExecutionContext,
@@ -29,6 +35,34 @@ export interface ExecuteAdapterOptions {
   finishedAt?: Date;
   missingThreshold?: number;
   preclaimedRunId?: string;
+  preclaimedLeaseToken?: string;
+  leaseOwnerId?: string;
+  leaseDurationMs?: number;
+  heartbeatIntervalMs?: number;
+  enableHeartbeat?: boolean;
+}
+
+function combineAbortSignals(
+  callerSignal: AbortSignal | undefined,
+  leaseSignal: AbortSignal | undefined,
+): AbortSignal | undefined {
+  if (callerSignal && leaseSignal) {
+    if (typeof AbortSignal.any === 'function') {
+      return AbortSignal.any([callerSignal, leaseSignal]);
+    }
+    const merged = new AbortController();
+    const forward = (src: AbortSignal) => {
+      if (!merged.signal.aborted) {
+        merged.abort(src.reason);
+      }
+    };
+    if (callerSignal.aborted) forward(callerSignal);
+    else callerSignal.addEventListener('abort', () => forward(callerSignal), { once: true });
+    if (leaseSignal.aborted) forward(leaseSignal);
+    else leaseSignal.addEventListener('abort', () => forward(leaseSignal), { once: true });
+    return merged.signal;
+  }
+  return callerSignal ?? leaseSignal;
 }
 
 function resolveFinishedTimestamp(
@@ -71,17 +105,36 @@ export async function executeSourceAdapter<TRaw = unknown>(
   let startedAt = options.startedAt ?? options.now ?? ctx.now ?? new Date();
   const referenceNow = options.now ?? ctx.now ?? startedAt;
 
-  let run: { id: string; startedAt: Date };
+  const leaseConfig = resolveLeaseConfiguration({
+    leaseDurationMs: options.leaseDurationMs,
+    heartbeatIntervalMs: options.heartbeatIntervalMs,
+  });
+
+  let run: { id: string; startedAt: Date; leaseToken: string | null };
   if (options.preclaimedRunId) {
     const preclaimed = await db.ingestionRun.findFirst({
       where: {
         id: options.preclaimedRunId,
         sourceId: source.id,
         status: 'RUNNING',
+        ...(options.preclaimedLeaseToken !== undefined
+          ? { leaseToken: options.preclaimedLeaseToken }
+          : {}),
       },
-      select: { id: true, startedAt: true },
+      select: { id: true, startedAt: true, leaseToken: true },
     });
     if (!preclaimed) {
+      if (options.preclaimedLeaseToken !== undefined) {
+        const existing = await db.ingestionRun.findFirst({
+          where: { id: options.preclaimedRunId, sourceId: source.id },
+          select: { id: true, status: true },
+        });
+        if (existing) {
+          throw new IngestionLeaseLostError(
+            `Execution lease for pre-claimed IngestionRun "${options.preclaimedRunId}" is no longer valid (status: "${existing.status}").`,
+          );
+        }
+      }
       throw new NotFoundError(
         `Pre-claimed RUNNING IngestionRun "${options.preclaimedRunId}" was not found for source "${source.id}".`,
         'INGESTION_RUN_NOT_FOUND',
@@ -96,6 +149,9 @@ export async function executeSourceAdapter<TRaw = unknown>(
       db,
       startedAt,
       now: referenceNow,
+      leaseOwnerId: options.leaseOwnerId,
+      leaseDurationMs: leaseConfig.leaseDurationMs,
+      heartbeatIntervalMs: leaseConfig.heartbeatIntervalMs,
     });
     if (!claim.claimedRun) {
       throw new NotFoundError(
@@ -118,11 +174,47 @@ export async function executeSourceAdapter<TRaw = unknown>(
   const seenExternalIds: string[] = [];
   const itemErrors: SourceIngestionItemError[] = [];
 
+  const shouldHeartbeat = Boolean(run.leaseToken && (options.enableHeartbeat ?? true));
+  let heartbeat: RunHeartbeatHandle | null = null;
+  if (shouldHeartbeat && run.leaseToken) {
+    heartbeat = startRunHeartbeatLoop({
+      db,
+      runId: run.id,
+      sourceId: source.id,
+      leaseToken: run.leaseToken,
+      leaseDurationMs: leaseConfig.leaseDurationMs,
+      heartbeatIntervalMs: leaseConfig.heartbeatIntervalMs,
+    });
+  }
+
+  const effectiveCtx: AdapterExecutionContext = {
+    ...ctx,
+    signal: combineAbortSignals(ctx.signal, heartbeat?.signal),
+  };
+
   try {
-    const fetchResult = await adapter.fetchPublishedRecords(source, ctx);
+    const fetchResult = await adapter.fetchPublishedRecords(source, effectiveCtx);
     fetchedCount = Math.max(0, fetchResult.fetchedCount);
 
+    if (heartbeat?.isLeaseLost()) {
+      throw new IngestionLeaseLostError(
+        `Execution lease lost during fetch for IngestionRun "${run.id}".`,
+      );
+    }
+    if (run.leaseToken) {
+      await assertIngestionRunLeaseOwnership(db, {
+        runId: run.id,
+        sourceId: source.id,
+        leaseToken: run.leaseToken,
+      });
+    }
+
     for (const rawRecord of fetchResult.items) {
+      if (heartbeat?.isLeaseLost()) {
+        throw new IngestionLeaseLostError(
+          `Execution lease lost while processing records for IngestionRun "${run.id}".`,
+        );
+      }
       let externalId: string | null = null;
       let outcome: Awaited<ReturnType<OpportunitySourceAdapter<TRaw>['normalizeRecord']>>;
 
@@ -244,6 +336,13 @@ export async function executeSourceAdapter<TRaw = unknown>(
     const finishedAt = resolveFinishedTimestamp(startedAt, wallStartMs, options, ctx);
     const durationMs = Math.max(0, finishedAt.getTime() - startedAt.getTime());
 
+    await heartbeat?.stop();
+    if (heartbeat?.isLeaseLost()) {
+      throw new IngestionLeaseLostError(
+        `Execution lease lost before finalizing IngestionRun "${run.id}".`,
+      );
+    }
+
     const reconciled = await reconcileSourceRunCompletion(
       {
         runId: run.id,
@@ -263,6 +362,7 @@ export async function executeSourceAdapter<TRaw = unknown>(
         missingThreshold: options.missingThreshold,
         now: referenceNow,
         finishedAt,
+        leaseToken: run.leaseToken ?? undefined,
       },
       db,
     );
@@ -289,6 +389,15 @@ export async function executeSourceAdapter<TRaw = unknown>(
       errorSummary,
     };
   } catch (fatalError) {
+    await heartbeat?.stop();
+    if (heartbeat?.isLeaseLost() || isIngestionLeaseLostError(fatalError)) {
+      throw fatalError instanceof IngestionLeaseLostError
+        ? fatalError
+        : new IngestionLeaseLostError(
+            `Execution lease lost for IngestionRun "${run.id}"; refusing to overwrite run state.`,
+          );
+    }
+
     const classified = classifyIngestionError(fatalError);
     const finishedAt = resolveFinishedTimestamp(startedAt, wallStartMs, options, ctx);
     const durationMs = Math.max(0, finishedAt.getTime() - startedAt.getTime());
@@ -317,20 +426,31 @@ export async function executeSourceAdapter<TRaw = unknown>(
           missingThreshold: options.missingThreshold,
           now: referenceNow,
           finishedAt,
+          leaseToken: run.leaseToken ?? undefined,
         },
         db,
       );
     } catch (reconcileError) {
+      if (isIngestionLeaseLostError(reconcileError)) {
+        throw reconcileError;
+      }
+
       finalErrorCode = 'PERSISTENCE_ERROR';
       finalErrorSummary = sanitizeIngestionErrorMessage(
         reconcileError,
         'Failed to reconcile run completion.',
       );
 
-      // Last-resort direct row update so a persisted RUNNING row always reaches terminal FAILED.
+      // Fenced last-resort direct row update so an owned RUNNING row always reaches FAILED,
+      // while NEVER overwriting a recovered or re-claimed run.
       await db.ingestionRun
-        .update({
-          where: { id: run.id },
+        .updateMany({
+          where: {
+            id: run.id,
+            sourceId: source.id,
+            status: 'RUNNING',
+            ...(run.leaseToken !== null ? { leaseToken: run.leaseToken } : {}),
+          },
           data: {
             finishedAt,
             durationMs,
@@ -344,6 +464,7 @@ export async function executeSourceAdapter<TRaw = unknown>(
             invalidCount,
             errorCode: finalErrorCode,
             errorSummary: finalErrorSummary,
+            leaseToken: null,
           },
         })
         .catch(() => undefined);
@@ -370,5 +491,7 @@ export async function executeSourceAdapter<TRaw = unknown>(
       errorCode: finalErrorCode,
       errorSummary: finalErrorSummary,
     };
+  } finally {
+    await heartbeat?.stop();
   }
 }

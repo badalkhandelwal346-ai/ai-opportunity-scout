@@ -7,20 +7,27 @@ import {
 } from '../ingestion/orchestrator.js';
 import { sanitizeIngestionErrorMessage } from '../ingestion/runErrors.js';
 import {
+  classifyRunningExecution,
   claimSourceExecution,
   failUnstartedClaimedRun,
+  type RunningExecutionState,
+  recoverAbandonedRunsForSource,
   releaseUnstartedClaimedRun,
 } from '../ingestion/sourceExecutionCoordinator.js';
 import type { IngestionHttpClientLike } from '../ingestion/types.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../utils/appError.js';
 import {
+  type RecoverSourceIngestionInput,
   type RetrySourceIngestionInput,
   type SourceHealthOverviewQuery,
   type SourceHealthQuery,
+  type SourceRecoveryQuery,
   type StaleRunsQuery,
+  recoverSourceIngestionInputSchema,
   retrySourceIngestionInputSchema,
   sourceHealthOverviewQuerySchema,
   sourceHealthQuerySchema,
+  sourceRecoveryQuerySchema,
   staleRunsQuerySchema,
 } from '../validators/opportunity.validator.js';
 import {
@@ -48,11 +55,29 @@ export interface SafeSourceHealthMetadata {
   lastErrorSummary: string | null;
 }
 
+export interface ActiveRunningRunDescriptor {
+  runId: string;
+  startedAt: Date;
+  ageMs: number;
+  ageMinutes: number;
+  leaseOwnerId: string | null;
+  lastHeartbeatAt: Date | null;
+  leaseExpiresAt: Date | null;
+  executionState: RunningExecutionState;
+  recoveryEligible: false;
+  recoveryBlockReason: string | null;
+}
+
 export interface StaleRunningRunDescriptor {
   runId: string;
   startedAt: Date;
   ageMs: number;
   ageMinutes: number;
+  leaseOwnerId: string | null;
+  lastHeartbeatAt: Date | null;
+  leaseExpiresAt: Date | null;
+  executionState: RunningExecutionState;
+  recoveryEligible: true;
   staleCandidate: true;
 }
 
@@ -90,6 +115,9 @@ export interface SourceHealthSummary {
   lastErrorSummary: string | null;
   hasActiveRunningRun: boolean;
   hasStaleRunningRun: boolean;
+  retryBlocked: boolean;
+  retryBlockReason: string | null;
+  activeRunningRuns: ActiveRunningRunDescriptor[];
   staleRunningRuns: StaleRunningRunDescriptor[];
 }
 
@@ -112,6 +140,11 @@ export interface StaleRunDetectionItem {
   provider: string;
   sourceEnabled: boolean;
   status: 'RUNNING';
+  executionState: RunningExecutionState;
+  leaseOwnerId: string | null;
+  lastHeartbeatAt: Date | null;
+  leaseExpiresAt: Date | null;
+  recoveryEligible: boolean;
   staleCandidate: true;
   startedAt: Date;
   ageMs: number;
@@ -132,12 +165,57 @@ export interface StaleRunDetectionResult {
   staleRuns: StaleRunDetectionItem[];
 }
 
+export interface SourceRecoveryInspectionItem {
+  runId: string;
+  startedAt: Date;
+  ageMs: number;
+  ageMinutes: number;
+  leaseOwnerId: string | null;
+  lastHeartbeatAt: Date | null;
+  leaseExpiresAt: Date | null;
+  executionState: RunningExecutionState;
+  recoveryEligible: boolean;
+  recoveryBlockReason: string | null;
+}
+
+export interface SourceRecoveryEligibilityResult {
+  checkedAt: Date;
+  sourceId: string;
+  sourceKey: string;
+  sourceName: string;
+  enabled: boolean;
+  blocked: boolean;
+  blockReason: string | null;
+  canRecover: boolean;
+  staleThresholdMinutes: number;
+  activeExecutions: SourceRecoveryInspectionItem[];
+  abandonedExecutions: SourceRecoveryInspectionItem[];
+}
+
+export interface RecoverSourceExecutionDeps {
+  db?: PrismaClient;
+  now?: Date;
+  recoveredBy?: string | null;
+}
+
+export interface RecoverSourceExecutionResult {
+  sourceId: string;
+  sourceKey: string;
+  recoveredCount: number;
+  remainingActiveCount: number;
+  recoveredRuns: SafeIngestionRunRecord[];
+}
+
 export interface RetrySourceIngestionDeps {
   db?: PrismaClient;
   orchestrator?: SourceIngestionOrchestrator;
   now?: Date;
   signal?: AbortSignal;
   httpClient?: IngestionHttpClientLike;
+  leaseOwnerId?: string;
+  leaseDurationMs?: number;
+  heartbeatIntervalMs?: number;
+  enableHeartbeat?: boolean;
 }
 
 export interface RetrySourceIngestionResult {
@@ -235,18 +313,53 @@ export function computeSourceHealthFromRuns(
     completedRuns === 0 ? null : Number((successCount / completedRuns).toFixed(4));
 
   const runningRuns = runsDesc.filter((run) => run.status === 'RUNNING');
-  const staleRunningRuns: StaleRunningRunDescriptor[] = runningRuns
-    .filter((run) => run.startedAt.getTime() <= staleCutoffMs)
-    .map((run) => {
-      const ageMs = Math.max(0, now.getTime() - run.startedAt.getTime());
-      return {
-        runId: run.id,
-        startedAt: run.startedAt,
-        ageMs,
-        ageMinutes: Math.floor(ageMs / 60_000),
-        staleCandidate: true as const,
-      };
-    });
+  const classifiedRunning = runningRuns.map((run) =>
+    classifyRunningExecution(run, now, staleThresholdMinutes),
+  );
+  const activeRunningRuns: ActiveRunningRunDescriptor[] = classifiedRunning
+    .filter((item) => !item.recoveryEligible)
+    .map((item) => ({
+      runId: item.runId,
+      startedAt: item.startedAt,
+      ageMs: item.ageMs,
+      ageMinutes: item.ageMinutes,
+      leaseOwnerId: item.leaseOwnerId,
+      lastHeartbeatAt: item.lastHeartbeatAt,
+      leaseExpiresAt: item.leaseExpiresAt,
+      executionState: item.executionState,
+      recoveryEligible: false as const,
+      recoveryBlockReason: item.recoveryBlockReason,
+    }));
+
+  const staleRunningRuns: StaleRunningRunDescriptor[] = classifiedRunning
+    .filter((item) => item.recoveryEligible)
+    .map((item) => ({
+      runId: item.runId,
+      startedAt: item.startedAt,
+      ageMs: item.ageMs,
+      ageMinutes: item.ageMinutes,
+      leaseOwnerId: item.leaseOwnerId,
+      lastHeartbeatAt: item.lastHeartbeatAt,
+      leaseExpiresAt: item.leaseExpiresAt,
+      executionState: item.executionState,
+      recoveryEligible: true as const,
+      staleCandidate: true as const,
+    }));
+
+  let retryBlockReason: string | null = null;
+  if (!source.enabled) {
+    retryBlockReason = 'Source is disabled.';
+  } else if (staleRunningRuns.length > 0) {
+    retryBlockReason = `${staleRunningRuns.length} abandoned/expired RUNNING execution(s) require explicit recovery before retrying.`;
+  } else if (activeRunningRuns.length > 0) {
+    const active = activeRunningRuns[0]!;
+    retryBlockReason =
+      active.recoveryBlockReason ??
+      `Active RUNNING execution "${active.runId}" is currently in progress.`;
+  }
+
+  const unusedStaleCutoffCheck = staleCutoffMs;
+  void unusedStaleCutoffCheck;
 
   const latestTerminal = terminalRuns[0] ?? null;
   let lastErrorCode: string | null = null;
@@ -312,6 +425,9 @@ export function computeSourceHealthFromRuns(
     lastErrorSummary,
     hasActiveRunningRun: runningRuns.length > 0,
     hasStaleRunningRun: staleRunningRuns.length > 0,
+    retryBlocked: !source.enabled || runningRuns.length > 0,
+    retryBlockReason,
+    activeRunningRuns,
     staleRunningRuns,
   };
 }
@@ -428,8 +544,10 @@ export async function listSourcesHealthOverview(
 }
 
 /**
- * Strictly read-only detection of IngestionRuns that have remained in `RUNNING` status beyond
- * `staleThresholdMinutes`. Never modifies database records or marks runs as FAILED.
+ * Strictly read-only detection of abandoned/stale `RUNNING` runs.
+ * Uses worker lease expiration (`leaseExpiresAt <= now`) when a lease exists so genuinely
+ * active long-running workers with live heartbeats are NOT falsely flagged as stale, while
+ * legacy unleased rows fall back conservatively to `startedAt <= staleCutoff`.
  */
 export async function detectStaleIngestionRuns(
   rawQuery: Partial<StaleRunsQuery> | unknown = {},
@@ -442,8 +560,11 @@ export async function detectStaleIngestionRuns(
 
   const where = {
     status: 'RUNNING' as const,
-    startedAt: { lte: staleCutoff },
     ...(query.sourceId ? { sourceId: query.sourceId } : {}),
+    OR: [
+      { leaseExpiresAt: { not: null, lte: now } },
+      { leaseExpiresAt: null, startedAt: { lte: staleCutoff } },
+    ],
   };
 
   const [runs, totalStaleCount] = await Promise.all([
@@ -467,7 +588,7 @@ export async function detectStaleIngestionRuns(
   ]);
 
   const staleRuns: StaleRunDetectionItem[] = runs.map((run) => {
-    const ageMs = Math.max(0, now.getTime() - run.startedAt.getTime());
+    const classification = classifyRunningExecution(run, now, query.staleThresholdMinutes);
     return {
       runId: run.id,
       sourceId: run.sourceId,
@@ -476,10 +597,15 @@ export async function detectStaleIngestionRuns(
       provider: run.source.provider,
       sourceEnabled: run.source.enabled,
       status: 'RUNNING',
+      executionState: classification.executionState,
+      leaseOwnerId: classification.leaseOwnerId,
+      lastHeartbeatAt: classification.lastHeartbeatAt,
+      leaseExpiresAt: classification.leaseExpiresAt,
+      recoveryEligible: classification.recoveryEligible,
       staleCandidate: true,
       startedAt: run.startedAt,
-      ageMs,
-      ageMinutes: Math.floor(ageMs / 60_000),
+      ageMs: classification.ageMs,
+      ageMinutes: classification.ageMinutes,
       fetchedCount: run.fetchedCount,
       createdCount: run.createdCount,
       updatedCount: run.updatedCount,
@@ -495,6 +621,100 @@ export async function detectStaleIngestionRuns(
     staleCutoff,
     totalStaleCount,
     staleRuns,
+  };
+}
+
+/**
+ * Strictly read-only inspection distinguishing active leased executions from abandoned
+ * expired/stale runs and explaining why a source is blocked and whether recovery is safe.
+ */
+export async function inspectSourceRecoveryEligibility(
+  sourceId: string,
+  rawQuery: Partial<SourceRecoveryQuery> | unknown = {},
+  db: PrismaClient = defaultPrisma,
+  options: { now?: Date } = {},
+): Promise<SourceRecoveryEligibilityResult> {
+  const trimmedId = sourceId.trim();
+  if (!trimmedId) {
+    throw new BadRequestError('Source ID is required.', 'INVALID_SOURCE_ID');
+  }
+
+  const query = sourceRecoveryQuerySchema.parse(rawQuery ?? {});
+  const now = options.now ?? new Date();
+
+  const source = await db.sourceDefinition.findUnique({
+    where: { id: trimmedId },
+    select: { id: true, sourceKey: true, name: true, enabled: true },
+  });
+
+  if (!source) {
+    throw new NotFoundError(
+      `SourceDefinition "${trimmedId}" was not found.`,
+      'SOURCE_NOT_FOUND',
+    );
+  }
+
+  const runningRuns = await db.ingestionRun.findMany({
+    where: { sourceId: source.id, status: 'RUNNING' },
+    orderBy: [{ startedAt: 'asc' }, { id: 'asc' }],
+  });
+
+  const classified = runningRuns.map((run) =>
+    classifyRunningExecution(run, now, query.staleThresholdMinutes),
+  );
+  const activeExecutions = classified.filter((c) => !c.recoveryEligible);
+  const abandonedExecutions = classified.filter((c) => c.recoveryEligible);
+
+  let blockReason: string | null = null;
+  if (!source.enabled) {
+    blockReason = 'Source is disabled.';
+  } else if (abandonedExecutions.length > 0) {
+    blockReason = `${abandonedExecutions.length} abandoned RUNNING execution(s) have expired leases and require explicit recovery before new runs.`;
+  } else if (activeExecutions.length > 0) {
+    blockReason = activeExecutions[0]?.recoveryBlockReason ?? 'An active RUNNING execution owns the source lease.';
+  }
+
+  return {
+    checkedAt: now,
+    sourceId: source.id,
+    sourceKey: source.sourceKey,
+    sourceName: source.name,
+    enabled: source.enabled,
+    blocked: !source.enabled || runningRuns.length > 0,
+    blockReason,
+    canRecover: abandonedExecutions.length > 0,
+    staleThresholdMinutes: query.staleThresholdMinutes,
+    activeExecutions,
+    abandonedExecutions,
+  };
+}
+
+/**
+ * Explicitly recovers abandoned/expired `RUNNING` runs for a source using the per-source
+ * PostgreSQL advisory lock, preserving historical records and fencing evicted workers.
+ */
+export async function recoverAbandonedSourceExecution(
+  sourceId: string,
+  rawInput: Partial<RecoverSourceIngestionInput> | unknown = {},
+  deps: RecoverSourceExecutionDeps = {},
+): Promise<RecoverSourceExecutionResult> {
+  const input = recoverSourceIngestionInputSchema.parse(rawInput ?? {});
+  const result = await recoverAbandonedRunsForSource({
+    sourceId,
+    runId: input.runId,
+    reason: input.reason,
+    staleThresholdMinutes: input.staleThresholdMinutes,
+    recoveredBy: deps.recoveredBy,
+    now: deps.now,
+    db: deps.db ?? defaultPrisma,
+  });
+
+  return {
+    sourceId: result.sourceId,
+    sourceKey: result.sourceKey,
+    recoveredCount: result.recoveredCount,
+    remainingActiveCount: result.remainingActiveCount,
+    recoveredRuns: result.recoveredRuns.map(toSafeIngestionRunRecord),
   };
 }
 
@@ -537,6 +757,9 @@ export async function retrySourceIngestion(
     startedAt: claimStartedAt,
     now: claimStartedAt,
     dryRun: options.dryRun,
+    leaseOwnerId: deps.leaseOwnerId,
+    leaseDurationMs: deps.leaseDurationMs,
+    heartbeatIntervalMs: deps.heartbeatIntervalMs,
     isActiveInProcess: (id) => orchestrator.isSourceRunning(id),
     beforeActiveRunCheck: async (tx) => {
       const foundSource = await tx.sourceDefinition.findUnique({
@@ -610,12 +833,22 @@ export async function retrySourceIngestion(
       now: deps.now,
       signal: deps.signal,
       httpClient: deps.httpClient,
-      ...(claimedRun ? { preclaimedRunId: claimedRun.id } : {}),
+      ...(claimedRun
+        ? {
+            preclaimedRunId: claimedRun.id,
+            preclaimedLeaseToken: claimedRun.leaseToken,
+            leaseOwnerId: claimedRun.leaseOwnerId,
+            leaseDurationMs: deps.leaseDurationMs,
+            heartbeatIntervalMs: deps.heartbeatIntervalMs,
+            enableHeartbeat: deps.enableHeartbeat,
+          }
+        : {}),
     });
   } catch (error) {
     if (claimedRun) {
       await failUnstartedClaimedRun(db, claimedRun.id, {
         startedAt: claimedRun.startedAt,
+        leaseToken: claimedRun.leaseToken,
         error,
         errorCode: 'RETRY_DISPATCH_FAILED',
         fallbackMessage: 'Retry dispatch failed.',
@@ -626,7 +859,7 @@ export async function retrySourceIngestion(
 
   if (outcome.status === 'SKIPPED_ALREADY_RUNNING') {
     if (claimedRun) {
-      await releaseUnstartedClaimedRun(db, claimedRun.id);
+      await releaseUnstartedClaimedRun(db, claimedRun.id, claimedRun.leaseToken);
     }
     throw new ConflictError(
       `Ingestion is already running for source "${source.sourceKey}".`,
@@ -637,6 +870,7 @@ export async function retrySourceIngestion(
   if (claimedRun && !outcome.executed) {
     await failUnstartedClaimedRun(db, claimedRun.id, {
       startedAt: claimedRun.startedAt,
+      leaseToken: claimedRun.leaseToken,
       finishedAt: outcome.finishedAt,
       errorCode: outcome.errorCode ?? 'RETRY_PRE_EXECUTION_FAILED',
       errorMessage: outcome.errorMessage ?? undefined,

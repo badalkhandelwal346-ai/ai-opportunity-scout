@@ -290,11 +290,19 @@ model IngestionRun {
   invalidCount        Int                @default(0)
   errorCode           String?
   errorSummary        String?
+  leaseOwnerId        String?
+  leaseToken          String?
+  lastHeartbeatAt     DateTime?
+  leaseExpiresAt      DateTime?
+  recoveredAt         DateTime?
+  recoveryReason      String?
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
 
   @@index([sourceId, startedAt])
+  @@index([sourceId, status])
   @@index([status, completedCompletely])
+  @@index([status, leaseExpiresAt])
 }
 
 model Opportunity {

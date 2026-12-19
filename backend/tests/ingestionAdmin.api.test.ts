@@ -601,4 +601,109 @@ describe('M3.5.5 — Ingestion Operations API (/api/v1/admin/ingestion)', () => 
     expect(JSON.stringify(errRes.body)).not.toContain('topSecretInternal');
     expect(JSON.stringify(errRes.body)).not.toContain('stack');
   });
+
+  it('16. enforces admin authz, CSRF, active-lease protection, and safe history-preserving crash recovery on /recovery and /recover', async () => {
+    const { app, mock } = createAdminTestHarness();
+    const adminCookie = await registerAndGetCookie(app, 'ops@example.com', 'Admin Op');
+    const studentCookie = await registerAndGetCookie(app, 'student@example.com', 'Student User');
+
+    const source = await createOrUpdateSourceDefinition(
+      {
+        sourceKey: 'gh-admin-recover',
+        name: 'Admin Recover GH',
+        provider: 'GREENHOUSE',
+        enabled: true,
+        config: { boardSlug: 'admin-recover-gh' },
+      },
+      mock.client,
+    );
+
+    const activeRun = await mock.client.ingestionRun.create({
+      data: {
+        sourceId: source.id,
+        startedAt: new Date(Date.now() - 45 * 60_000),
+        status: 'RUNNING',
+        completedCompletely: false,
+        leaseOwnerId: 'worker:active:99',
+        leaseToken: 'secret-fence-token-never-exposed',
+        lastHeartbeatAt: new Date(),
+        leaseExpiresAt: new Date(Date.now() + 120_000),
+      },
+    });
+
+    // Student cannot inspect recovery eligibility or trigger recovery
+    const studentInspect = await request(app)
+      .get(`/api/v1/admin/ingestion/sources/${source.id}/recovery`)
+      .set('Cookie', studentCookie);
+    expect(studentInspect.status).toBe(403);
+
+    const studentRecover = await request(app)
+      .post(`/api/v1/admin/ingestion/sources/${source.id}/recover`)
+      .set('Origin', FRONTEND_ORIGIN)
+      .set('Cookie', studentCookie)
+      .send({});
+    expect(studentRecover.status).toBe(403);
+
+    // CSRF origin check enforced on recovery mutation
+    const badOriginRecover = await request(app)
+      .post(`/api/v1/admin/ingestion/sources/${source.id}/recover`)
+      .set('Origin', 'https://evil.example.com')
+      .set('Cookie', adminCookie)
+      .send({});
+    expect(badOriginRecover.status).toBe(403);
+
+    // Inspect recovery shows ACTIVE_LEASE (not eligible) and never leaks leaseToken
+    const inspectActive = await request(app)
+      .get(`/api/v1/admin/ingestion/sources/${source.id}/recovery`)
+      .set('Cookie', adminCookie);
+    expect(inspectActive.status).toBe(200);
+    expect(inspectActive.body.data.canRecover).toBe(false);
+    expect(inspectActive.body.data.activeExecutions).toHaveLength(1);
+    expect(inspectActive.body.data.activeExecutions[0].executionState).toBe('ACTIVE_LEASE');
+    expect(JSON.stringify(inspectActive.body)).not.toContain('secret-fence-token-never-exposed');
+
+    // Recover rejects active lease (409 RUN_LEASE_STILL_ACTIVE)
+    const activeRecoverRes = await request(app)
+      .post(`/api/v1/admin/ingestion/sources/${source.id}/recover`)
+      .set('Origin', FRONTEND_ORIGIN)
+      .set('Cookie', adminCookie)
+      .send({});
+    expect(activeRecoverRes.status).toBe(409);
+    expect(activeRecoverRes.body.error.code).toBe('RUN_LEASE_STILL_ACTIVE');
+
+    // Expire lease -> inspect reports EXPIRED_LEASE -> recover transitions safely & preserves row
+    await mock.client.ingestionRun.update({
+      where: { id: activeRun.id },
+      data: { leaseExpiresAt: new Date(Date.now() - 5_000) },
+    });
+
+    const inspectExpired = await request(app)
+      .get(`/api/v1/admin/ingestion/sources/${source.id}/recovery`)
+      .set('Cookie', adminCookie);
+    expect(inspectExpired.status).toBe(200);
+    expect(inspectExpired.body.data.canRecover).toBe(true);
+    expect(inspectExpired.body.data.abandonedExecutions[0].executionState).toBe('EXPIRED_LEASE');
+
+    const recoveredRes = await request(app)
+      .post(`/api/v1/admin/ingestion/sources/${source.id}/recover`)
+      .set('Origin', FRONTEND_ORIGIN)
+      .set('Cookie', adminCookie)
+      .send({ reason: 'Operator manual crash recovery' });
+    expect(recoveredRes.status).toBe(200);
+    expect(recoveredRes.body.data.recoveredCount).toBe(1);
+    expect(recoveredRes.body.data.recoveredRuns[0].id).toBe(activeRun.id);
+    expect(recoveredRes.body.data.recoveredRuns[0].status).toBe('FAILED');
+    expect(recoveredRes.body.data.recoveredRuns[0].errorCode).toBe('EXECUTION_LEASE_EXPIRED');
+    expect(JSON.stringify(recoveredRes.body)).not.toContain('secret-fence-token-never-exposed');
+
+    // Subsequent retry now succeeds cleanly!
+    const retryAfterRecovery = await request(app)
+      .post(`/api/v1/admin/ingestion/sources/${source.id}/retry`)
+      .set('Origin', FRONTEND_ORIGIN)
+      .set('Cookie', adminCookie)
+      .send({ runId: activeRun.id });
+    expect(retryAfterRecovery.status).toBe(200);
+    expect(retryAfterRecovery.body.data.outcome.status).toBe('SUCCESS');
+    expect(mock.getIngestionRuns()).toHaveLength(2);
+  });
 });

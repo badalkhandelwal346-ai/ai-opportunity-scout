@@ -292,6 +292,12 @@ export const IngestionRunScalarFieldEnum = {
   invalidCount: 'invalidCount',
   errorCode: 'errorCode',
   errorSummary: 'errorSummary',
+  leaseOwnerId: 'leaseOwnerId',
+  leaseToken: 'leaseToken',
+  lastHeartbeatAt: 'lastHeartbeatAt',
+  leaseExpiresAt: 'leaseExpiresAt',
+  recoveredAt: 'recoveredAt',
+  recoveryReason: 'recoveryReason',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const

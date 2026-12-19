@@ -13,11 +13,24 @@ import {
 import {
   buildSourceExecutionLockPair,
   claimSourceExecution,
+  classifyRunningExecution,
   failUnstartedClaimedRun,
+  recoverAbandonedRunsForSource,
   releaseUnstartedClaimedRun,
+  renewIngestionRunLease,
+  resolveLeaseConfiguration,
 } from '../src/ingestion/sourceExecutionCoordinator.js';
 import type { OpportunitySourceAdapter, SourceMetadata, SourceProvider } from '../src/ingestion/types.js';
-import { createOrUpdateSourceDefinition } from '../src/services/opportunity.service.js';
+import {
+  detectStaleIngestionRuns,
+  getSourceHealth,
+  inspectSourceRecoveryEligibility,
+  recoverAbandonedSourceExecution,
+} from '../src/services/ingestionObservability.service.js';
+import {
+  createOrUpdateSourceDefinition,
+  reconcileSourceRunCompletion,
+} from '../src/services/opportunity.service.js';
 import { BadRequestError, ConflictError } from '../src/utils/appError.js';
 import { createInMemoryPrismaMock } from './helpers/inMemoryPrisma.js';
 
@@ -327,5 +340,292 @@ describe('M3.6.5.3 — Unified Source Execution Coordinator', () => {
     expect(mock.getIngestionRuns().some((r) => r.errorCode === 'EXECUTION_DISPATCH_FAILED')).toBe(
       true,
     );
+  });
+
+  it('5. validates lease/heartbeat config and distinguishes active leases from expired leases at exact boundaries', async () => {
+    expect(() =>
+      resolveLeaseConfiguration({ leaseDurationMs: 100, heartbeatIntervalMs: 100 }),
+    ).toThrow(BadRequestError);
+    expect(() =>
+      resolveLeaseConfiguration({ leaseDurationMs: 10 }),
+    ).toThrow(BadRequestError);
+
+    const autoScaled = resolveLeaseConfiguration({ leaseDurationMs: 300 });
+    expect(autoScaled.leaseDurationMs).toBe(300);
+    expect(autoScaled.heartbeatIntervalMs).toBeLessThan(300);
+
+    const startedAt = new Date('2026-12-17T00:00:00.000Z');
+    const leaseExpiresAt = new Date('2026-12-17T01:02:00.000Z');
+    const activeLongRun = {
+      id: 'run-long-active',
+      startedAt,
+      leaseOwnerId: 'worker:a:1',
+      lastHeartbeatAt: new Date('2026-12-17T01:00:00.000Z'),
+      leaseExpiresAt,
+    };
+
+    // Active heartbeat prevents premature recovery even when startedAt is > 30m old
+    const justBeforeExpiry = new Date(leaseExpiresAt.getTime() - 1);
+    const activeCheck = classifyRunningExecution(activeLongRun, justBeforeExpiry, 30);
+    expect(activeCheck.executionState).toBe('ACTIVE_LEASE');
+    expect(activeCheck.staleCandidate).toBe(false);
+    expect(activeCheck.recoveryEligible).toBe(false);
+
+    // At exact expiration boundary (`now === leaseExpiresAt`), lease becomes EXPIRED_LEASE
+    const atExpiry = classifyRunningExecution(activeLongRun, leaseExpiresAt, 30);
+    expect(atExpiry.executionState).toBe('EXPIRED_LEASE');
+    expect(atExpiry.staleCandidate).toBe(true);
+    expect(atExpiry.recoveryEligible).toBe(true);
+  });
+
+  it('6. active heartbeat renewal extends lease and prevents premature stale detection or recovery', async () => {
+    const mock = createInMemoryPrismaMock();
+    const source = await createOrUpdateSourceDefinition(
+      {
+        sourceKey: 'coord-hb-active',
+        name: 'Heartbeat Active',
+        provider: 'GREENHOUSE',
+        enabled: true,
+        config: { boardSlug: 'coord-hb' },
+      },
+      mock.client,
+    );
+
+    const start = new Date('2026-12-17T00:00:00.000Z');
+    const claim = await claimSourceExecution({
+      sourceId: source.id,
+      sourceKey: source.sourceKey,
+      db: mock.client,
+      startedAt: start,
+      now: start,
+      leaseOwnerId: 'worker:live-1',
+      leaseDurationMs: 60_000,
+      heartbeatIntervalMs: 20_000,
+    });
+    const claimed = claim.claimedRun!;
+
+    // 45 minutes later, worker renews heartbeat cleanly -> lease remains ACTIVE even past 30m
+    const hbNow = new Date(start.getTime() + 45 * 60_000);
+    const renew = await renewIngestionRunLease(mock.client, {
+      runId: claimed.id,
+      sourceId: source.id,
+      leaseToken: claimed.leaseToken,
+      leaseDurationMs: 60_000,
+      now: hbNow,
+    });
+    expect(renew.renewed).toBe(true);
+
+    const staleReport = await detectStaleIngestionRuns({}, mock.client, { now: hbNow });
+    expect(staleReport.totalStaleCount).toBe(0);
+
+    const eligibility = await inspectSourceRecoveryEligibility(source.id, {}, mock.client, {
+      now: hbNow,
+    });
+    expect(eligibility.blocked).toBe(true);
+    expect(eligibility.canRecover).toBe(false);
+    expect(eligibility.activeExecutions).toHaveLength(1);
+    expect(eligibility.activeExecutions[0]?.leaseOwnerId).toBe('worker:live-1');
+
+    await expect(
+      recoverAbandonedSourceExecution(source.id, {}, { db: mock.client, now: hbNow }),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'RUN_LEASE_STILL_ACTIVE',
+    });
+
+    // Once lease actually expires (`now >= leaseExpiresAt`), stale detection and recovery succeed
+    const expiredAt = new Date(hbNow.getTime() + 61_000);
+    const expiredReport = await detectStaleIngestionRuns({}, mock.client, { now: expiredAt });
+    expect(expiredReport.totalStaleCount).toBe(1);
+    expect(expiredReport.staleRuns[0]?.executionState).toBe('EXPIRED_LEASE');
+
+    const recovered = await recoverAbandonedSourceExecution(
+      source.id,
+      { reason: 'Worker vanished after 45m' },
+      { db: mock.client, now: expiredAt, recoveredBy: 'ops-unit' },
+    );
+    expect(recovered.recoveredCount).toBe(1);
+    expect(recovered.recoveredRuns[0]?.status).toBe('FAILED');
+    expect(recovered.recoveredRuns[0]?.errorCode).toBe('EXECUTION_LEASE_EXPIRED');
+    expect(recovered.recoveredRuns[0]?.recoveredAt).toEqual(expiredAt);
+
+    // Health summary clearly clears active/stale blocks once recovered
+    const health = await getSourceHealth(source.id, {}, mock.client, { now: expiredAt });
+    expect(health.hasActiveRunningRun).toBe(false);
+    expect(health.hasStaleRunningRun).toBe(false);
+    expect(health.retryBlocked).toBe(false);
+  });
+
+  it('7. fences out an evicted/resumed old worker so it cannot finalize or overwrite a recovered run', async () => {
+    const mock = createInMemoryPrismaMock();
+    const source = await createOrUpdateSourceDefinition(
+      {
+        sourceKey: 'coord-fencing',
+        name: 'Fencing Test',
+        provider: 'GREENHOUSE',
+        enabled: true,
+        config: { boardSlug: 'coord-fencing' },
+      },
+      mock.client,
+    );
+
+    let releaseFetch!: () => void;
+    const fetchGate = new Promise<void>((resolve) => {
+      releaseFetch = resolve;
+    });
+
+    const slowAdapter: OpportunitySourceAdapter<{ id: string }> = {
+      provider: 'GREENHOUSE',
+      async fetchPublishedRecords() {
+        await fetchGate;
+        return {
+          items: [{ id: 'stale-ext-1' }],
+          completedCompletely: true,
+          fetchedCount: 1,
+        };
+      },
+      extractExternalId: (r) => r.id,
+      normalizeRecord: (r) => ({
+        kind: 'opportunity',
+        externalId: r.id,
+        input: {
+          title: 'Stale Worker Opportunity',
+          organization: 'Fence Org',
+          category: 'INTERNSHIP',
+          description: 'Should never overwrite recovered run.',
+          applicationUrl: 'https://jobs.example.com/fence/1',
+          countryCode: 'IN',
+          location: null,
+          workMode: 'REMOTE',
+          employmentType: null,
+          eligibilityCriteria: null,
+          degreeRequirements: [],
+          graduationYears: [],
+          applicationDeadline: null,
+          sourceDeadlineText: null,
+          publishedAt: null,
+          sourceUpdatedAt: null,
+          lastVerifiedAt: null,
+          status: 'OPEN',
+          explicitClosureEvidence: false,
+          explicitReopenEvidence: false,
+          skills: [],
+          rawPayload: null,
+        },
+      }),
+    };
+
+    const start = new Date('2026-12-17T01:00:00.000Z');
+    const worker1Promise = executeSourceAdapter(
+      slowAdapter,
+      makeSourceMeta(source),
+      { httpClient: makeTestHttpClient(), now: start },
+      {
+        db: mock.client,
+        now: start,
+        startedAt: start,
+        leaseOwnerId: 'worker:old-paused',
+        leaseDurationMs: 1000,
+        heartbeatIntervalMs: 250,
+        enableHeartbeat: false, // Simulate paused/stalled worker before lease expiry
+      },
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    const claimedRun = mock.getIngestionRuns()[0]!;
+    expect(claimedRun.status).toBe('RUNNING');
+    expect(claimedRun.leaseToken).toBeTruthy();
+
+    // Operator recovers abandoned run once lease expires
+    const recoverTime = new Date(start.getTime() + 5000);
+    const recResult = await recoverAbandonedRunsForSource({
+      sourceId: source.id,
+      now: recoverTime,
+      db: mock.client,
+      reason: 'Worker 1 stalled',
+    });
+    expect(recResult.recoveredCount).toBe(1);
+
+    // Direct fenced call to reconcileSourceRunCompletion with stale token must reject
+    await expect(
+      reconcileSourceRunCompletion(
+        {
+          runId: claimedRun.id,
+          sourceId: source.id,
+          status: 'SUCCESS',
+          completedCompletely: true,
+          fetchedCount: 1,
+          createdCount: 1,
+          updatedCount: 0,
+          skippedCount: 0,
+          failedCount: 0,
+          seenExternalIds: ['stale-ext-1'],
+          leaseToken: claimedRun.leaseToken,
+        },
+        mock.client,
+      ),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'INGESTION_LEASE_LOST',
+    });
+
+    // Unpause Worker 1 -> it detects lease loss before persisting any items and does not mutate history
+    releaseFetch();
+    await expect(worker1Promise).rejects.toMatchObject({
+      code: 'INGESTION_LEASE_LOST',
+    });
+    expect(mock.getOpportunities()).toHaveLength(0);
+    const persisted = await mock.client.ingestionRun.findUnique({ where: { id: claimedRun.id } });
+    expect(persisted?.status).toBe('FAILED');
+    expect(persisted?.errorCode).toBe('EXECUTION_LEASE_EXPIRED');
+    expect(persisted?.leaseToken).toBeNull();
+  });
+
+  it('8. enforces active-run conflict precedence before config errors and leaves zero RUNNING rows on invalid config', async () => {
+    const mock = createInMemoryPrismaMock();
+    const source = await createOrUpdateSourceDefinition(
+      {
+        sourceKey: 'coord-cfg-order',
+        name: 'Config Order',
+        provider: 'GREENHOUSE',
+        enabled: true,
+        config: { boardSlug: 'coord-cfg-order' },
+      },
+      mock.client,
+    );
+
+    // Override DB record with invalid config directly (simulating corrupted config on DB)
+    const saved = mock.getSources().find((s) => s.id === source.id);
+    expect(saved).toBeTruthy();
+    await mock.client.sourceDefinition.update({
+      where: { id: source.id },
+      data: { config: { invalidSchemaField: true } },
+    });
+
+    const orch = createSourceIngestionOrchestrator({
+      db: mock.client,
+      httpClient: makeTestHttpClient(),
+      activeSourceIds: new Set(),
+    });
+
+    // 1. No active run + invalid config -> FAILED without leaving any RUNNING record
+    const invalidOutcome = await orch.runSourceById(source.id);
+    expect(invalidOutcome.status).toBe('FAILED');
+    expect(invalidOutcome.executed).toBe(false);
+    expect(mock.getIngestionRuns()).toHaveLength(0);
+
+    // 2. Active RUNNING execution + invalid config -> consistent SKIPPED_ALREADY_RUNNING conflict
+    await mock.client.ingestionRun.create({
+      data: {
+        sourceId: source.id,
+        startedAt: new Date(),
+        status: 'RUNNING',
+        completedCompletely: false,
+      },
+    });
+    const blockedOutcome = await orch.runSourceById(source.id);
+    expect(blockedOutcome.status).toBe('SKIPPED_ALREADY_RUNNING');
+    expect(blockedOutcome.errorCode).toBe('SOURCE_INGESTION_IN_PROGRESS');
+    expect(mock.getIngestionRuns()).toHaveLength(1);
   });
 });

@@ -10,10 +10,12 @@ import * as defaultObservabilityService from '../services/ingestionObservability
 import * as defaultRunService from '../services/ingestionRun.service.js';
 import type {
   ListSourceIngestionRunsQuery,
+  RecoverSourceIngestionInput,
   RetrySourceIngestionInput,
   SourceHealthOverviewQuery,
   SourceHealthQuery,
   SourceIdParam,
+  SourceRecoveryQuery,
   SourceRunIdParams,
   StaleRunsQuery,
 } from '../validators/opportunity.validator.js';
@@ -23,6 +25,8 @@ export interface IngestionObservabilityServiceLike {
   listSourcesHealthOverview: typeof defaultObservabilityService.listSourcesHealthOverview;
   detectStaleIngestionRuns: typeof defaultObservabilityService.detectStaleIngestionRuns;
   retrySourceIngestion: typeof defaultObservabilityService.retrySourceIngestion;
+  inspectSourceRecoveryEligibility?: typeof defaultObservabilityService.inspectSourceRecoveryEligibility;
+  recoverAbandonedSourceExecution?: typeof defaultObservabilityService.recoverAbandonedSourceExecution;
 }
 
 export interface IngestionRunServiceLike {
@@ -101,6 +105,36 @@ export function createIngestionAdminController(
       const result = await observabilityService.retrySourceIngestion(sourceId, body, {
         db,
         orchestrator,
+      });
+      res.status(200).json({
+        success: true,
+        data: result,
+      });
+    },
+
+    async inspectSourceRecovery(_req: Request, res: Response): Promise<void> {
+      const { sourceId } = res.locals.validatedParams as SourceIdParam;
+      const query = res.locals.validatedQuery as SourceRecoveryQuery;
+      const inspectFn =
+        observabilityService.inspectSourceRecoveryEligibility ??
+        defaultObservabilityService.inspectSourceRecoveryEligibility;
+      const result = await inspectFn(sourceId, query, db);
+      res.status(200).json({
+        success: true,
+        data: result,
+      });
+    },
+
+    async recoverSource(req: Request, res: Response): Promise<void> {
+      const { sourceId } = res.locals.validatedParams as SourceIdParam;
+      const body = req.body as RecoverSourceIngestionInput;
+      const recoverFn =
+        observabilityService.recoverAbandonedSourceExecution ??
+        defaultObservabilityService.recoverAbandonedSourceExecution;
+      const recoveredBy = req.user?.id ? `admin:${req.user.id}` : 'admin';
+      const result = await recoverFn(sourceId, body, {
+        db,
+        recoveredBy,
       });
       res.status(200).json({
         success: true,

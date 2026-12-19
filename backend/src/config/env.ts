@@ -57,7 +57,15 @@ const envSchema = z.object({
     ),
   AUTH_COOKIE_NAME: z.string().trim().min(1).default('aos_token'),
   ADMIN_EMAILS: z.string().optional().default(''),
-});
+  INGESTION_LEASE_DURATION_MS: z.coerce.number().int().min(1000).max(3_600_000).default(120_000),
+  INGESTION_HEARTBEAT_INTERVAL_MS: z.coerce.number().int().min(100).max(1_800_000).default(30_000),
+}).refine(
+  (env) => env.INGESTION_HEARTBEAT_INTERVAL_MS < env.INGESTION_LEASE_DURATION_MS,
+  {
+    message: 'INGESTION_HEARTBEAT_INTERVAL_MS must be strictly less than INGESTION_LEASE_DURATION_MS',
+    path: ['INGESTION_HEARTBEAT_INTERVAL_MS'],
+  },
+);
 
 export function parseAdminEmails(raw: string | undefined | null): string[] {
   if (!raw) return [];

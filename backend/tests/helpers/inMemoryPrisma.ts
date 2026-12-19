@@ -153,6 +153,12 @@ interface StoredIngestionRunRecord {
   invalidCount: number;
   errorCode: string | null;
   errorSummary: string | null;
+  leaseOwnerId: string | null;
+  leaseToken: string | null;
+  lastHeartbeatAt: Date | null;
+  leaseExpiresAt: Date | null;
+  recoveredAt: Date | null;
+  recoveryReason: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -711,6 +717,76 @@ export function createInMemoryPrismaMock(): {
     },
   };
 
+  const matchesDateFilter = (
+    val: Date | null,
+    filter: null | { not?: null | Date; gte?: Date; lte?: Date; gt?: Date; lt?: Date },
+  ): boolean => {
+    if (filter === null) {
+      return val === null;
+    }
+    if (filter.not === null && val === null) {
+      return false;
+    }
+    if (!val) {
+      return false;
+    }
+    if (filter.gte && val.getTime() < filter.gte.getTime()) return false;
+    if (filter.lte && val.getTime() > filter.lte.getTime()) return false;
+    if (filter.gt && val.getTime() <= filter.gt.getTime()) return false;
+    if (filter.lt && val.getTime() >= filter.lt.getTime()) return false;
+    return true;
+  };
+
+  type IngestionRunWhereInput = {
+    id?: string | { in?: string[] };
+    sourceId?: string | { in?: string[] };
+    status?: string;
+    leaseToken?: string | null;
+    startedAt?: null | { not?: null | Date; gte?: Date; lte?: Date; gt?: Date; lt?: Date };
+    leaseExpiresAt?: null | { not?: null | Date; gte?: Date; lte?: Date; gt?: Date; lt?: Date };
+    OR?: IngestionRunWhereInput[];
+    AND?: IngestionRunWhereInput[];
+  };
+
+  const matchesIngestionRunWhere = (
+    r: StoredIngestionRunRecord,
+    where?: IngestionRunWhereInput,
+  ): boolean => {
+    if (!where) return true;
+    if (where.id !== undefined) {
+      if (typeof where.id === 'string') {
+        if (r.id !== where.id) return false;
+      } else if (Array.isArray(where.id.in)) {
+        if (!where.id.in.includes(r.id)) return false;
+      }
+    }
+    if (where.sourceId !== undefined) {
+      if (typeof where.sourceId === 'string') {
+        if (r.sourceId !== where.sourceId) return false;
+      } else if (Array.isArray(where.sourceId.in)) {
+        if (!where.sourceId.in.includes(r.sourceId)) return false;
+      }
+    }
+    if (where.status !== undefined && r.status !== where.status) return false;
+    if (where.leaseToken !== undefined && r.leaseToken !== where.leaseToken) return false;
+    if (where.startedAt !== undefined && !matchesDateFilter(r.startedAt, where.startedAt)) {
+      return false;
+    }
+    if (
+      where.leaseExpiresAt !== undefined &&
+      !matchesDateFilter(r.leaseExpiresAt, where.leaseExpiresAt)
+    ) {
+      return false;
+    }
+    if (Array.isArray(where.AND) && !where.AND.every((sub) => matchesIngestionRunWhere(r, sub))) {
+      return false;
+    }
+    if (Array.isArray(where.OR) && !where.OR.some((sub) => matchesIngestionRunWhere(r, sub))) {
+      return false;
+    }
+    return true;
+  };
+
   const ingestionRunDelegate = {
     async create(args: { data: Record<string, unknown> }) {
       const wallMs = Date.now();
@@ -733,6 +809,12 @@ export function createInMemoryPrismaMock(): {
         invalidCount: Number(args.data.invalidCount ?? 0),
         errorCode: (args.data.errorCode as string | null) ?? null,
         errorSummary: (args.data.errorSummary as string | null) ?? null,
+        leaseOwnerId: (args.data.leaseOwnerId as string | null) ?? null,
+        leaseToken: (args.data.leaseToken as string | null) ?? null,
+        lastHeartbeatAt: (args.data.lastHeartbeatAt as Date | null) ?? null,
+        leaseExpiresAt: (args.data.leaseExpiresAt as Date | null) ?? null,
+        recoveredAt: (args.data.recoveredAt as Date | null) ?? null,
+        recoveryReason: (args.data.recoveryReason as string | null) ?? null,
         createdAt: now,
         updatedAt: now,
       };
@@ -752,12 +834,7 @@ export function createInMemoryPrismaMock(): {
     },
 
     async findFirst(args?: {
-      where?: {
-        id?: string;
-        sourceId?: string | { in?: string[] };
-        status?: string;
-        startedAt?: { gte?: Date; lte?: Date };
-      };
+      where?: IngestionRunWhereInput;
       orderBy?:
         | Record<string, 'asc' | 'desc'>
         | Array<Record<string, 'asc' | 'desc'>>;
@@ -771,12 +848,7 @@ export function createInMemoryPrismaMock(): {
     },
 
     async findMany(args?: {
-      where?: {
-        id?: string;
-        sourceId?: string | { in?: string[] };
-        status?: string;
-        startedAt?: { gte?: Date; lte?: Date };
-      };
+      where?: IngestionRunWhereInput;
       include?: { source?: { select?: Record<string, boolean> } | boolean };
       orderBy?:
         | Record<string, 'asc' | 'desc'>
@@ -784,28 +856,7 @@ export function createInMemoryPrismaMock(): {
       skip?: number;
       take?: number;
     }) {
-      const filtered = ingestionRuns.filter((r) => {
-        const where = args?.where;
-        if (!where) return true;
-        if (where.id !== undefined && r.id !== where.id) return false;
-        if (where.sourceId !== undefined) {
-          if (typeof where.sourceId === 'string') {
-            if (r.sourceId !== where.sourceId) return false;
-          } else if (Array.isArray(where.sourceId.in)) {
-            if (!where.sourceId.in.includes(r.sourceId)) return false;
-          }
-        }
-        if (where.status !== undefined && r.status !== where.status) return false;
-        if (where.startedAt) {
-          if (where.startedAt.gte && r.startedAt.getTime() < where.startedAt.gte.getTime()) {
-            return false;
-          }
-          if (where.startedAt.lte && r.startedAt.getTime() > where.startedAt.lte.getTime()) {
-            return false;
-          }
-        }
-        return true;
-      });
+      const filtered = ingestionRuns.filter((r) => matchesIngestionRunWhere(r, args?.where));
 
       const orderClauses = Array.isArray(args?.orderBy)
         ? args.orderBy
@@ -855,54 +906,32 @@ export function createInMemoryPrismaMock(): {
     },
 
     async count(args?: {
-      where?: {
-        id?: string;
-        sourceId?: string | { in?: string[] };
-        status?: string;
-        startedAt?: { gte?: Date; lte?: Date };
-      };
+      where?: IngestionRunWhereInput;
     }) {
-      return ingestionRuns.filter((r) => {
-        const where = args?.where;
-        if (!where) return true;
-        if (where.id !== undefined && r.id !== where.id) return false;
-        if (where.sourceId !== undefined) {
-          if (typeof where.sourceId === 'string') {
-            if (r.sourceId !== where.sourceId) return false;
-          } else if (Array.isArray(where.sourceId.in)) {
-            if (!where.sourceId.in.includes(r.sourceId)) return false;
-          }
-        }
-        if (where.status !== undefined && r.status !== where.status) return false;
-        if (where.startedAt) {
-          if (where.startedAt.gte && r.startedAt.getTime() < where.startedAt.gte.getTime()) {
-            return false;
-          }
-          if (where.startedAt.lte && r.startedAt.getTime() > where.startedAt.lte.getTime()) {
-            return false;
-          }
-        }
-        return true;
-      }).length;
+      return ingestionRuns.filter((r) => matchesIngestionRunWhere(r, args?.where)).length;
     },
 
-    async update(args: { where: { id: string }; data: Record<string, unknown> }) {
-      const target = ingestionRuns.find((r) => r.id === args.where.id);
-      if (!target) throw new Error(`IngestionRun ${args.where.id} not found`);
+    async update(args: { where: IngestionRunWhereInput & { id: string }; data: Record<string, unknown> }) {
+      const target = ingestionRuns.find((r) => matchesIngestionRunWhere(r, args.where));
+      if (!target) {
+        const err = new Error(`IngestionRun ${args.where.id} not found or fence mismatched`) as Error & {
+          code: string;
+        };
+        err.code = 'P2025';
+        throw err;
+      }
       Object.assign(target, args.data, { updatedAt: new Date() });
       return structuredClone(target);
     },
 
     async updateMany(args?: {
-      where?: { id?: string; sourceId?: string; status?: string };
+      where?: IngestionRunWhereInput;
       data?: Record<string, unknown>;
     }) {
       let count = 0;
       const now = new Date();
       for (const r of ingestionRuns) {
-        if (args?.where?.id !== undefined && r.id !== args.where.id) continue;
-        if (args?.where?.sourceId !== undefined && r.sourceId !== args.where.sourceId) continue;
-        if (args?.where?.status !== undefined && r.status !== args.where.status) continue;
+        if (!matchesIngestionRunWhere(r, args?.where)) continue;
         if (args?.data) {
           Object.assign(r, args.data, { updatedAt: now });
         }
@@ -912,33 +941,12 @@ export function createInMemoryPrismaMock(): {
     },
 
     async deleteMany(args?: {
-      where?: { id?: string | { in?: string[] }; sourceId?: string | { in?: string[] }; status?: string };
+      where?: IngestionRunWhereInput;
     }) {
       const before = ingestionRuns.length;
       for (let i = ingestionRuns.length - 1; i >= 0; i -= 1) {
         const r = ingestionRuns[i]!;
-        const w = args?.where;
-        let match = true;
-        if (w?.id !== undefined) {
-          if (typeof w.id === 'string' && r.id !== w.id) match = false;
-          else if (typeof w.id === 'object' && Array.isArray(w.id.in) && !w.id.in.includes(r.id)) {
-            match = false;
-          }
-        }
-        if (match && w?.sourceId !== undefined) {
-          if (typeof w.sourceId === 'string' && r.sourceId !== w.sourceId) match = false;
-          else if (
-            typeof w.sourceId === 'object' &&
-            Array.isArray(w.sourceId.in) &&
-            !w.sourceId.in.includes(r.sourceId)
-          ) {
-            match = false;
-          }
-        }
-        if (match && w?.status !== undefined && r.status !== w.status) {
-          match = false;
-        }
-        if (match) {
+        if (matchesIngestionRunWhere(r, args?.where)) {
           ingestionRuns.splice(i, 1);
         }
       }

@@ -16,10 +16,12 @@ import {
 } from '../middleware/validate.middleware.js';
 import {
   listSourceIngestionRunsQuerySchema,
+  recoverSourceIngestionInputSchema,
   retrySourceIngestionInputSchema,
   sourceHealthOverviewQuerySchema,
   sourceHealthQuerySchema,
   sourceIdParamSchema,
+  sourceRecoveryQuerySchema,
   sourceRunIdParamsSchema,
   staleRunsQuerySchema,
 } from '../validators/opportunity.validator.js';
@@ -108,6 +110,19 @@ export function createIngestionAdminRouter(
     validateParams(sourceIdParamSchema),
     validateBody(retrySourceIngestionInputSchema, { defaultEmptyObject: true }),
     controller.retrySource,
+  );
+  router.get(
+    '/sources/:sourceId/recovery',
+    validateParams(sourceIdParamSchema),
+    validateQuery(sourceRecoveryQuerySchema),
+    controller.inspectSourceRecovery,
+  );
+  router.post(
+    '/sources/:sourceId/recover',
+    retryLimiter,
+    validateParams(sourceIdParamSchema),
+    validateBody(recoverSourceIngestionInputSchema, { defaultEmptyObject: true }),
+    controller.recoverSource,
   );
 
   return router;

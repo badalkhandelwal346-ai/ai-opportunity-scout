@@ -62,6 +62,12 @@ export type IngestionRunMinAggregateOutputType = {
   invalidCount: number | null
   errorCode: string | null
   errorSummary: string | null
+  leaseOwnerId: string | null
+  leaseToken: string | null
+  lastHeartbeatAt: Date | null
+  leaseExpiresAt: Date | null
+  recoveredAt: Date | null
+  recoveryReason: string | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -82,6 +88,12 @@ export type IngestionRunMaxAggregateOutputType = {
   invalidCount: number | null
   errorCode: string | null
   errorSummary: string | null
+  leaseOwnerId: string | null
+  leaseToken: string | null
+  lastHeartbeatAt: Date | null
+  leaseExpiresAt: Date | null
+  recoveredAt: Date | null
+  recoveryReason: string | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -102,6 +114,12 @@ export type IngestionRunCountAggregateOutputType = {
   invalidCount: number
   errorCode: number
   errorSummary: number
+  leaseOwnerId: number
+  leaseToken: number
+  lastHeartbeatAt: number
+  leaseExpiresAt: number
+  recoveredAt: number
+  recoveryReason: number
   createdAt: number
   updatedAt: number
   _all: number
@@ -144,6 +162,12 @@ export type IngestionRunMinAggregateInputType = {
   invalidCount?: true
   errorCode?: true
   errorSummary?: true
+  leaseOwnerId?: true
+  leaseToken?: true
+  lastHeartbeatAt?: true
+  leaseExpiresAt?: true
+  recoveredAt?: true
+  recoveryReason?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -164,6 +188,12 @@ export type IngestionRunMaxAggregateInputType = {
   invalidCount?: true
   errorCode?: true
   errorSummary?: true
+  leaseOwnerId?: true
+  leaseToken?: true
+  lastHeartbeatAt?: true
+  leaseExpiresAt?: true
+  recoveredAt?: true
+  recoveryReason?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -184,6 +214,12 @@ export type IngestionRunCountAggregateInputType = {
   invalidCount?: true
   errorCode?: true
   errorSummary?: true
+  leaseOwnerId?: true
+  leaseToken?: true
+  lastHeartbeatAt?: true
+  leaseExpiresAt?: true
+  recoveredAt?: true
+  recoveryReason?: true
   createdAt?: true
   updatedAt?: true
   _all?: true
@@ -291,6 +327,12 @@ export type IngestionRunGroupByOutputType = {
   invalidCount: number
   errorCode: string | null
   errorSummary: string | null
+  leaseOwnerId: string | null
+  leaseToken: string | null
+  lastHeartbeatAt: Date | null
+  leaseExpiresAt: Date | null
+  recoveredAt: Date | null
+  recoveryReason: string | null
   createdAt: Date
   updatedAt: Date
   _count: IngestionRunCountAggregateOutputType | null
@@ -334,6 +376,12 @@ export type IngestionRunWhereInput = {
   invalidCount?: Prisma.IntFilter<"IngestionRun"> | number
   errorCode?: Prisma.StringNullableFilter<"IngestionRun"> | string | null
   errorSummary?: Prisma.StringNullableFilter<"IngestionRun"> | string | null
+  leaseOwnerId?: Prisma.StringNullableFilter<"IngestionRun"> | string | null
+  leaseToken?: Prisma.StringNullableFilter<"IngestionRun"> | string | null
+  lastHeartbeatAt?: Prisma.DateTimeNullableFilter<"IngestionRun"> | Date | string | null
+  leaseExpiresAt?: Prisma.DateTimeNullableFilter<"IngestionRun"> | Date | string | null
+  recoveredAt?: Prisma.DateTimeNullableFilter<"IngestionRun"> | Date | string | null
+  recoveryReason?: Prisma.StringNullableFilter<"IngestionRun"> | string | null
   createdAt?: Prisma.DateTimeFilter<"IngestionRun"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"IngestionRun"> | Date | string
   source?: Prisma.XOR<Prisma.SourceDefinitionScalarRelationFilter, Prisma.SourceDefinitionWhereInput>
@@ -355,6 +403,12 @@ export type IngestionRunOrderByWithRelationInput = {
   invalidCount?: Prisma.SortOrder
   errorCode?: Prisma.SortOrderInput | Prisma.SortOrder
   errorSummary?: Prisma.SortOrderInput | Prisma.SortOrder
+  leaseOwnerId?: Prisma.SortOrderInput | Prisma.SortOrder
+  leaseToken?: Prisma.SortOrderInput | Prisma.SortOrder
+  lastHeartbeatAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  leaseExpiresAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  recoveredAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  recoveryReason?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   source?: Prisma.SourceDefinitionOrderByWithRelationInput
@@ -379,6 +433,12 @@ export type IngestionRunWhereUniqueInput = Prisma.AtLeast<{
   invalidCount?: Prisma.IntFilter<"IngestionRun"> | number
   errorCode?: Prisma.StringNullableFilter<"IngestionRun"> | string | null
   errorSummary?: Prisma.StringNullableFilter<"IngestionRun"> | string | null
+  leaseOwnerId?: Prisma.StringNullableFilter<"IngestionRun"> | string | null
+  leaseToken?: Prisma.StringNullableFilter<"IngestionRun"> | string | null
+  lastHeartbeatAt?: Prisma.DateTimeNullableFilter<"IngestionRun"> | Date | string | null
+  leaseExpiresAt?: Prisma.DateTimeNullableFilter<"IngestionRun"> | Date | string | null
+  recoveredAt?: Prisma.DateTimeNullableFilter<"IngestionRun"> | Date | string | null
+  recoveryReason?: Prisma.StringNullableFilter<"IngestionRun"> | string | null
   createdAt?: Prisma.DateTimeFilter<"IngestionRun"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"IngestionRun"> | Date | string
   source?: Prisma.XOR<Prisma.SourceDefinitionScalarRelationFilter, Prisma.SourceDefinitionWhereInput>
@@ -400,6 +460,12 @@ export type IngestionRunOrderByWithAggregationInput = {
   invalidCount?: Prisma.SortOrder
   errorCode?: Prisma.SortOrderInput | Prisma.SortOrder
   errorSummary?: Prisma.SortOrderInput | Prisma.SortOrder
+  leaseOwnerId?: Prisma.SortOrderInput | Prisma.SortOrder
+  leaseToken?: Prisma.SortOrderInput | Prisma.SortOrder
+  lastHeartbeatAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  leaseExpiresAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  recoveredAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  recoveryReason?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   _count?: Prisma.IngestionRunCountOrderByAggregateInput
@@ -428,6 +494,12 @@ export type IngestionRunScalarWhereWithAggregatesInput = {
   invalidCount?: Prisma.IntWithAggregatesFilter<"IngestionRun"> | number
   errorCode?: Prisma.StringNullableWithAggregatesFilter<"IngestionRun"> | string | null
   errorSummary?: Prisma.StringNullableWithAggregatesFilter<"IngestionRun"> | string | null
+  leaseOwnerId?: Prisma.StringNullableWithAggregatesFilter<"IngestionRun"> | string | null
+  leaseToken?: Prisma.StringNullableWithAggregatesFilter<"IngestionRun"> | string | null
+  lastHeartbeatAt?: Prisma.DateTimeNullableWithAggregatesFilter<"IngestionRun"> | Date | string | null
+  leaseExpiresAt?: Prisma.DateTimeNullableWithAggregatesFilter<"IngestionRun"> | Date | string | null
+  recoveredAt?: Prisma.DateTimeNullableWithAggregatesFilter<"IngestionRun"> | Date | string | null
+  recoveryReason?: Prisma.StringNullableWithAggregatesFilter<"IngestionRun"> | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"IngestionRun"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"IngestionRun"> | Date | string
 }
@@ -447,6 +519,12 @@ export type IngestionRunCreateInput = {
   invalidCount?: number
   errorCode?: string | null
   errorSummary?: string | null
+  leaseOwnerId?: string | null
+  leaseToken?: string | null
+  lastHeartbeatAt?: Date | string | null
+  leaseExpiresAt?: Date | string | null
+  recoveredAt?: Date | string | null
+  recoveryReason?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   source: Prisma.SourceDefinitionCreateNestedOneWithoutIngestionRunsInput
@@ -468,6 +546,12 @@ export type IngestionRunUncheckedCreateInput = {
   invalidCount?: number
   errorCode?: string | null
   errorSummary?: string | null
+  leaseOwnerId?: string | null
+  leaseToken?: string | null
+  lastHeartbeatAt?: Date | string | null
+  leaseExpiresAt?: Date | string | null
+  recoveredAt?: Date | string | null
+  recoveryReason?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -487,6 +571,12 @@ export type IngestionRunUpdateInput = {
   invalidCount?: Prisma.IntFieldUpdateOperationsInput | number
   errorCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   errorSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  leaseOwnerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  leaseToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastHeartbeatAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  leaseExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  recoveredAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  recoveryReason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   source?: Prisma.SourceDefinitionUpdateOneRequiredWithoutIngestionRunsNestedInput
@@ -508,6 +598,12 @@ export type IngestionRunUncheckedUpdateInput = {
   invalidCount?: Prisma.IntFieldUpdateOperationsInput | number
   errorCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   errorSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  leaseOwnerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  leaseToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastHeartbeatAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  leaseExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  recoveredAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  recoveryReason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -528,6 +624,12 @@ export type IngestionRunCreateManyInput = {
   invalidCount?: number
   errorCode?: string | null
   errorSummary?: string | null
+  leaseOwnerId?: string | null
+  leaseToken?: string | null
+  lastHeartbeatAt?: Date | string | null
+  leaseExpiresAt?: Date | string | null
+  recoveredAt?: Date | string | null
+  recoveryReason?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -547,6 +649,12 @@ export type IngestionRunUpdateManyMutationInput = {
   invalidCount?: Prisma.IntFieldUpdateOperationsInput | number
   errorCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   errorSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  leaseOwnerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  leaseToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastHeartbeatAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  leaseExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  recoveredAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  recoveryReason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -567,6 +675,12 @@ export type IngestionRunUncheckedUpdateManyInput = {
   invalidCount?: Prisma.IntFieldUpdateOperationsInput | number
   errorCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   errorSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  leaseOwnerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  leaseToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastHeartbeatAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  leaseExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  recoveredAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  recoveryReason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -597,6 +711,12 @@ export type IngestionRunCountOrderByAggregateInput = {
   invalidCount?: Prisma.SortOrder
   errorCode?: Prisma.SortOrder
   errorSummary?: Prisma.SortOrder
+  leaseOwnerId?: Prisma.SortOrder
+  leaseToken?: Prisma.SortOrder
+  lastHeartbeatAt?: Prisma.SortOrder
+  leaseExpiresAt?: Prisma.SortOrder
+  recoveredAt?: Prisma.SortOrder
+  recoveryReason?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -627,6 +747,12 @@ export type IngestionRunMaxOrderByAggregateInput = {
   invalidCount?: Prisma.SortOrder
   errorCode?: Prisma.SortOrder
   errorSummary?: Prisma.SortOrder
+  leaseOwnerId?: Prisma.SortOrder
+  leaseToken?: Prisma.SortOrder
+  lastHeartbeatAt?: Prisma.SortOrder
+  leaseExpiresAt?: Prisma.SortOrder
+  recoveredAt?: Prisma.SortOrder
+  recoveryReason?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -647,6 +773,12 @@ export type IngestionRunMinOrderByAggregateInput = {
   invalidCount?: Prisma.SortOrder
   errorCode?: Prisma.SortOrder
   errorSummary?: Prisma.SortOrder
+  leaseOwnerId?: Prisma.SortOrder
+  leaseToken?: Prisma.SortOrder
+  lastHeartbeatAt?: Prisma.SortOrder
+  leaseExpiresAt?: Prisma.SortOrder
+  recoveredAt?: Prisma.SortOrder
+  recoveryReason?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -722,6 +854,12 @@ export type IngestionRunCreateWithoutSourceInput = {
   invalidCount?: number
   errorCode?: string | null
   errorSummary?: string | null
+  leaseOwnerId?: string | null
+  leaseToken?: string | null
+  lastHeartbeatAt?: Date | string | null
+  leaseExpiresAt?: Date | string | null
+  recoveredAt?: Date | string | null
+  recoveryReason?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -741,6 +879,12 @@ export type IngestionRunUncheckedCreateWithoutSourceInput = {
   invalidCount?: number
   errorCode?: string | null
   errorSummary?: string | null
+  leaseOwnerId?: string | null
+  leaseToken?: string | null
+  lastHeartbeatAt?: Date | string | null
+  leaseExpiresAt?: Date | string | null
+  recoveredAt?: Date | string | null
+  recoveryReason?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -790,6 +934,12 @@ export type IngestionRunScalarWhereInput = {
   invalidCount?: Prisma.IntFilter<"IngestionRun"> | number
   errorCode?: Prisma.StringNullableFilter<"IngestionRun"> | string | null
   errorSummary?: Prisma.StringNullableFilter<"IngestionRun"> | string | null
+  leaseOwnerId?: Prisma.StringNullableFilter<"IngestionRun"> | string | null
+  leaseToken?: Prisma.StringNullableFilter<"IngestionRun"> | string | null
+  lastHeartbeatAt?: Prisma.DateTimeNullableFilter<"IngestionRun"> | Date | string | null
+  leaseExpiresAt?: Prisma.DateTimeNullableFilter<"IngestionRun"> | Date | string | null
+  recoveredAt?: Prisma.DateTimeNullableFilter<"IngestionRun"> | Date | string | null
+  recoveryReason?: Prisma.StringNullableFilter<"IngestionRun"> | string | null
   createdAt?: Prisma.DateTimeFilter<"IngestionRun"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"IngestionRun"> | Date | string
 }
@@ -809,6 +959,12 @@ export type IngestionRunCreateManySourceInput = {
   invalidCount?: number
   errorCode?: string | null
   errorSummary?: string | null
+  leaseOwnerId?: string | null
+  leaseToken?: string | null
+  lastHeartbeatAt?: Date | string | null
+  leaseExpiresAt?: Date | string | null
+  recoveredAt?: Date | string | null
+  recoveryReason?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -828,6 +984,12 @@ export type IngestionRunUpdateWithoutSourceInput = {
   invalidCount?: Prisma.IntFieldUpdateOperationsInput | number
   errorCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   errorSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  leaseOwnerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  leaseToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastHeartbeatAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  leaseExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  recoveredAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  recoveryReason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -847,6 +1009,12 @@ export type IngestionRunUncheckedUpdateWithoutSourceInput = {
   invalidCount?: Prisma.IntFieldUpdateOperationsInput | number
   errorCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   errorSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  leaseOwnerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  leaseToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastHeartbeatAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  leaseExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  recoveredAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  recoveryReason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -866,6 +1034,12 @@ export type IngestionRunUncheckedUpdateManyWithoutSourceInput = {
   invalidCount?: Prisma.IntFieldUpdateOperationsInput | number
   errorCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   errorSummary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  leaseOwnerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  leaseToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastHeartbeatAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  leaseExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  recoveredAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  recoveryReason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -888,6 +1062,12 @@ export type IngestionRunSelect<ExtArgs extends runtime.Types.Extensions.Internal
   invalidCount?: boolean
   errorCode?: boolean
   errorSummary?: boolean
+  leaseOwnerId?: boolean
+  leaseToken?: boolean
+  lastHeartbeatAt?: boolean
+  leaseExpiresAt?: boolean
+  recoveredAt?: boolean
+  recoveryReason?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   source?: boolean | Prisma.SourceDefinitionDefaultArgs<ExtArgs>
@@ -909,6 +1089,12 @@ export type IngestionRunSelectCreateManyAndReturn<ExtArgs extends runtime.Types.
   invalidCount?: boolean
   errorCode?: boolean
   errorSummary?: boolean
+  leaseOwnerId?: boolean
+  leaseToken?: boolean
+  lastHeartbeatAt?: boolean
+  leaseExpiresAt?: boolean
+  recoveredAt?: boolean
+  recoveryReason?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   source?: boolean | Prisma.SourceDefinitionDefaultArgs<ExtArgs>
@@ -930,6 +1116,12 @@ export type IngestionRunSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.
   invalidCount?: boolean
   errorCode?: boolean
   errorSummary?: boolean
+  leaseOwnerId?: boolean
+  leaseToken?: boolean
+  lastHeartbeatAt?: boolean
+  leaseExpiresAt?: boolean
+  recoveredAt?: boolean
+  recoveryReason?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   source?: boolean | Prisma.SourceDefinitionDefaultArgs<ExtArgs>
@@ -951,11 +1143,17 @@ export type IngestionRunSelectScalar = {
   invalidCount?: boolean
   errorCode?: boolean
   errorSummary?: boolean
+  leaseOwnerId?: boolean
+  leaseToken?: boolean
+  lastHeartbeatAt?: boolean
+  leaseExpiresAt?: boolean
+  recoveredAt?: boolean
+  recoveryReason?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }
 
-export type IngestionRunOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "sourceId" | "startedAt" | "finishedAt" | "durationMs" | "status" | "completedCompletely" | "fetchedCount" | "createdCount" | "updatedCount" | "skippedCount" | "failedCount" | "invalidCount" | "errorCode" | "errorSummary" | "createdAt" | "updatedAt", ExtArgs["result"]["ingestionRun"]>
+export type IngestionRunOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "sourceId" | "startedAt" | "finishedAt" | "durationMs" | "status" | "completedCompletely" | "fetchedCount" | "createdCount" | "updatedCount" | "skippedCount" | "failedCount" | "invalidCount" | "errorCode" | "errorSummary" | "leaseOwnerId" | "leaseToken" | "lastHeartbeatAt" | "leaseExpiresAt" | "recoveredAt" | "recoveryReason" | "createdAt" | "updatedAt", ExtArgs["result"]["ingestionRun"]>
 export type IngestionRunInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   source?: boolean | Prisma.SourceDefinitionDefaultArgs<ExtArgs>
 }
@@ -987,6 +1185,12 @@ export type $IngestionRunPayload<ExtArgs extends runtime.Types.Extensions.Intern
     invalidCount: number
     errorCode: string | null
     errorSummary: string | null
+    leaseOwnerId: string | null
+    leaseToken: string | null
+    lastHeartbeatAt: Date | null
+    leaseExpiresAt: Date | null
+    recoveredAt: Date | null
+    recoveryReason: string | null
     createdAt: Date
     updatedAt: Date
   }, ExtArgs["result"]["ingestionRun"]>
@@ -1428,6 +1632,12 @@ export interface IngestionRunFieldRefs {
   readonly invalidCount: Prisma.FieldRef<"IngestionRun", 'Int'>
   readonly errorCode: Prisma.FieldRef<"IngestionRun", 'String'>
   readonly errorSummary: Prisma.FieldRef<"IngestionRun", 'String'>
+  readonly leaseOwnerId: Prisma.FieldRef<"IngestionRun", 'String'>
+  readonly leaseToken: Prisma.FieldRef<"IngestionRun", 'String'>
+  readonly lastHeartbeatAt: Prisma.FieldRef<"IngestionRun", 'DateTime'>
+  readonly leaseExpiresAt: Prisma.FieldRef<"IngestionRun", 'DateTime'>
+  readonly recoveredAt: Prisma.FieldRef<"IngestionRun", 'DateTime'>
+  readonly recoveryReason: Prisma.FieldRef<"IngestionRun", 'String'>
   readonly createdAt: Prisma.FieldRef<"IngestionRun", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"IngestionRun", 'DateTime'>
 }

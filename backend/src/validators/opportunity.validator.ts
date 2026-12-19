@@ -275,6 +275,23 @@ export const retrySourceIngestionInputSchema = z
   })
   .strict();
 
+export const sourceRecoveryQuerySchema = z
+  .object({
+    staleThresholdMinutes: z.coerce.number().int().min(1).max(24 * 60).default(30),
+  })
+  .strict();
+
+export const recoverSourceIngestionInputSchema = z
+  .object({
+    runId: z.string().trim().min(1).max(120).optional(),
+    reason: z
+      .preprocess(emptyStringToNull, z.string().trim().min(1).max(500).nullable())
+      .optional()
+      .default(null),
+    staleThresholdMinutes: z.coerce.number().int().min(1).max(24 * 60).default(30),
+  })
+  .strict();
+
 export type CreateSourceDefinitionInput = z.infer<typeof createSourceDefinitionSchema>;
 export type NormalizedOpportunityInput = z.infer<typeof normalizedOpportunityInputSchema>;
 export type ListOpportunitiesQuery = z.infer<typeof listOpportunitiesQuerySchema>;
@@ -285,3 +302,5 @@ export type SourceHealthQuery = z.infer<typeof sourceHealthQuerySchema>;
 export type SourceHealthOverviewQuery = z.infer<typeof sourceHealthOverviewQuerySchema>;
 export type StaleRunsQuery = z.infer<typeof staleRunsQuerySchema>;
 export type RetrySourceIngestionInput = z.infer<typeof retrySourceIngestionInputSchema>;
+export type SourceRecoveryQuery = z.infer<typeof sourceRecoveryQuerySchema>;
+export type RecoverSourceIngestionInput = z.infer<typeof recoverSourceIngestionInputSchema>;

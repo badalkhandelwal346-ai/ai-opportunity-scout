@@ -16,6 +16,7 @@ import {
 import {
   claimSourceExecution,
   failUnstartedClaimedRun,
+  isIngestionLeaseLostError,
 } from './sourceExecutionCoordinator.js';
 import type {
   AdapterExecutionContext,
@@ -60,6 +61,11 @@ export interface RunSingleSourceOptions {
   missingThreshold?: number;
   httpClient?: IngestionHttpClientLike;
   preclaimedRunId?: string;
+  preclaimedLeaseToken?: string;
+  leaseOwnerId?: string;
+  leaseDurationMs?: number;
+  heartbeatIntervalMs?: number;
+  enableHeartbeat?: boolean;
 }
 
 export interface RunBatchIngestionOptions {
@@ -73,6 +79,10 @@ export interface RunBatchIngestionOptions {
   signal?: AbortSignal;
   missingThreshold?: number;
   httpClient?: IngestionHttpClientLike;
+  leaseOwnerId?: string;
+  leaseDurationMs?: number;
+  heartbeatIntervalMs?: number;
+  enableHeartbeat?: boolean;
 }
 
 export type SourceOrchestrationStatus =
@@ -246,6 +256,11 @@ export class SourceIngestionOrchestrator {
       missingThreshold: options.missingThreshold,
       httpClient: options.httpClient ?? this.sharedHttpClient,
       preclaimedRunId: options.preclaimedRunId,
+      preclaimedLeaseToken: options.preclaimedLeaseToken,
+      leaseOwnerId: options.leaseOwnerId,
+      leaseDurationMs: options.leaseDurationMs,
+      heartbeatIntervalMs: options.heartbeatIntervalMs,
+      enableHeartbeat: options.enableHeartbeat,
     });
   }
 
@@ -331,6 +346,10 @@ export class SourceIngestionOrchestrator {
           signal: options.signal,
           missingThreshold: options.missingThreshold,
           httpClient,
+          leaseOwnerId: options.leaseOwnerId,
+          leaseDurationMs: options.leaseDurationMs,
+          heartbeatIntervalMs: options.heartbeatIntervalMs,
+          enableHeartbeat: options.enableHeartbeat,
         }),
     );
 
@@ -369,6 +388,11 @@ export class SourceIngestionOrchestrator {
       missingThreshold?: number;
       httpClient: IngestionHttpClientLike;
       preclaimedRunId?: string;
+      preclaimedLeaseToken?: string;
+      leaseOwnerId?: string;
+      leaseDurationMs?: number;
+      heartbeatIntervalMs?: number;
+      enableHeartbeat?: boolean;
     },
   ): Promise<SourceExecutionOutcome> {
     const startedAt = new Date();
@@ -410,7 +434,10 @@ export class SourceIngestionOrchestrator {
       this.activeSourceIds.add(source.id);
     }
 
-    try {
+    const prepareAdapterAndMetadata = (): {
+      adapter: OpportunitySourceAdapter<unknown>;
+      preparedMetadata: SourceMetadata;
+    } => {
       const metadata = toSourceMetadata(source);
       const adapter = this.registry.resolve(metadata.provider);
 
@@ -432,7 +459,12 @@ export class SourceIngestionOrchestrator {
             }
           : metadata;
 
+      return { adapter, preparedMetadata };
+    };
+
+    try {
       if (runtime.dryRun) {
+        prepareAdapterAndMetadata();
         return {
           sourceId: source.id,
           sourceKey: source.sourceKey,
@@ -449,10 +481,17 @@ export class SourceIngestionOrchestrator {
         };
       }
 
+      let prepared: {
+        adapter: OpportunitySourceAdapter<unknown>;
+        preparedMetadata: SourceMetadata;
+      };
       let preclaimedRunId = runtime.preclaimedRunId;
+      let preclaimedLeaseToken = runtime.preclaimedLeaseToken;
       let ownClaimedStartedAt: Date | null = null;
 
-      if (!preclaimedRunId) {
+      if (preclaimedRunId) {
+        prepared = prepareAdapterAndMetadata();
+      } else {
         try {
           const claim = await claimSourceExecution({
             sourceId: source.id,
@@ -460,8 +499,14 @@ export class SourceIngestionOrchestrator {
             db: runtime.db,
             startedAt: runtime.now,
             now: runtime.now,
+            leaseOwnerId: runtime.leaseOwnerId,
+            leaseDurationMs: runtime.leaseDurationMs,
+            heartbeatIntervalMs: runtime.heartbeatIntervalMs,
+            afterActiveRunCheck: async () => prepareAdapterAndMetadata(),
           });
+          prepared = claim.extra;
           preclaimedRunId = claim.claimedRun?.id;
+          preclaimedLeaseToken = claim.claimedRun?.leaseToken;
           ownClaimedStartedAt = claim.claimedRun?.startedAt ?? runtime.now;
         } catch (claimError) {
           if (
@@ -493,8 +538,8 @@ export class SourceIngestionOrchestrator {
       let summary: SourceIngestionSummary;
       try {
         summary = await this.executeAdapterFn(
-          adapter,
-          preparedMetadata,
+          prepared.adapter,
+          prepared.preparedMetadata,
           {
             httpClient: runtime.httpClient,
             now: runtime.now,
@@ -505,12 +550,29 @@ export class SourceIngestionOrchestrator {
             now: runtime.now,
             missingThreshold: runtime.missingThreshold,
             ...(preclaimedRunId ? { preclaimedRunId } : {}),
+            ...(preclaimedLeaseToken ? { preclaimedLeaseToken } : {}),
+            ...(runtime.leaseOwnerId ? { leaseOwnerId: runtime.leaseOwnerId } : {}),
+            ...(runtime.leaseDurationMs !== undefined
+              ? { leaseDurationMs: runtime.leaseDurationMs }
+              : {}),
+            ...(runtime.heartbeatIntervalMs !== undefined
+              ? { heartbeatIntervalMs: runtime.heartbeatIntervalMs }
+              : {}),
+            ...(runtime.enableHeartbeat !== undefined
+              ? { enableHeartbeat: runtime.enableHeartbeat }
+              : {}),
           },
         );
       } catch (execError) {
-        if (!runtime.preclaimedRunId && preclaimedRunId && ownClaimedStartedAt) {
+        if (
+          !isIngestionLeaseLostError(execError) &&
+          !runtime.preclaimedRunId &&
+          preclaimedRunId &&
+          ownClaimedStartedAt
+        ) {
           await failUnstartedClaimedRun(runtime.db, preclaimedRunId, {
             startedAt: ownClaimedStartedAt,
+            leaseToken: preclaimedLeaseToken,
             error: execError,
             errorCode: 'EXECUTION_DISPATCH_FAILED',
             fallbackMessage: 'Source adapter execution failed before completion.',

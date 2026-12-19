@@ -23,6 +23,11 @@ export interface SafeIngestionRunRecord {
   invalidCount: number;
   errorCode: string | null;
   errorSummary: string | null;
+  leaseOwnerId: string | null;
+  lastHeartbeatAt: Date | null;
+  leaseExpiresAt: Date | null;
+  recoveredAt: Date | null;
+  recoveryReason: string | null;
 }
 
 export interface ListSourceIngestionRunsResult {
@@ -60,6 +65,12 @@ export function toSafeIngestionRunRecord(run: IngestionRun): SafeIngestionRunRec
     invalidCount: run.invalidCount,
     errorCode: run.errorCode ?? null,
     errorSummary: run.errorSummary ? sanitizeIngestionErrorMessage(run.errorSummary) : null,
+    // Intentionally omit `leaseToken`: fencing tokens must never be exposed outside DB workers.
+    leaseOwnerId: run.leaseOwnerId ?? null,
+    lastHeartbeatAt: run.lastHeartbeatAt ?? null,
+    leaseExpiresAt: run.leaseExpiresAt ?? null,
+    recoveredAt: run.recoveredAt ?? null,
+    recoveryReason: run.recoveryReason ? sanitizeIngestionErrorMessage(run.recoveryReason) : null,
   };
 }
 

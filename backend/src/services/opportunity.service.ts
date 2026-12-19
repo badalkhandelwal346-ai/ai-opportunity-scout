@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { prisma } from '../config/prisma.js';
 import { Prisma, type PrismaClient } from '../generated/prisma/client.js';
 import { sanitizeIngestionErrorMessage } from '../ingestion/runErrors.js';
-import { BadRequestError, NotFoundError } from '../utils/appError.js';
+import { BadRequestError, ConflictError, NotFoundError } from '../utils/appError.js';
 import {
   areOpportunitiesCompatible,
   buildCollisionFallbackDedupeKey,
@@ -608,6 +608,7 @@ export interface ReconcileSourceRunInput {
   missingThreshold?: number;
   now?: Date;
   finishedAt?: Date;
+  leaseToken?: string | null;
 }
 
 /**
@@ -646,7 +647,7 @@ export async function reconcileSourceRunCompletion(
 
     const existingRun = await tx.ingestionRun.findUnique({
       where: { id: input.runId },
-      select: { id: true, sourceId: true, startedAt: true },
+      select: { id: true, sourceId: true, startedAt: true, status: true, leaseToken: true },
     });
 
     if (!existingRun) {
@@ -663,6 +664,16 @@ export async function reconcileSourceRunCompletion(
       );
     }
 
+    if (
+      existingRun.status !== 'RUNNING' ||
+      (input.leaseToken !== undefined && existingRun.leaseToken !== input.leaseToken)
+    ) {
+      throw new ConflictError(
+        `Execution lease is no longer active for IngestionRun "${input.runId}" (current status: "${existingRun.status}").`,
+        'INGESTION_LEASE_LOST',
+      );
+    }
+
     const effectiveFinishedAt =
       finishedAt.getTime() < existingRun.startedAt.getTime()
         ? existingRun.startedAt
@@ -672,23 +683,45 @@ export async function reconcileSourceRunCompletion(
       input.durationMs ?? effectiveFinishedAt.getTime() - existingRun.startedAt.getTime(),
     );
 
-    const updatedRun = await tx.ingestionRun.update({
-      where: { id: input.runId },
-      data: {
-        finishedAt: effectiveFinishedAt,
-        durationMs: computedDurationMs,
-        status: input.status,
-        completedCompletely: isCompleteSuccess,
-        fetchedCount: Math.max(0, input.fetchedCount),
-        createdCount: Math.max(0, input.createdCount),
-        updatedCount: Math.max(0, input.updatedCount),
-        skippedCount: Math.max(0, input.skippedCount),
-        failedCount: Math.max(0, input.failedCount),
-        invalidCount: Math.max(0, input.invalidCount ?? 0),
-        errorCode: normalizedErrorCode,
-        errorSummary: sanitizedErrorSummary,
-      },
-    });
+    let updatedRun;
+    try {
+      updatedRun = await tx.ingestionRun.update({
+        where: {
+          id: input.runId,
+          sourceId: input.sourceId,
+          status: 'RUNNING',
+          ...(input.leaseToken !== undefined ? { leaseToken: input.leaseToken } : {}),
+        },
+        data: {
+          finishedAt: effectiveFinishedAt,
+          durationMs: computedDurationMs,
+          status: input.status,
+          completedCompletely: isCompleteSuccess,
+          fetchedCount: Math.max(0, input.fetchedCount),
+          createdCount: Math.max(0, input.createdCount),
+          updatedCount: Math.max(0, input.updatedCount),
+          skippedCount: Math.max(0, input.skippedCount),
+          failedCount: Math.max(0, input.failedCount),
+          invalidCount: Math.max(0, input.invalidCount ?? 0),
+          errorCode: normalizedErrorCode,
+          errorSummary: sanitizedErrorSummary,
+          leaseToken: null,
+        },
+      });
+    } catch (updateError) {
+      if (
+        typeof updateError === 'object' &&
+        updateError !== null &&
+        'code' in updateError &&
+        (updateError as { code?: unknown }).code === 'P2025'
+      ) {
+        throw new ConflictError(
+          `Execution lease lost before finalizing IngestionRun "${input.runId}".`,
+          'INGESTION_LEASE_LOST',
+        );
+      }
+      throw updateError;
+    }
 
     const sourceLastErrorSummary = sanitizedErrorSummary
       ? sanitizedErrorSummary

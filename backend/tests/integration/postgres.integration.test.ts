@@ -15,7 +15,10 @@ import {
   createAdapterRegistry,
   DEFAULT_ADAPTER_REGISTRATIONS,
 } from '../../src/ingestion/registry/adapterRegistry.js';
-import { claimSourceExecution } from '../../src/ingestion/sourceExecutionCoordinator.js';
+import {
+  claimSourceExecution,
+  recoverAbandonedRunsForSource,
+} from '../../src/ingestion/sourceExecutionCoordinator.js';
 import type {
   AdapterFetchResult,
   IngestionHttpClientLike,
@@ -24,6 +27,7 @@ import type {
 import { createAdminRetryRateLimiter } from '../../src/routes/ingestionAdmin.routes.js';
 import {
   detectStaleIngestionRuns,
+  recoverAbandonedSourceExecution,
   retrySourceIngestion,
 } from '../../src/services/ingestionObservability.service.js';
 import { getSourceIngestionRunById } from '../../src/services/ingestionRun.service.js';
@@ -3093,6 +3097,680 @@ describe('M3.6.4.0 — Real PostgreSQL Integration Suite (Isolated Neon Test Bra
       expect(
         await testDb.ingestionRun.count({ where: { sourceId: source.id, status: 'SUCCESS' } }),
       ).toBe(1);
+    } finally {
+      await cleanupExactRecords(testDb, tracker);
+    }
+  });
+
+  it('P1. Active heartbeat in PostgreSQL: periodic heartbeat extends leaseExpiresAt, blocks second worker, and refuses premature recovery', async () => {
+    const tracker = createTracker();
+    const tag = makeUniqueRunTag('hb-live');
+
+    try {
+      const source = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: tag,
+          name: `Heartbeat Live ${tag}`,
+          provider: 'GREENHOUSE',
+          enabled: true,
+          config: { boardSlug: tag },
+        },
+        testDb,
+      );
+      tracker.sourceIds.add(source.id);
+      mergeTracker(globalTracker, tracker);
+
+      let releaseFetch!: () => void;
+      const fetchGate = new Promise<void>((resolve) => {
+        releaseFetch = resolve;
+      });
+      let notifyStarted!: () => void;
+      const fetchStarted = new Promise<void>((resolve) => {
+        notifyStarted = resolve;
+      });
+
+      const slowAdapter: OpportunitySourceAdapter<{ id: string }> = {
+        provider: 'GREENHOUSE',
+        async fetchPublishedRecords() {
+          notifyStarted();
+          await fetchGate;
+          return { items: [], completedCompletely: true, fetchedCount: 0 };
+        },
+        extractExternalId: (r) => r.id,
+        normalizeRecord: (r) => ({ kind: 'filtered', externalId: r.id, reason: 'none' }),
+      };
+
+      const registry = createAdapterRegistry(
+        DEFAULT_ADAPTER_REGISTRATIONS.map((reg) =>
+          reg.provider === 'GREENHOUSE'
+            ? { ...reg, adapter: slowAdapter as OpportunitySourceAdapter<unknown> }
+            : reg,
+        ),
+      );
+      const worker1 = createSourceIngestionOrchestrator({
+        db: testDb,
+        registry,
+        httpClient: createNoExternalNetworkHttpClient(),
+        activeSourceIds: new Set(),
+      });
+      const worker2 = createSourceIngestionOrchestrator({
+        db: testDb,
+        registry,
+        httpClient: createNoExternalNetworkHttpClient(),
+        activeSourceIds: new Set(),
+      });
+
+      const run1Promise = worker1.runSourceById(source.id, {
+        db: testDb,
+        leaseOwnerId: `worker-live-${tag}`,
+        leaseDurationMs: 2500,
+        heartbeatIntervalMs: 300,
+      });
+
+      await fetchStarted;
+      const initialRow = await testDb.ingestionRun.findFirst({
+        where: { sourceId: source.id, status: 'RUNNING' },
+      });
+      expect(initialRow).not.toBeNull();
+      expect(initialRow?.leaseOwnerId).toBe(`worker-live-${tag}`);
+
+      // Wait until at least one real heartbeat DB update extends lastHeartbeatAt > startedAt
+      let renewedRow = initialRow!;
+      const deadlineMs = Date.now() + 5000;
+      while (Date.now() < deadlineMs) {
+        const latest = await testDb.ingestionRun.findUnique({ where: { id: initialRow!.id } });
+        if (latest?.lastHeartbeatAt && latest.lastHeartbeatAt.getTime() > initialRow!.startedAt.getTime()) {
+          renewedRow = latest;
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      expect(renewedRow.lastHeartbeatAt!.getTime()).toBeGreaterThan(initialRow!.startedAt.getTime());
+      expect(renewedRow.leaseExpiresAt!.getTime()).toBeGreaterThan(initialRow!.leaseExpiresAt!.getTime());
+
+      // Active heartbeat prevents premature stale detection and refuses recovery (409)
+      const stale = await detectStaleIngestionRuns({ sourceId: source.id }, testDb);
+      expect(stale.totalStaleCount).toBe(0);
+
+      await expect(
+        recoverAbandonedSourceExecution(source.id, {}, { db: testDb }),
+      ).rejects.toMatchObject({ statusCode: 409, code: 'RUN_LEASE_STILL_ACTIVE' });
+
+      // Second independent worker cannot start during active lease
+      const blockedWorker2 = await worker2.runSourceById(source.id, { db: testDb });
+      expect(blockedWorker2.status).toBe('SKIPPED_ALREADY_RUNNING');
+      expect(blockedWorker2.errorCode).toBe('SOURCE_INGESTION_IN_PROGRESS');
+
+      releaseFetch();
+      const completed = await run1Promise;
+      expect(completed.status).toBe('SUCCESS');
+      const finalRow = await testDb.ingestionRun.findUnique({ where: { id: initialRow!.id } });
+      expect(finalRow?.status).toBe('SUCCESS');
+      expect(finalRow?.leaseToken).toBeNull();
+    } finally {
+      await cleanupExactRecords(testDb, tracker);
+    }
+  });
+
+  it('P2. Expired lease detection & admin recovery API in PostgreSQL: preserves history and unblocks subsequent execution', async () => {
+    const tracker = createTracker();
+    const tag = makeUniqueRunTag('exp-rec');
+    const adminEmail = `rec-admin-${tag}@example.com`;
+
+    try {
+      const source = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: tag,
+          name: `Expired Recovery ${tag}`,
+          provider: 'GREENHOUSE',
+          enabled: true,
+          config: { boardSlug: tag },
+        },
+        testDb,
+      );
+      tracker.sourceIds.add(source.id);
+
+      const seededOpp = await upsertOpportunityFromSource(
+        {
+          sourceId: source.id,
+          externalId: `hist-${tag}`,
+          ...makeCandidate(tag, `hist-${tag}`, `Historical Opportunity ${tag}`),
+        },
+        testDb,
+      );
+      tracker.opportunityIds.add(seededOpp.opportunity.id);
+
+      const historicalSuccess = await testDb.ingestionRun.create({
+        data: {
+          sourceId: source.id,
+          startedAt: new Date(Date.now() - 2 * 3_600_000),
+          finishedAt: new Date(Date.now() - 2 * 3_600_000 + 30_000),
+          durationMs: 30_000,
+          status: 'SUCCESS',
+          completedCompletely: true,
+          fetchedCount: 1,
+          createdCount: 1,
+        },
+      });
+      const abandonedRun = await testDb.ingestionRun.create({
+        data: {
+          sourceId: source.id,
+          startedAt: new Date(Date.now() - 120_000),
+          status: 'RUNNING',
+          completedCompletely: false,
+          fetchedCount: 2,
+          createdCount: 0,
+          leaseOwnerId: `crashed-worker-${tag}`,
+          leaseToken: `dead-token-${tag}`,
+          lastHeartbeatAt: new Date(Date.now() - 90_000),
+          leaseExpiresAt: new Date(Date.now() - 10_000),
+        },
+      });
+      tracker.runIds.add(historicalSuccess.id);
+      tracker.runIds.add(abandonedRun.id);
+
+      const okAdapter: OpportunitySourceAdapter<{ id: string }> = {
+        provider: 'GREENHOUSE',
+        async fetchPublishedRecords() {
+          return {
+            items: [{ id: `hist-${tag}` }],
+            completedCompletely: true,
+            fetchedCount: 1,
+          };
+        },
+        extractExternalId: (r) => r.id,
+        normalizeRecord: (r) => ({
+          kind: 'opportunity',
+          externalId: r.id,
+          input: makeCandidate(tag, r.id, `Historical Opportunity ${tag}`),
+        }),
+      };
+      const orchestrator = createSourceIngestionOrchestrator({
+        db: testDb,
+        registry: createAdapterRegistry(
+          DEFAULT_ADAPTER_REGISTRATIONS.map((reg) =>
+            reg.provider === 'GREENHOUSE'
+              ? { ...reg, adapter: okAdapter as OpportunitySourceAdapter<unknown> }
+              : reg,
+          ),
+        ),
+        httpClient: createNoExternalNetworkHttpClient(),
+        activeSourceIds: new Set(),
+      });
+
+      const app = createApp({
+        db: testDb,
+        frontendUrl: FRONTEND_ORIGIN,
+        jwtSecret: TEST_JWT_SECRET,
+        jwtExpiresIn: '1h',
+        adminEmails: [adminEmail],
+        ingestionOrchestrator: orchestrator,
+        authRateLimiter: createNoopLimiter(),
+        registerRateLimiter: createNoopLimiter(),
+        loginRateLimiter: createNoopLimiter(),
+        adminRetryRateLimiter: createNoopLimiter(),
+      });
+
+      const { cookie: adminCookie } = await registerUserAndGetCookie(
+        app,
+        adminEmail,
+        'Recovery Admin',
+        tracker,
+      );
+      mergeTracker(globalTracker, tracker);
+
+      // Expired lease is detected immediately even though startedAt was only 2m ago (< 30m)
+      const inspectRes = await request(app)
+        .get(`/api/v1/admin/ingestion/sources/${source.id}/recovery`)
+        .set('Cookie', adminCookie);
+      expect(inspectRes.status).toBe(200);
+      expect(inspectRes.body.data.canRecover).toBe(true);
+      expect(inspectRes.body.data.abandonedExecutions[0].runId).toBe(abandonedRun.id);
+      expect(inspectRes.body.data.abandonedExecutions[0].executionState).toBe('EXPIRED_LEASE');
+      expect(JSON.stringify(inspectRes.body)).not.toContain(`dead-token-${tag}`);
+
+      const recoverRes = await request(app)
+        .post(`/api/v1/admin/ingestion/sources/${source.id}/recover`)
+        .set('Origin', FRONTEND_ORIGIN)
+        .set('Cookie', adminCookie)
+        .send({ reason: 'Confirmed pod OOMKilled' });
+      expect(recoverRes.status).toBe(200);
+      expect(recoverRes.body.data.recoveredCount).toBe(1);
+      expect(recoverRes.body.data.recoveredRuns[0].id).toBe(abandonedRun.id);
+      expect(recoverRes.body.data.recoveredRuns[0].status).toBe('FAILED');
+      expect(recoverRes.body.data.recoveredRuns[0].errorCode).toBe('EXECUTION_LEASE_EXPIRED');
+
+      // Recovery did not delete historical runs or opportunities
+      expect(await testDb.ingestionRun.findUnique({ where: { id: historicalSuccess.id } })).not.toBeNull();
+      expect(await testDb.opportunity.findUnique({ where: { id: seededOpp.opportunity.id } })).not.toBeNull();
+      const recoveredDbRow = await testDb.ingestionRun.findUnique({ where: { id: abandonedRun.id } });
+      expect(recoveredDbRow?.status).toBe('FAILED');
+      expect(recoveredDbRow?.leaseToken).toBeNull();
+      expect(recoveredDbRow?.recoveredAt).not.toBeNull();
+
+      // Next execution succeeds cleanly
+      const nextOutcome = await orchestrator.runSourceById(source.id, { db: testDb });
+      expect(nextOutcome.status).toBe('SUCCESS');
+      expect(await testDb.ingestionRun.count({ where: { sourceId: source.id } })).toBe(3);
+    } finally {
+      await cleanupExactRecords(testDb, tracker);
+    }
+  });
+
+  it('P3. Concurrent recovery race in PostgreSQL: two callers racing on the same abandoned source produce only one winner', async () => {
+    const tracker = createTracker();
+    const tag = makeUniqueRunTag('rec-race');
+
+    try {
+      const source = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: tag,
+          name: `Recovery Race ${tag}`,
+          provider: 'GREENHOUSE',
+          enabled: true,
+          config: { boardSlug: tag },
+        },
+        testDb,
+      );
+      tracker.sourceIds.add(source.id);
+
+      const abandoned = await testDb.ingestionRun.create({
+        data: {
+          sourceId: source.id,
+          startedAt: new Date(Date.now() - 120_000),
+          status: 'RUNNING',
+          completedCompletely: false,
+          leaseOwnerId: `crashed-${tag}`,
+          leaseToken: `token-${tag}`,
+          lastHeartbeatAt: new Date(Date.now() - 100_000),
+          leaseExpiresAt: new Date(Date.now() - 10_000),
+        },
+      });
+      tracker.runIds.add(abandoned.id);
+      mergeTracker(globalTracker, tracker);
+
+      const barrier = createRaceBarrier(2);
+      const settled = await Promise.allSettled([
+        (async () => {
+          await barrier();
+          return recoverAbandonedSourceExecution(
+            source.id,
+            { reason: 'Admin 1 race' },
+            { db: testDb, recoveredBy: 'admin:1' },
+          );
+        })(),
+        (async () => {
+          await barrier();
+          return recoverAbandonedSourceExecution(
+            source.id,
+            { reason: 'Admin 2 race' },
+            { db: testDb, recoveredBy: 'admin:2' },
+          );
+        })(),
+      ]);
+
+      const won = settled.filter((r) => r.status === 'fulfilled');
+      const lost = settled.filter((r) => r.status === 'rejected');
+      expect(won).toHaveLength(1);
+      expect(lost).toHaveLength(1);
+      if (won[0]!.status === 'fulfilled') {
+        expect(won[0]!.value.recoveredCount).toBe(1);
+      }
+      if (lost[0]!.status === 'rejected') {
+        expect(lost[0]!.reason).toMatchObject({
+          statusCode: 400,
+          code: 'NO_ABANDONED_RUN_TO_RECOVER',
+        });
+      }
+      expect(await testDb.ingestionRun.count({ where: { sourceId: source.id } })).toBe(1);
+    } finally {
+      await cleanupExactRecords(testDb, tracker);
+    }
+  });
+
+  it('P4. Evicted worker fencing in PostgreSQL: paused Worker 1 cannot finalize or persist after recovery and Worker 2 completes', async () => {
+    const tracker = createTracker();
+    const tag = makeUniqueRunTag('evict-fence');
+
+    try {
+      const source = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: tag,
+          name: `Evicted Fence ${tag}`,
+          provider: 'GREENHOUSE',
+          enabled: true,
+          config: { boardSlug: tag },
+        },
+        testDb,
+      );
+      tracker.sourceIds.add(source.id);
+      mergeTracker(globalTracker, tracker);
+
+      let releaseOldWorker!: () => void;
+      const oldWorkerGate = new Promise<void>((resolve) => {
+        releaseOldWorker = resolve;
+      });
+      let notifyOldEntered!: () => void;
+      const oldEntered = new Promise<void>((resolve) => {
+        notifyOldEntered = resolve;
+      });
+
+      const oldAdapter: OpportunitySourceAdapter<{ id: string }> = {
+        provider: 'GREENHOUSE',
+        async fetchPublishedRecords() {
+          notifyOldEntered();
+          await oldWorkerGate;
+          return {
+            items: [{ id: `stale-ghost-${tag}` }],
+            completedCompletely: true,
+            fetchedCount: 1,
+          };
+        },
+        extractExternalId: (r) => r.id,
+        normalizeRecord: (r) => ({
+          kind: 'opportunity',
+          externalId: r.id,
+          input: makeCandidate(tag, r.id, `Ghost Opportunity ${tag}`),
+        }),
+      };
+
+      const startTime = new Date(Date.now() - 60_000);
+      const oldWorkerPromise = executeSourceAdapter(
+        oldAdapter,
+        {
+          id: source.id,
+          sourceKey: source.sourceKey,
+          name: source.name,
+          provider: 'GREENHOUSE',
+          baseUrl: null,
+          boardUrl: null,
+          pollIntervalMinutes: 360,
+          config: { boardSlug: tag },
+        },
+        { httpClient: createNoExternalNetworkHttpClient(), now: startTime },
+        {
+          db: testDb,
+          now: startTime,
+          startedAt: startTime,
+          leaseOwnerId: `old-stalled-${tag}`,
+          leaseDurationMs: 5000,
+          heartbeatIntervalMs: 1000,
+          enableHeartbeat: false, // Worker frozen before heartbeat renewal
+        },
+      );
+
+      await oldEntered;
+      const run1 = await testDb.ingestionRun.findFirst({
+        where: { sourceId: source.id, status: 'RUNNING' },
+      });
+      expect(run1).not.toBeNull();
+      tracker.runIds.add(run1!.id);
+
+      // Lease expires -> operator recovers run1 -> Worker 2 runs cleanly and succeeds
+      const recovered = await recoverAbandonedRunsForSource({
+        sourceId: source.id,
+        db: testDb,
+        now: new Date(startTime.getTime() + 10_000),
+        reason: 'Old worker frozen beyond lease',
+      });
+      expect(recovered.recoveredCount).toBe(1);
+
+      const newAdapter: OpportunitySourceAdapter<{ id: string }> = {
+        provider: 'GREENHOUSE',
+        async fetchPublishedRecords() {
+          return {
+            items: [{ id: `fresh-w2-${tag}` }],
+            completedCompletely: true,
+            fetchedCount: 1,
+          };
+        },
+        extractExternalId: (r) => r.id,
+        normalizeRecord: (r) => ({
+          kind: 'opportunity',
+          externalId: r.id,
+          input: makeCandidate(tag, r.id, `Worker 2 Fresh ${tag}`),
+        }),
+      };
+      const w2Summary = await executeSourceAdapter(
+        newAdapter,
+        {
+          id: source.id,
+          sourceKey: source.sourceKey,
+          name: source.name,
+          provider: 'GREENHOUSE',
+          baseUrl: null,
+          boardUrl: null,
+          pollIntervalMinutes: 360,
+          config: { boardSlug: tag },
+        },
+        { httpClient: createNoExternalNetworkHttpClient() },
+        { db: testDb, leaseOwnerId: `fresh-w2-${tag}` },
+      );
+      expect(w2Summary.status).toBe('SUCCESS');
+
+      // Now unpause Worker 1 -> it MUST fail with INGESTION_LEASE_LOST and NOT persist ghost record or overwrite run1!
+      releaseOldWorker();
+      await expect(oldWorkerPromise).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'INGESTION_LEASE_LOST',
+      });
+
+      const ghostRecord = await testDb.opportunitySourceRecord.findUnique({
+        where: { sourceId_externalId: { sourceId: source.id, externalId: `stale-ghost-${tag}` } },
+      });
+      expect(ghostRecord).toBeNull();
+
+      const freshRecord = await testDb.opportunitySourceRecord.findUnique({
+        where: { sourceId_externalId: { sourceId: source.id, externalId: `fresh-w2-${tag}` } },
+      });
+      expect(freshRecord).not.toBeNull();
+
+      const persistedRun1 = await testDb.ingestionRun.findUnique({ where: { id: run1!.id } });
+      expect(persistedRun1?.status).toBe('FAILED');
+      expect(persistedRun1?.errorCode).toBe('EXECUTION_LEASE_EXPIRED');
+
+      const persistedSource = await testDb.sourceDefinition.findUnique({ where: { id: source.id } });
+      expect(persistedSource?.consecutiveFailures).toBe(0);
+    } finally {
+      await cleanupExactRecords(testDb, tracker);
+    }
+  });
+
+  it('P5. Heartbeat fencing in PostgreSQL: heartbeat renewal failure aborts adapter fetch signal when ownership is externally revoked', async () => {
+    const tracker = createTracker();
+    const tag = makeUniqueRunTag('hb-abort');
+
+    try {
+      const source = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: tag,
+          name: `Heartbeat Abort ${tag}`,
+          provider: 'GREENHOUSE',
+          enabled: true,
+          config: { boardSlug: tag },
+        },
+        testDb,
+      );
+      tracker.sourceIds.add(source.id);
+      mergeTracker(globalTracker, tracker);
+
+      let signalAbortedObserved = false;
+      let notifyInFetch!: () => void;
+      const inFetch = new Promise<void>((resolve) => {
+        notifyInFetch = resolve;
+      });
+
+      const abortAwareAdapter: OpportunitySourceAdapter<{ id: string }> = {
+        provider: 'GREENHOUSE',
+        async fetchPublishedRecords(_src, ctx) {
+          notifyInFetch();
+          await new Promise<void>((_resolve, reject) => {
+            if (ctx.signal?.aborted) {
+              signalAbortedObserved = true;
+              reject(ctx.signal.reason ?? new Error('Aborted'));
+              return;
+            }
+            ctx.signal?.addEventListener(
+              'abort',
+              () => {
+                signalAbortedObserved = true;
+                reject(ctx.signal?.reason ?? new Error('Aborted'));
+              },
+              { once: true },
+            );
+          });
+          return { items: [], completedCompletely: true, fetchedCount: 0 };
+        },
+        extractExternalId: (r) => r.id,
+        normalizeRecord: (r) => ({ kind: 'filtered', externalId: r.id, reason: 'none' }),
+      };
+
+      const workerPromise = executeSourceAdapter(
+        abortAwareAdapter,
+        {
+          id: source.id,
+          sourceKey: source.sourceKey,
+          name: source.name,
+          provider: 'GREENHOUSE',
+          baseUrl: null,
+          boardUrl: null,
+          pollIntervalMinutes: 360,
+          config: { boardSlug: tag },
+        },
+        { httpClient: createNoExternalNetworkHttpClient() },
+        {
+          db: testDb,
+          leaseOwnerId: `hb-abort-${tag}`,
+          leaseDurationMs: 1200,
+          heartbeatIntervalMs: 150,
+        },
+      );
+      const workerOutcomePromise = workerPromise.then(
+        (value) => ({ status: 'fulfilled' as const, value }),
+        (reason) => ({ status: 'rejected' as const, reason }),
+      );
+
+      await inFetch;
+      const running = await testDb.ingestionRun.findFirst({
+        where: { sourceId: source.id, status: 'RUNNING' },
+      });
+      expect(running).not.toBeNull();
+
+      // Simulate lease expiration + external recovery while fetch is still awaiting
+      await testDb.ingestionRun.update({
+        where: { id: running!.id },
+        data: { leaseExpiresAt: new Date(Date.now() - 5000) },
+      });
+      await recoverAbandonedRunsForSource({
+        sourceId: source.id,
+        db: testDb,
+        reason: 'External revocation during slow fetch',
+      });
+
+      const workerOutcome = await workerOutcomePromise;
+      expect(workerOutcome.status).toBe('rejected');
+      if (workerOutcome.status === 'rejected') {
+        expect(workerOutcome.reason).toMatchObject({
+          statusCode: 409,
+          code: 'INGESTION_LEASE_LOST',
+        });
+      }
+      expect(signalAbortedObserved).toBe(true);
+      const finalRow = await testDb.ingestionRun.findUnique({ where: { id: running!.id } });
+      expect(finalRow?.status).toBe('FAILED');
+      expect(finalRow?.errorCode).toBe('EXECUTION_LEASE_EXPIRED');
+    } finally {
+      await cleanupExactRecords(testDb, tracker);
+    }
+  });
+
+  it('P6. Config-ordering safety & provider failure lifecycle in PostgreSQL: active RUNNING blocks before config errors, invalid config leaves zero RUNNING rows, and provider failure clears lease', async () => {
+    const tracker = createTracker();
+    const tag = makeUniqueRunTag('cfg-prov');
+
+    try {
+      const invalidSrc = await testDb.sourceDefinition.create({
+        data: {
+          sourceKey: `${tag}-invalid`,
+          name: `Invalid Cfg ${tag}`,
+          provider: 'GREENHOUSE',
+          enabled: true,
+          config: { invalidKey: true },
+        },
+      });
+      const failingProviderSrc = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: `${tag}-fail`,
+          name: `Fail Prov ${tag}`,
+          provider: 'GREENHOUSE',
+          enabled: true,
+          config: { boardSlug: `${tag}-fail` },
+        },
+        testDb,
+      );
+      tracker.sourceIds.add(invalidSrc.id);
+      tracker.sourceIds.add(failingProviderSrc.id);
+      mergeTracker(globalTracker, tracker);
+
+      const failingAdapter: OpportunitySourceAdapter<{ id: string }> = {
+        provider: 'GREENHOUSE',
+        async fetchPublishedRecords() {
+          throw new Error('Upstream provider HTTP 503 outage');
+        },
+        extractExternalId: (r) => r.id,
+        normalizeRecord: (r) => ({ kind: 'filtered', externalId: r.id, reason: 'none' }),
+      };
+
+      const orchestrator = createSourceIngestionOrchestrator({
+        db: testDb,
+        registry: createAdapterRegistry(
+          DEFAULT_ADAPTER_REGISTRATIONS.map((reg) =>
+            reg.provider === 'GREENHOUSE'
+              ? { ...reg, adapter: failingAdapter as OpportunitySourceAdapter<unknown> }
+              : reg,
+          ),
+        ),
+        httpClient: createNoExternalNetworkHttpClient(),
+        activeSourceIds: new Set(),
+      });
+
+      // 1. Invalid config with no active run -> FAILED with ZERO RUNNING/orphan rows
+      const invalidOutcome = await orchestrator.runSourceById(invalidSrc.id, { db: testDb });
+      expect(invalidOutcome.status).toBe('FAILED');
+      expect(invalidOutcome.errorCode).toBe('INVALID_GREENHOUSE_CONFIG');
+      expect(await testDb.ingestionRun.count({ where: { sourceId: invalidSrc.id } })).toBe(0);
+
+      // 2. Active RUNNING run on invalidSrc -> consistent SKIPPED_ALREADY_RUNNING conflict
+      const activeRow = await testDb.ingestionRun.create({
+        data: {
+          sourceId: invalidSrc.id,
+          startedAt: new Date(),
+          status: 'RUNNING',
+          completedCompletely: false,
+          leaseOwnerId: `active-${tag}`,
+          leaseToken: `active-tok-${tag}`,
+          lastHeartbeatAt: new Date(),
+          leaseExpiresAt: new Date(Date.now() + 60_000),
+        },
+      });
+      tracker.runIds.add(activeRow.id);
+      const conflictOutcome = await orchestrator.runSourceById(invalidSrc.id, { db: testDb });
+      expect(conflictOutcome.status).toBe('SKIPPED_ALREADY_RUNNING');
+      expect(conflictOutcome.errorCode).toBe('SOURCE_INGESTION_IN_PROGRESS');
+      expect(await testDb.ingestionRun.count({ where: { sourceId: invalidSrc.id } })).toBe(1);
+
+      // 3. Provider failure transitions run to FAILED cleanly, clears leaseToken, and leaves 0 RUNNING rows
+      const failOutcome = await orchestrator.runSourceById(failingProviderSrc.id, { db: testDb });
+      expect(failOutcome.status).toBe('FAILED');
+      expect(failOutcome.executed).toBe(true);
+      expect(
+        await testDb.ingestionRun.count({ where: { sourceId: failingProviderSrc.id, status: 'RUNNING' } }),
+      ).toBe(0);
+      const persistedFail = await testDb.ingestionRun.findFirst({
+        where: { sourceId: failingProviderSrc.id },
+      });
+      expect(persistedFail?.status).toBe('FAILED');
+      expect(persistedFail?.leaseToken).toBeNull();
     } finally {
       await cleanupExactRecords(testDb, tracker);
     }
