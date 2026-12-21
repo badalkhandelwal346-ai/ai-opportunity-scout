@@ -1,11 +1,18 @@
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   type IntegrationEnvValidationStatus,
   loadIntegrationTestEnv,
 } from './integrationEnv.js';
+import { resolveMigrationDatabaseConfig } from './migrationDatabase.js';
+import {
+  DEFAULT_BACKEND_ROOT_DIR,
+  DEFAULT_PRISMA_CLI_ENTRY,
+  defaultSpawnPrismaMigrationProcess,
+  type SpawnPrismaMigrationFn,
+  type SpawnPrismaMigrationRequest,
+  type SpawnPrismaMigrationResult,
+} from './migrationRunner.js';
 import {
   DEFAULT_EXPECTED_TEST_BRANCH_NAME,
   DEFAULT_EXPECTED_TEST_DB_NAME,
@@ -23,28 +30,14 @@ import {
 } from './testDatabase.js';
 import { AppError } from '../utils/appError.js';
 
-const currentDir = path.dirname(fileURLToPath(import.meta.url));
-export const DEFAULT_BACKEND_ROOT_DIR = path.resolve(currentDir, '../..');
-export const DEFAULT_PRISMA_CLI_ENTRY = path.resolve(
+export {
   DEFAULT_BACKEND_ROOT_DIR,
-  'node_modules/prisma/build/index.js',
-);
-
-export interface SpawnPrismaMigrationRequest {
-  command: string;
-  args: readonly string[];
-  cwd: string;
-  env: NodeJS.ProcessEnv;
-}
-
-export interface SpawnPrismaMigrationResult {
-  exitCode: number | null;
-  signal: NodeJS.Signals | null;
-}
-
-export type SpawnPrismaMigrationFn = (
-  request: SpawnPrismaMigrationRequest,
-) => Promise<SpawnPrismaMigrationResult>;
+  DEFAULT_PRISMA_CLI_ENTRY,
+  defaultSpawnPrismaMigrationProcess,
+  type SpawnPrismaMigrationFn,
+  type SpawnPrismaMigrationRequest,
+  type SpawnPrismaMigrationResult,
+};
 
 export interface RunIsolatedTestMigrationsOptions {
   envFilePath?: string;
@@ -83,27 +76,6 @@ export class TestMigrationExecutionError extends AppError {
     this.exitCode = exitCode;
     this.signal = signal;
   }
-}
-
-export async function defaultSpawnPrismaMigrationProcess(
-  request: SpawnPrismaMigrationRequest,
-): Promise<SpawnPrismaMigrationResult> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(request.command, [...request.args], {
-      cwd: request.cwd,
-      env: request.env,
-      stdio: 'inherit',
-      shell: false,
-    });
-
-    child.once('error', (error) => {
-      reject(error);
-    });
-
-    child.once('exit', (exitCode, signal) => {
-      resolve({ exitCode, signal });
-    });
-  });
 }
 
 /**
@@ -187,6 +159,9 @@ export async function runIsolatedTestMigrations(
   ) {
     throw createTestMigrationAbortError();
   }
+
+  // Enforce the same strict non-pooled DIRECT_URL contract required by `prisma.config.ts`.
+  resolveMigrationDatabaseConfig(childEnv);
 
   const spawner = options.spawnMigrationProcess ?? defaultSpawnPrismaMigrationProcess;
 

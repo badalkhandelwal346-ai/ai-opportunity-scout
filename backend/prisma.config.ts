@@ -1,12 +1,16 @@
-import 'dotenv/config';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'prisma/config';
+import {
+  buildPrismaMigrationConfig,
+  loadDotEnvIntoObjectWithoutOverride,
+  resolveMigrationEnvFilePath,
+} from './src/config/migrationDatabase.js';
 
-export default defineConfig({
-  schema: 'prisma/schema.prisma',
-  migrations: {
-    path: 'prisma/migrations',
-  },
-  datasource: {
-    url: process.env.DIRECT_URL ?? process.env.DATABASE_URL ?? '',
-  },
-});
+const configDir = path.dirname(fileURLToPath(import.meta.url));
+const envFilePath = resolveMigrationEnvFilePath(configDir);
+if (envFilePath) {
+  loadDotEnvIntoObjectWithoutOverride(envFilePath, process.env);
+}
+
+export default defineConfig(buildPrismaMigrationConfig(process.env, process.argv));

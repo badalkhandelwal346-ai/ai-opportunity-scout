@@ -17,8 +17,8 @@
     "source:register:euraxess": "tsx scripts/register-euraxess-source.ts",
     "source:register:curated": "tsx scripts/register-curated-source.ts",
     "db:generate": "prisma generate",
-    "db:migrate": "prisma migrate dev",
-    "db:migrate:deploy": "prisma migrate deploy",
+    "db:migrate": "tsx scripts/deploy-migrations.ts --dev",
+    "db:migrate:deploy": "tsx scripts/deploy-migrations.ts",
     "db:migrate:test": "tsx scripts/migrate-test-db.ts"
   },
   "keywords": [],
