@@ -78,6 +78,20 @@ const envSchema = z.object({
   ADMIN_EMAILS: z.string().optional().default(''),
   INGESTION_LEASE_DURATION_MS: z.coerce.number().int().min(1000).max(3_600_000).default(120_000),
   INGESTION_HEARTBEAT_INTERVAL_MS: z.coerce.number().int().min(100).max(1_800_000).default(30_000),
+  INGESTION_WORKER_ENABLED: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((val) => val === 'true'),
+  INGESTION_WORKER_POLL_INTERVAL_MS: z.coerce.number().int().min(1_000).max(86_400_000).default(60_000),
+  INGESTION_WORKER_BATCH_LIMIT: z.coerce.number().int().min(1).max(100).default(10),
+  INGESTION_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(10).default(3),
+  INGESTION_DEADLINE_EXPIRATION_INTERVAL_MS: z.coerce
+    .number()
+    .int()
+    .min(5_000)
+    .max(86_400_000)
+    .default(900_000),
 }).refine(
   (env) => env.INGESTION_HEARTBEAT_INTERVAL_MS < env.INGESTION_LEASE_DURATION_MS,
   {

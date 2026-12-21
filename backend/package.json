@@ -7,6 +7,8 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/server.js",
+    "worker:dev": "tsx watch src/worker.ts",
+    "worker:start": "node dist/worker.js",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint src tests scripts",
     "test": "vitest run",

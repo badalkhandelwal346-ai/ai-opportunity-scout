@@ -1,0 +1,640 @@
+import { prisma as defaultPrisma } from '../config/prisma.js';
+import type { PrismaClient, SourceDefinition } from '../generated/prisma/client.js';
+import {
+  DEFAULT_INGESTION_CONCURRENCY,
+  MAX_INGESTION_CONCURRENCY,
+  type BatchIngestionResult,
+  type OrchestratableSource,
+  type SourceIngestionOrchestrator,
+  sourceIngestionOrchestrator as defaultOrchestrator,
+} from '../ingestion/orchestrator.js';
+import { sanitizeIngestionErrorMessage } from '../ingestion/runErrors.js';
+import {
+  classifyRunningExecution,
+  createWorkerOwnerId,
+  DEFAULT_SOURCE_EXECUTION_STALE_THRESHOLD_MINUTES,
+  recoverAbandonedRunsForSource,
+  resolveLeaseConfiguration,
+} from '../ingestion/sourceExecutionCoordinator.js';
+import type { IngestionHttpClientLike } from '../ingestion/types.js';
+import { expirePassedDeadlines } from './opportunity.service.js';
+import { BadRequestError, ConflictError } from '../utils/appError.js';
+
+export const DEFAULT_WORKER_POLL_INTERVAL_MS = 60_000;
+export const MIN_WORKER_POLL_INTERVAL_MS = 1_000;
+export const MAX_WORKER_POLL_INTERVAL_MS = 86_400_000;
+export const DEFAULT_WORKER_BATCH_LIMIT = 10;
+export const MAX_WORKER_BATCH_LIMIT = 100;
+export const DEFAULT_DEADLINE_EXPIRATION_INTERVAL_MS = 900_000;
+export const MIN_DEADLINE_EXPIRATION_INTERVAL_MS = 5_000;
+export const MAX_DEADLINE_EXPIRATION_INTERVAL_MS = 86_400_000;
+
+export interface IngestionWorkerConfig {
+  enabled: boolean;
+  pollIntervalMs: number;
+  batchLimit: number;
+  concurrency: number;
+  deadlineExpirationIntervalMs: number;
+  leaseDurationMs: number;
+  heartbeatIntervalMs: number;
+  staleThresholdMinutes: number;
+  leaseOwnerId: string;
+}
+
+export interface ResolveIngestionWorkerConfigOptions {
+  enabled?: boolean;
+  pollIntervalMs?: number;
+  batchLimit?: number;
+  concurrency?: number;
+  deadlineExpirationIntervalMs?: number;
+  leaseDurationMs?: number;
+  heartbeatIntervalMs?: number;
+  staleThresholdMinutes?: number;
+  leaseOwnerId?: string;
+}
+
+function parseStrictBooleanEnv(raw: string | undefined, defaultValue: boolean): boolean {
+  if (raw === undefined) return defaultValue;
+  const trimmed = raw.trim().toLowerCase();
+  if (trimmed === 'true') return true;
+  if (trimmed === 'false') return false;
+  throw new BadRequestError(
+    `Invalid INGESTION_WORKER_ENABLED value "${raw}": must be "true" or "false".`,
+    'INVALID_WORKER_CONFIGURATION',
+  );
+}
+
+function parseBoundedIntOption(
+  explicitValue: number | undefined,
+  envRaw: string | undefined,
+  fieldName: string,
+  defaultValue: number,
+  minValue: number,
+  maxValue: number,
+): number {
+  let resolved: number;
+  if (explicitValue !== undefined) {
+    resolved = explicitValue;
+  } else if (envRaw !== undefined) {
+    const trimmed = envRaw.trim();
+    if (!/^\d+$/.test(trimmed)) {
+      throw new BadRequestError(
+        `Invalid ${fieldName} value "${envRaw}": must be an integer between ${minValue} and ${maxValue}.`,
+        'INVALID_WORKER_CONFIGURATION',
+      );
+    }
+    resolved = Number.parseInt(trimmed, 10);
+  } else {
+    resolved = defaultValue;
+  }
+
+  if (!Number.isInteger(resolved) || resolved < minValue || resolved > maxValue) {
+    throw new BadRequestError(
+      `${fieldName} must be an integer between ${minValue} and ${maxValue} (received ${String(resolved)}).`,
+      'INVALID_WORKER_CONFIGURATION',
+    );
+  }
+
+  return resolved;
+}
+
+/**
+ * Validates and resolves worker scheduling, concurrency, lease, and deadline-expiration options.
+ * Defaults to `enabled: false` so starting the API or worker without explicit enablement is safe.
+ */
+export function resolveIngestionWorkerConfig(
+  options: ResolveIngestionWorkerConfigOptions = {},
+  env: NodeJS.ProcessEnv = process.env,
+): IngestionWorkerConfig {
+  const enabled =
+    options.enabled ?? parseStrictBooleanEnv(env.INGESTION_WORKER_ENABLED, false);
+
+  const pollIntervalMs = parseBoundedIntOption(
+    options.pollIntervalMs,
+    env.INGESTION_WORKER_POLL_INTERVAL_MS,
+    'INGESTION_WORKER_POLL_INTERVAL_MS',
+    DEFAULT_WORKER_POLL_INTERVAL_MS,
+    options.pollIntervalMs !== undefined ? 10 : MIN_WORKER_POLL_INTERVAL_MS,
+    MAX_WORKER_POLL_INTERVAL_MS,
+  );
+
+  const batchLimit = parseBoundedIntOption(
+    options.batchLimit,
+    env.INGESTION_WORKER_BATCH_LIMIT,
+    'INGESTION_WORKER_BATCH_LIMIT',
+    DEFAULT_WORKER_BATCH_LIMIT,
+    1,
+    MAX_WORKER_BATCH_LIMIT,
+  );
+
+  const concurrency = parseBoundedIntOption(
+    options.concurrency,
+    env.INGESTION_WORKER_CONCURRENCY,
+    'INGESTION_WORKER_CONCURRENCY',
+    DEFAULT_INGESTION_CONCURRENCY,
+    1,
+    MAX_INGESTION_CONCURRENCY,
+  );
+
+  const deadlineExpirationIntervalMs = parseBoundedIntOption(
+    options.deadlineExpirationIntervalMs,
+    env.INGESTION_DEADLINE_EXPIRATION_INTERVAL_MS,
+    'INGESTION_DEADLINE_EXPIRATION_INTERVAL_MS',
+    DEFAULT_DEADLINE_EXPIRATION_INTERVAL_MS,
+    options.deadlineExpirationIntervalMs !== undefined ? 10 : MIN_DEADLINE_EXPIRATION_INTERVAL_MS,
+    MAX_DEADLINE_EXPIRATION_INTERVAL_MS,
+  );
+
+  const leaseConfig = resolveLeaseConfiguration(
+    {
+      leaseDurationMs: options.leaseDurationMs,
+      heartbeatIntervalMs: options.heartbeatIntervalMs,
+    },
+    env,
+  );
+
+  const staleThresholdMinutes = options.staleThresholdMinutes ?? DEFAULT_SOURCE_EXECUTION_STALE_THRESHOLD_MINUTES;
+  if (!Number.isInteger(staleThresholdMinutes) || staleThresholdMinutes < 1) {
+    throw new BadRequestError(
+      'staleThresholdMinutes must be a positive integer.',
+      'INVALID_WORKER_CONFIGURATION',
+    );
+  }
+
+  const leaseOwnerId =
+    options.leaseOwnerId?.trim() && options.leaseOwnerId.trim().length > 0
+      ? options.leaseOwnerId.trim().slice(0, 120)
+      : createWorkerOwnerId('worker');
+
+  return {
+    enabled,
+    pollIntervalMs,
+    batchLimit,
+    concurrency,
+    deadlineExpirationIntervalMs,
+    leaseDurationMs: leaseConfig.leaseDurationMs,
+    heartbeatIntervalMs: leaseConfig.heartbeatIntervalMs,
+    staleThresholdMinutes,
+    leaseOwnerId,
+  };
+}
+
+/**
+ * Computes when a source next becomes eligible to poll from its `lastAttemptedRunAt`
+ * and `pollIntervalMinutes`. Never-attempted sources (`lastAttemptedRunAt === null`) are immediately due.
+ */
+export function computeNextEligiblePollAt(
+  source: Pick<SourceDefinition, 'lastAttemptedRunAt' | 'pollIntervalMinutes'>,
+): Date | null {
+  if (!source.lastAttemptedRunAt) {
+    return null;
+  }
+  const intervalMs = Math.max(1, source.pollIntervalMinutes) * 60_000;
+  return new Date(source.lastAttemptedRunAt.getTime() + intervalMs);
+}
+
+/**
+ * Polling policy:
+ * - Only `enabled === true` sources are eligible.
+ * - Uses `lastAttemptedRunAt + pollIntervalMinutes` so both successful and failed attempts
+ *   respect the polling interval without causing tight retry loops.
+ */
+export function isSourceDueForPolling(
+  source: Pick<SourceDefinition, 'enabled' | 'lastAttemptedRunAt' | 'pollIntervalMinutes'>,
+  now: Date = new Date(),
+): boolean {
+  if (!source.enabled) {
+    return false;
+  }
+  const nextEligibleAt = computeNextEligiblePollAt(source);
+  if (!nextEligibleAt) {
+    return true;
+  }
+  return now.getTime() >= nextEligibleAt.getTime();
+}
+
+export interface DiscoverDueSourcesOptions {
+  db?: PrismaClient;
+  now?: Date;
+  batchLimit?: number;
+  staleThresholdMinutes?: number;
+  leaseOwnerId?: string;
+  recoverStaleRuns?: boolean;
+  onRecoveryError?: (sourceId: string, sourceKey: string, error: unknown) => void;
+}
+
+export interface RecoveredStaleSourceSummary {
+  sourceId: string;
+  sourceKey: string;
+  recoveredCount: number;
+}
+
+export interface DiscoverDueSourcesResult {
+  now: Date;
+  enabledCount: number;
+  dueSources: OrchestratableSource[];
+  activeRunningSourceIds: string[];
+  recoveredSources: RecoveredStaleSourceSummary[];
+  skippedNotDueCount: number;
+}
+
+/**
+ * Discovers due, enabled `SourceDefinition` records without N+1 queries:
+ * 1. Fetches all enabled sources in one query.
+ * 2. Fetches all persisted `RUNNING` runs in one batched query.
+ * 3. Excludes sources with active non-expired leases.
+ * 4. Routes expired/stale `RUNNING` runs through `recoverAbandonedRunsForSource` instead of
+ *    blindly spawning concurrent runs.
+ * 5. Filters by `lastAttemptedRunAt + pollIntervalMinutes <= now`, orders deterministically
+ *    (never-run first, then oldest `lastAttemptedRunAt`, then `sourceKey`, then `id`), and caps
+ *    at `batchLimit`.
+ */
+export async function discoverDueSources(
+  options: DiscoverDueSourcesOptions = {},
+): Promise<DiscoverDueSourcesResult> {
+  const db = options.db ?? defaultPrisma;
+  const now = options.now ?? new Date();
+  const batchLimit = Math.max(
+    1,
+    Math.min(MAX_WORKER_BATCH_LIMIT, options.batchLimit ?? DEFAULT_WORKER_BATCH_LIMIT),
+  );
+  const staleThresholdMinutes =
+    options.staleThresholdMinutes ?? DEFAULT_SOURCE_EXECUTION_STALE_THRESHOLD_MINUTES;
+  const recoverStaleRuns = options.recoverStaleRuns ?? true;
+
+  const enabledSources = await db.sourceDefinition.findMany({
+    where: { enabled: true },
+    orderBy: [{ sourceKey: 'asc' }],
+  });
+
+  if (enabledSources.length === 0) {
+    return {
+      now,
+      enabledCount: 0,
+      dueSources: [],
+      activeRunningSourceIds: [],
+      recoveredSources: [],
+      skippedNotDueCount: 0,
+    };
+  }
+
+  const runningRuns = await db.ingestionRun.findMany({
+    where: { status: 'RUNNING' },
+    orderBy: [{ startedAt: 'asc' }, { id: 'asc' }],
+  });
+
+  const runningBySourceId = new Map<string, typeof runningRuns>();
+  for (const run of runningRuns) {
+    const existing = runningBySourceId.get(run.sourceId);
+    if (existing) {
+      existing.push(run);
+    } else {
+      runningBySourceId.set(run.sourceId, [run]);
+    }
+  }
+
+  const activeRunningSourceIds: string[] = [];
+  const recoveredSources: RecoveredStaleSourceSummary[] = [];
+  const dueCandidates: SourceDefinition[] = [];
+  let skippedNotDueCount = 0;
+
+  for (const source of enabledSources) {
+    const sourceRunningRuns = runningBySourceId.get(source.id) ?? [];
+    let effectiveLastAttemptedRunAt = source.lastAttemptedRunAt;
+
+    if (sourceRunningRuns.length > 0) {
+      const classifications = sourceRunningRuns.map((run) =>
+        classifyRunningExecution(run, now, staleThresholdMinutes),
+      );
+      const hasActiveUnrecoverableRun = classifications.some((c) => !c.recoveryEligible);
+
+      if (hasActiveUnrecoverableRun || !recoverStaleRuns) {
+        activeRunningSourceIds.push(source.id);
+        continue;
+      }
+
+      try {
+        const recovery = await recoverAbandonedRunsForSource({
+          sourceId: source.id,
+          now,
+          staleThresholdMinutes,
+          recoveredBy: options.leaseOwnerId ?? 'worker',
+          reason: 'Automatic worker recovery of abandoned execution lease.',
+          db,
+        });
+        recoveredSources.push({
+          sourceId: source.id,
+          sourceKey: source.sourceKey,
+          recoveredCount: recovery.recoveredCount,
+        });
+        // Match the timestamp persisted by recoverAbandonedRunsForSource so the source
+        // respects its polling interval after crash recovery rather than tight-looping.
+        effectiveLastAttemptedRunAt = now;
+      } catch (recoveryError) {
+        if (
+          recoveryError instanceof ConflictError &&
+          (recoveryError.code === 'RUN_LEASE_STILL_ACTIVE' ||
+            recoveryError.code === 'SOURCE_INGESTION_IN_PROGRESS')
+        ) {
+          activeRunningSourceIds.push(source.id);
+          continue;
+        }
+        options.onRecoveryError?.(source.id, source.sourceKey, recoveryError);
+        activeRunningSourceIds.push(source.id);
+        continue;
+      }
+    }
+
+    const due = isSourceDueForPolling(
+      {
+        enabled: source.enabled,
+        lastAttemptedRunAt: effectiveLastAttemptedRunAt,
+        pollIntervalMinutes: source.pollIntervalMinutes,
+      },
+      now,
+    );
+
+    if (due) {
+      dueCandidates.push({
+        ...source,
+        lastAttemptedRunAt: effectiveLastAttemptedRunAt,
+      });
+    } else {
+      skippedNotDueCount += 1;
+    }
+  }
+
+  dueCandidates.sort((a, b) => {
+    const aTime = a.lastAttemptedRunAt ? a.lastAttemptedRunAt.getTime() : -1;
+    const bTime = b.lastAttemptedRunAt ? b.lastAttemptedRunAt.getTime() : -1;
+    if (aTime !== bTime) {
+      return aTime - bTime;
+    }
+    const keyCmp = a.sourceKey.localeCompare(b.sourceKey);
+    if (keyCmp !== 0) {
+      return keyCmp;
+    }
+    return a.id.localeCompare(b.id);
+  });
+
+  const dueSources = dueCandidates.slice(0, batchLimit);
+
+  return {
+    now,
+    enabledCount: enabledSources.length,
+    dueSources,
+    activeRunningSourceIds,
+    recoveredSources,
+    skippedNotDueCount,
+  };
+}
+
+export interface WorkerCycleResult {
+  skippedBecauseCycleInProgress: boolean;
+  ranDeadlineSweep: boolean;
+  expiredOpportunitiesCount: number;
+  deadlineSweepError: string | null;
+  discovery: DiscoverDueSourcesResult | null;
+  batchResult: BatchIngestionResult | null;
+}
+
+export interface CreateIngestionWorkerDeps extends ResolveIngestionWorkerConfigOptions {
+  db?: PrismaClient;
+  orchestrator?: Pick<SourceIngestionOrchestrator, 'runBatch'>;
+  httpClient?: IngestionHttpClientLike;
+  expireDeadlinesFn?: (now: Date, db: PrismaClient) => Promise<number>;
+  nowFn?: () => Date;
+  keepEventLoopAlive?: boolean;
+  logger?: {
+    info: (message: string) => void;
+    warn: (message: string) => void;
+    error: (message: string) => void;
+  };
+}
+
+export interface IngestionWorker {
+  readonly config: IngestionWorkerConfig;
+  isRunning(): boolean;
+  isCycleActive(): boolean;
+  isDeadlineSweepActive(): boolean;
+  runCycle(explicitNow?: Date): Promise<WorkerCycleResult>;
+  start(): Promise<{ started: boolean; reason?: string }>;
+  stop(): Promise<void>;
+}
+
+/**
+ * Creates a non-overlapping scheduled ingestion worker backed by existing
+ * `SourceIngestionOrchestrator`, PostgreSQL advisory locks/leases, and `expirePassedDeadlines`.
+ */
+export function createIngestionWorker(
+  deps: CreateIngestionWorkerDeps = {},
+): IngestionWorker {
+  const config = resolveIngestionWorkerConfig(deps);
+  const db = deps.db ?? defaultPrisma;
+  const orchestrator = deps.orchestrator ?? defaultOrchestrator;
+  const expireDeadlinesFn = deps.expireDeadlinesFn ?? expirePassedDeadlines;
+  const nowFn = deps.nowFn ?? (() => new Date());
+  const logger = deps.logger ?? {
+    info: (msg: string) => console.log(msg),
+    warn: (msg: string) => console.warn(msg),
+    error: (msg: string) => console.error(msg),
+  };
+
+  let started = false;
+  let stopped = false;
+  let cycleActive = false;
+  let deadlineSweepActive = false;
+  let lastDeadlineSweepAtMs: number | null = null;
+  let pollTimer: ReturnType<typeof setTimeout> | null = null;
+  let inFlightCyclePromise: Promise<WorkerCycleResult> | null = null;
+  let activeAbortController: AbortController | null = null;
+
+  const runDeadlineSweepIfDue = async (
+    now: Date,
+  ): Promise<{ ran: boolean; count: number; error: string | null }> => {
+    const due =
+      lastDeadlineSweepAtMs === null ||
+      now.getTime() - lastDeadlineSweepAtMs >= config.deadlineExpirationIntervalMs;
+    if (!due || deadlineSweepActive) {
+      return { ran: false, count: 0, error: null };
+    }
+
+    deadlineSweepActive = true;
+    lastDeadlineSweepAtMs = now.getTime();
+    try {
+      const count = await expireDeadlinesFn(now, db);
+      if (count > 0) {
+        logger.info(`[ingestion-worker] Expired ${count} past-deadline opportunity record(s).`);
+      }
+      return { ran: true, count, error: null };
+    } catch (error) {
+      const safeMessage = sanitizeIngestionErrorMessage(
+        error,
+        'Unexpected error during deadline expiration sweep.',
+      );
+      logger.error(`[ingestion-worker] Deadline expiration failed: ${safeMessage}`);
+      return { ran: true, count: 0, error: safeMessage };
+    } finally {
+      deadlineSweepActive = false;
+    }
+  };
+
+  const executeCycle = async (explicitNow?: Date): Promise<WorkerCycleResult> => {
+    if (cycleActive) {
+      return {
+        skippedBecauseCycleInProgress: true,
+        ranDeadlineSweep: false,
+        expiredOpportunitiesCount: 0,
+        deadlineSweepError: null,
+        discovery: null,
+        batchResult: null,
+      };
+    }
+
+    cycleActive = true;
+    const cycleAbortController = new AbortController();
+    activeAbortController = cycleAbortController;
+
+    const promise = (async (): Promise<WorkerCycleResult> => {
+      const now = explicitNow ?? nowFn();
+
+      try {
+        const deadlineResult = await runDeadlineSweepIfDue(now);
+
+        const discovery = await discoverDueSources({
+          db,
+          now,
+          batchLimit: config.batchLimit,
+          staleThresholdMinutes: config.staleThresholdMinutes,
+          leaseOwnerId: config.leaseOwnerId,
+          recoverStaleRuns: true,
+          onRecoveryError: (_id, sourceKey, err) => {
+            logger.warn(
+              `[ingestion-worker] Failed stale-run recovery for "${sourceKey}": ${sanitizeIngestionErrorMessage(err)}`,
+            );
+          },
+        });
+
+        for (const rec of discovery.recoveredSources) {
+          logger.warn(
+            `[ingestion-worker] Recovered ${rec.recoveredCount} stale RUNNING run(s) for source "${rec.sourceKey}".`,
+          );
+        }
+
+        // Empty batch must not call runBatch or emit unnecessary DB writes.
+        if (discovery.dueSources.length === 0) {
+          return {
+            skippedBecauseCycleInProgress: false,
+            ranDeadlineSweep: deadlineResult.ran,
+            expiredOpportunitiesCount: deadlineResult.count,
+            deadlineSweepError: deadlineResult.error,
+            discovery,
+            batchResult: null,
+          };
+        }
+
+        const batchResult = await orchestrator.runBatch({
+          db,
+          sources: discovery.dueSources,
+          concurrency: config.concurrency,
+          now,
+          signal: cycleAbortController.signal,
+          httpClient: deps.httpClient,
+          leaseOwnerId: config.leaseOwnerId,
+          leaseDurationMs: config.leaseDurationMs,
+          heartbeatIntervalMs: config.heartbeatIntervalMs,
+          enableHeartbeat: true,
+        });
+
+        logger.info(
+          `[ingestion-worker] Cycle complete: due=${discovery.dueSources.length}, executed=${batchResult.executedCount}, success=${batchResult.successCount}, partial=${batchResult.partialCount}, failed=${batchResult.failedCount}, skippedRunning=${batchResult.skippedAlreadyRunningCount}.`,
+        );
+
+        return {
+          skippedBecauseCycleInProgress: false,
+          ranDeadlineSweep: deadlineResult.ran,
+          expiredOpportunitiesCount: deadlineResult.count,
+          deadlineSweepError: deadlineResult.error,
+          discovery,
+          batchResult,
+        };
+      } catch (error) {
+        logger.error(
+          `[ingestion-worker] Cycle failed: ${sanitizeIngestionErrorMessage(error, 'Unexpected worker cycle error.')}`,
+        );
+        throw error;
+      } finally {
+        cycleActive = false;
+        inFlightCyclePromise = null;
+        if (activeAbortController === cycleAbortController) {
+          activeAbortController = null;
+        }
+      }
+    })();
+
+    inFlightCyclePromise = promise;
+    return promise;
+  };
+
+  const scheduleNextCycle = () => {
+    if (!started || stopped) return;
+    pollTimer = setTimeout(() => {
+      pollTimer = null;
+      if (!started || stopped) return;
+      void executeCycle()
+        .catch(() => undefined)
+        .finally(() => {
+          if (started && !stopped) {
+            scheduleNextCycle();
+          }
+        });
+    }, config.pollIntervalMs);
+
+    if (!deps.keepEventLoopAlive && typeof pollTimer.unref === 'function') {
+      pollTimer.unref();
+    }
+  };
+
+  return {
+    config,
+    isRunning: () => started && !stopped,
+    isCycleActive: () => cycleActive,
+    isDeadlineSweepActive: () => deadlineSweepActive,
+    runCycle: (explicitNow?: Date) => executeCycle(explicitNow),
+    async start() {
+      if (!config.enabled) {
+        logger.info(
+          '[ingestion-worker] Worker disabled (INGESTION_WORKER_ENABLED=false); scheduler not started.',
+        );
+        return { started: false, reason: 'WORKER_DISABLED' };
+      }
+      if (started && !stopped) {
+        return { started: true };
+      }
+
+      stopped = false;
+      started = true;
+      logger.info(
+        `[ingestion-worker] Starting worker (${config.leaseOwnerId}) pollIntervalMs=${config.pollIntervalMs}, batchLimit=${config.batchLimit}, concurrency=${config.concurrency}, deadlineIntervalMs=${config.deadlineExpirationIntervalMs}.`,
+      );
+
+      await executeCycle().catch(() => undefined);
+      if (started && !stopped) {
+        scheduleNextCycle();
+      }
+      return { started: true };
+    },
+    async stop() {
+      stopped = true;
+      started = false;
+      if (pollTimer) {
+        clearTimeout(pollTimer);
+        pollTimer = null;
+      }
+      activeAbortController?.abort(new Error('Ingestion worker stopping.'));
+      if (inFlightCyclePromise) {
+        await inFlightCyclePromise.catch(() => undefined);
+      }
+    },
+  };
+}

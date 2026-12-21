@@ -19,6 +19,10 @@ import {
   claimSourceExecution,
   recoverAbandonedRunsForSource,
 } from '../../src/ingestion/sourceExecutionCoordinator.js';
+import {
+  createIngestionWorker,
+  discoverDueSources,
+} from '../../src/services/ingestionScheduler.service.js';
 import type {
   AdapterFetchResult,
   IngestionHttpClientLike,
@@ -35,6 +39,7 @@ import {
   acquireTransactionAdvisoryLocks,
   buildOpportunityUpsertLockPairs,
   createOrUpdateSourceDefinition,
+  expirePassedDeadlines,
   getOpportunityById,
   listOpportunities,
   reconcileSourceRunCompletion,
@@ -3771,6 +3776,256 @@ describe('M3.6.4.0 — Real PostgreSQL Integration Suite (Isolated Neon Test Bra
       });
       expect(persistedFail?.status).toBe('FAILED');
       expect(persistedFail?.leaseToken).toBeNull();
+    } finally {
+      await cleanupExactRecords(testDb, tracker);
+    }
+  });
+
+  it('Q. Multi-worker scheduled discovery & PostgreSQL coordination: two concurrent workers yield exactly one IngestionRun, auto-recover stale leases safely, and expire deadlines', async () => {
+    const tracker = createTracker();
+    const tag = makeUniqueRunTag('worker-coord');
+
+    try {
+      const dueSrc = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: `${tag}-due`,
+          name: `Worker Due ${tag}`,
+          provider: 'GREENHOUSE',
+          enabled: true,
+          pollIntervalMinutes: 60,
+          config: { boardSlug: `${tag}-due` },
+        },
+        testDb,
+      );
+      const staleSrc = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: `${tag}-stale`,
+          name: `Worker Stale ${tag}`,
+          provider: 'GREENHOUSE',
+          enabled: true,
+          pollIntervalMinutes: 60,
+          config: { boardSlug: `${tag}-stale` },
+        },
+        testDb,
+      );
+      tracker.sourceIds.add(dueSrc.id);
+      tracker.sourceIds.add(staleSrc.id);
+      mergeTracker(globalTracker, tracker);
+
+      const now = new Date();
+      // Create an expired RUNNING lease on staleSrc simulating a crashed worker
+      const staleRow = await testDb.ingestionRun.create({
+        data: {
+          sourceId: staleSrc.id,
+          startedAt: new Date(now.getTime() - 240_000),
+          status: 'RUNNING',
+          completedCompletely: false,
+          leaseOwnerId: `dead-${tag}`,
+          leaseToken: `dead-tok-${tag}`,
+          lastHeartbeatAt: new Date(now.getTime() - 180_000),
+          leaseExpiresAt: new Date(now.getTime() - 60_000),
+        },
+      });
+      tracker.runIds.add(staleRow.id);
+
+      const openExpiredOpp = await testDb.opportunity.create({
+        data: {
+          dedupeKey: `worker-open-exp-${tag}`,
+          title: `Worker Expired Open ${tag}`,
+          category: 'INTERNSHIP',
+          description: 'Open opportunity past deadline',
+          applicationUrl: `https://example.com/${tag}/open`,
+          canonicalApplicationUrl: `https://example.com/${tag}/open`,
+          status: 'OPEN',
+          applicationDeadline: new Date(now.getTime() - 60_000),
+        },
+      });
+      const closedExpiredOpp = await testDb.opportunity.create({
+        data: {
+          dedupeKey: `worker-closed-exp-${tag}`,
+          title: `Worker Expired Closed ${tag}`,
+          category: 'INTERNSHIP',
+          description: 'Provider closed opportunity past deadline',
+          applicationUrl: `https://example.com/${tag}/closed`,
+          canonicalApplicationUrl: `https://example.com/${tag}/closed`,
+          status: 'CLOSED',
+          statusReason: 'PROVIDER_CLOSED',
+          applicationDeadline: new Date(now.getTime() - 60_000),
+        },
+      });
+      tracker.opportunityIds.add(openExpiredOpp.id);
+      tracker.opportunityIds.add(closedExpiredOpp.id);
+
+      // Two concurrent workers run cycles at the exact same timestamp against Neon PostgreSQL.
+      let fetchEnterCount = 0;
+      let releaseFetch!: () => void;
+      const slowGate = new Promise<void>((resolve) => {
+        releaseFetch = resolve;
+      });
+      let firstEntered!: () => void;
+      const firstEnteredPromise = new Promise<void>((resolve) => {
+        firstEntered = resolve;
+      });
+
+      const singleWinnerAdapter: OpportunitySourceAdapter<{ id: string }> = {
+        provider: 'GREENHOUSE',
+        async fetchPublishedRecords(src) {
+          if (src.id === dueSrc.id) {
+            fetchEnterCount += 1;
+            firstEntered();
+            await slowGate;
+          }
+          return {
+            items: [{ id: `w-item-${tag}` }],
+            completedCompletely: true,
+            fetchedCount: 1,
+          };
+        },
+        extractExternalId: (r) => r.id,
+        normalizeRecord: (r) => ({
+          kind: 'opportunity',
+          externalId: r.id,
+          input: makeCandidate(tag, r.id, `Worker Created ${tag}`),
+        }),
+      };
+
+      const makeSlowPgWorker = (ownerId: string) => {
+        const orch = createSourceIngestionOrchestrator({
+          db: testDb,
+          registry: createAdapterRegistry(
+            DEFAULT_ADAPTER_REGISTRATIONS.map((reg) =>
+              reg.provider === 'GREENHOUSE'
+                ? { ...reg, adapter: singleWinnerAdapter as OpportunitySourceAdapter<unknown> }
+                : reg,
+            ),
+          ),
+          httpClient: createNoExternalNetworkHttpClient(),
+          activeSourceIds: new Set(),
+        });
+        return createIngestionWorker({
+          db: testDb,
+          orchestrator: orch,
+          enabled: true,
+          leaseOwnerId: ownerId,
+          batchLimit: 20,
+          concurrency: 2,
+          deadlineExpirationIntervalMs: 60_000,
+          expireDeadlinesFn: expirePassedDeadlines,
+          httpClient: createNoExternalNetworkHttpClient(),
+          logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
+        });
+      };
+
+      const pgWorkerA = makeSlowPgWorker(`pg-worker-a-${tag}`);
+      const pgWorkerB = makeSlowPgWorker(`pg-worker-b-${tag}`);
+
+      const runAPromise = pgWorkerA.runCycle(now);
+      await firstEnteredPromise;
+      const runBResult = await pgWorkerB.runCycle(new Date(now.getTime() + 1000));
+      releaseFetch();
+      const runAResult = await runAPromise;
+
+      const allDueRuns = await testDb.ingestionRun.findMany({ where: { sourceId: dueSrc.id } });
+      for (const r of allDueRuns) tracker.runIds.add(r.id);
+
+      const createdOpps = await testDb.opportunity.findMany({
+        where: { sourceRecords: { some: { sourceId: dueSrc.id } } },
+        select: { id: true },
+      });
+      for (const o of createdOpps) tracker.opportunityIds.add(o.id);
+
+      expect(fetchEnterCount).toBe(1);
+      expect(allDueRuns).toHaveLength(1);
+      expect(allDueRuns[0]?.status).toBe('SUCCESS');
+      expect(runAResult.batchResult?.executedCount).toBe(1);
+      // Worker B observed active RUNNING row (or SKIPPED_ALREADY_RUNNING) and created ZERO duplicate runs
+      expect(runBResult.batchResult).toBeNull();
+
+      // Stale run on staleSrc was automatically recovered during due discovery
+      const refreshedStale = await testDb.ingestionRun.findUnique({ where: { id: staleRow.id } });
+      expect(refreshedStale?.status).toBe('FAILED');
+      expect(refreshedStale?.errorCode).toBe('EXECUTION_LEASE_EXPIRED');
+      expect(refreshedStale?.leaseToken).toBeNull();
+
+      // Deadline sweep expired OPEN without overwriting provider-reported CLOSED
+      const refreshedOpen = await testDb.opportunity.findUnique({ where: { id: openExpiredOpp.id } });
+      const refreshedClosed = await testDb.opportunity.findUnique({ where: { id: closedExpiredOpp.id } });
+      expect(refreshedOpen?.status).toBe('EXPIRED');
+      expect(refreshedClosed?.status).toBe('CLOSED');
+
+      // Simultaneous discovery -> race into orchestrator.runBatch (real PostgreSQL advisory-lock mutual exclusion)
+      const raceSrc = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: `${tag}-sim-race`,
+          name: `Worker Sim Race ${tag}`,
+          provider: 'GREENHOUSE',
+          enabled: true,
+          pollIntervalMinutes: 60,
+          config: { boardSlug: `${tag}-sim-race` },
+        },
+        testDb,
+      );
+      tracker.sourceIds.add(raceSrc.id);
+
+      const simDiscovery = await discoverDueSources({ db: testDb, now });
+      const raceTargetSources = simDiscovery.dueSources.filter((s) => s.id === raceSrc.id);
+      expect(raceTargetSources).toHaveLength(1);
+
+      const fastRaceAdapter: OpportunitySourceAdapter<{ id: string }> = {
+        provider: 'GREENHOUSE',
+        async fetchPublishedRecords() {
+          await new Promise((resolve) => setTimeout(resolve, 60));
+          return { items: [], completedCompletely: true, fetchedCount: 0 };
+        },
+        extractExternalId: (r) => r.id,
+        normalizeRecord: (r) => ({ kind: 'filtered', externalId: r.id, reason: 'none' }),
+      };
+
+      const makeRaceOrchestrator = () =>
+        createSourceIngestionOrchestrator({
+          db: testDb,
+          registry: createAdapterRegistry(
+            DEFAULT_ADAPTER_REGISTRATIONS.map((reg) =>
+              reg.provider === 'GREENHOUSE'
+                ? { ...reg, adapter: fastRaceAdapter as OpportunitySourceAdapter<unknown> }
+                : reg,
+            ),
+          ),
+          httpClient: createNoExternalNetworkHttpClient(),
+          activeSourceIds: new Set(),
+        });
+
+      const [simA, simB] = await Promise.all([
+        makeRaceOrchestrator().runBatch({
+          db: testDb,
+          sources: raceTargetSources,
+          leaseOwnerId: `sim-a-${tag}`,
+        }),
+        makeRaceOrchestrator().runBatch({
+          db: testDb,
+          sources: raceTargetSources,
+          leaseOwnerId: `sim-b-${tag}`,
+        }),
+      ]);
+
+      const simRuns = await testDb.ingestionRun.findMany({ where: { sourceId: raceSrc.id } });
+      for (const r of simRuns) tracker.runIds.add(r.id);
+
+      expect(simRuns).toHaveLength(1);
+      expect(simRuns[0]?.status).toBe('SUCCESS');
+      expect(simA.executedCount + simB.executedCount).toBe(1);
+      expect(simA.skippedAlreadyRunningCount + simB.skippedAlreadyRunningCount).toBe(1);
+
+      // Empty due discovery right after execution finds 0 due sources for our tag
+      const immediateFollowup = await discoverDueSources({
+        db: testDb,
+        now: new Date(now.getTime() + 5000),
+      });
+      expect(
+        immediateFollowup.dueSources.some(
+          (s) => s.id === dueSrc.id || s.id === staleSrc.id || s.id === raceSrc.id,
+        ),
+      ).toBe(false);
     } finally {
       await cleanupExactRecords(testDb, tracker);
     }
