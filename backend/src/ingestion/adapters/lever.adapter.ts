@@ -541,6 +541,7 @@ export class LeverAdapter implements OpportunitySourceAdapter<unknown> {
       try {
         const result = await ctx.httpClient.fetchJson<unknown>(pageUrl, {
           signal: ctx.signal,
+          allowedHosts: [LEVER_ALLOWED_HOSTS[config.region]],
         });
         rawPageData = result.data;
       } catch (error) {

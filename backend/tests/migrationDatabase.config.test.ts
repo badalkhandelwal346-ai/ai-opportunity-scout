@@ -49,7 +49,7 @@ function makeRuntimeEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
     NVIDIA_API_KEY: 'nvapi-mock-key-for-unit-tests-only',
     NVIDIA_MODEL: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
     NVIDIA_BASE_URL: 'https://integrate.api.nvidia.com/v1',
-    FRONTEND_URL: 'http://localhost:3000',
+    FRONTEND_URL: 'https://app.example.com',
     JWT_SECRET: 'a_very_long_32_plus_char_mock_jwt_secret_for_tests',
     JWT_EXPIRES_IN: '24h',
     AUTH_COOKIE_NAME: 'aos_token',

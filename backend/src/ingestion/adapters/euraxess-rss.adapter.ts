@@ -670,6 +670,7 @@ export class EuraxessRssAdapter implements OpportunitySourceAdapter<unknown> {
       },
       maxResponseBytes: config.maxFeedBytes,
       signal: ctx.signal,
+      allowedHosts: ['euraxess.ec.europa.eu'],
     });
 
     const parsedItems = parseEuraxessRssFeedXml(response.bodyText, config.maxFeedBytes);

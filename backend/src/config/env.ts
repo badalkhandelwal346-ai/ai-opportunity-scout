@@ -4,6 +4,11 @@ import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import { z } from 'zod';
 import { parseDurationToMs } from '../utils/duration.js';
+import {
+  assertSameSiteDeploymentCompatibility,
+  resolveTrustedProxyHops,
+  validateOriginUrl,
+} from './securityConfig.js';
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const localEnvPath = path.resolve(process.cwd(), '.env');
@@ -41,8 +46,22 @@ const envSchema = z.object({
   FRONTEND_URL: z
     .string()
     .trim()
-    .url('FRONTEND_URL must be a valid URL')
     .default('http://localhost:3000'),
+  PUBLIC_BACKEND_URL: z.string().trim().optional(),
+  TRUSTED_PROXY_HOPS: z
+    .union([z.string(), z.number()])
+    .optional()
+    .transform((val, ctx) => {
+      try {
+        return resolveTrustedProxyHops(val);
+      } catch (error) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: error instanceof Error ? error.message : 'Invalid TRUSTED_PROXY_HOPS',
+        });
+        return z.NEVER;
+      }
+    }),
   JWT_SECRET: z
     .string()
     .trim()
@@ -65,7 +84,44 @@ const envSchema = z.object({
     message: 'INGESTION_HEARTBEAT_INTERVAL_MS must be strictly less than INGESTION_LEASE_DURATION_MS',
     path: ['INGESTION_HEARTBEAT_INTERVAL_MS'],
   },
-);
+).superRefine((env, ctx) => {
+  const isProduction = env.NODE_ENV === 'production';
+
+  let normalizedFrontendOrigin: string | null = null;
+  try {
+    normalizedFrontendOrigin = validateOriginUrl(env.FRONTEND_URL, {
+      name: 'FRONTEND_URL',
+      requireHttps: isProduction,
+    });
+  } catch (error) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: error instanceof Error ? error.message : 'Invalid FRONTEND_URL',
+      path: ['FRONTEND_URL'],
+    });
+  }
+
+  if (env.PUBLIC_BACKEND_URL !== undefined) {
+    try {
+      const normalizedBackendOrigin = validateOriginUrl(env.PUBLIC_BACKEND_URL, {
+        name: 'PUBLIC_BACKEND_URL',
+        requireHttps: isProduction,
+      });
+      if (normalizedFrontendOrigin) {
+        assertSameSiteDeploymentCompatibility(
+          normalizedFrontendOrigin,
+          normalizedBackendOrigin,
+        );
+      }
+    } catch (error) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: error instanceof Error ? error.message : 'Invalid PUBLIC_BACKEND_URL',
+        path: ['PUBLIC_BACKEND_URL'],
+      });
+    }
+  }
+});
 
 export function parseAdminEmails(raw: string | undefined | null): string[] {
   if (!raw) return [];

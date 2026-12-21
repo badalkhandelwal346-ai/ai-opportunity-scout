@@ -10,6 +10,9 @@ async function startServer(): Promise<void> {
 
   const app = createApp({
     frontendUrl: env.FRONTEND_URL,
+    publicBackendUrl: env.PUBLIC_BACKEND_URL,
+    nodeEnv: env.NODE_ENV,
+    trustedProxyHops: env.TRUSTED_PROXY_HOPS,
     jwtSecret: env.JWT_SECRET,
     jwtExpiresIn: env.JWT_EXPIRES_IN,
     cookieName: env.AUTH_COOKIE_NAME,

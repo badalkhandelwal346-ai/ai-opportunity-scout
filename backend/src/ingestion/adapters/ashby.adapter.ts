@@ -660,6 +660,7 @@ export class AshbyAdapter implements OpportunitySourceAdapter<unknown> {
 
     const { data } = await ctx.httpClient.fetchJson<unknown>(requestUrl, {
       signal: ctx.signal,
+      allowedHosts: ['api.ashbyhq.com'],
     });
 
     if (typeof data !== 'object' || data === null || Array.isArray(data)) {

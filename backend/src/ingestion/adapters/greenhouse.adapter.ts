@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { BadRequestError } from '../../utils/appError.js';
 import {
   MAX_RAW_PAYLOAD_BYTES,
   countryCodeSchema,
@@ -13,7 +14,9 @@ import type {
   SourceMetadata,
 } from '../types.js';
 
-export const GREENHOUSE_DEFAULT_API_BASE = 'https://boards-api.greenhouse.io/v1/boards';
+export const GREENHOUSE_DEFAULT_API_ORIGIN = 'https://boards-api.greenhouse.io';
+export const GREENHOUSE_DEFAULT_API_BASE = `${GREENHOUSE_DEFAULT_API_ORIGIN}/v1/boards`;
+const GREENHOUSE_SLUG_PATTERN = /^[a-zA-Z0-9_-]+$/;
 
 export const greenhouseSourceConfigSchema = z
   .object({
@@ -417,29 +420,91 @@ function buildCompactRawSnapshot(job: GreenhouseJob): Record<string, unknown> {
   };
 }
 
+export function validateGreenhouseBaseUrl(baseUrl: string | null | undefined): string {
+  if (!baseUrl || baseUrl.trim().length === 0) {
+    return GREENHOUSE_DEFAULT_API_ORIGIN;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(baseUrl.trim());
+  } catch {
+    throw new BadRequestError(
+      'Invalid Greenhouse baseUrl configuration.',
+      'GREENHOUSE_UNTRUSTED_BASE_URL',
+    );
+  }
+
+  if (parsed.protocol !== 'https:') {
+    throw new BadRequestError(
+      'Greenhouse baseUrl must use HTTPS protocol.',
+      'GREENHOUSE_UNTRUSTED_BASE_URL',
+    );
+  }
+
+  if (parsed.hostname.toLowerCase() !== 'boards-api.greenhouse.io') {
+    throw new BadRequestError(
+      'Greenhouse baseUrl must target official host boards-api.greenhouse.io.',
+      'GREENHOUSE_UNTRUSTED_BASE_URL',
+    );
+  }
+
+  if (parsed.port || parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new BadRequestError(
+      'Greenhouse baseUrl must not contain custom ports, credentials, query parameters, or fragments.',
+      'GREENHOUSE_UNTRUSTED_BASE_URL',
+    );
+  }
+
+  const normalizedPath = parsed.pathname.replace(/\/+$/, '');
+  const isRootOrBoardsPrefix =
+    normalizedPath === '' || normalizedPath === '/v1' || normalizedPath === '/v1/boards';
+
+  if (!isRootOrBoardsPrefix) {
+    const boardPathMatch = normalizedPath.match(/^\/v1\/boards\/([a-zA-Z0-9_-]+)(?:\/jobs)?$/);
+    if (!boardPathMatch?.[1] || !GREENHOUSE_SLUG_PATTERN.test(boardPathMatch[1])) {
+      throw new BadRequestError(
+        'Greenhouse baseUrl path must stay rooted at /v1/boards/{boardSlug}/jobs.',
+        'GREENHOUSE_UNTRUSTED_BASE_URL',
+      );
+    }
+  }
+
+  return GREENHOUSE_DEFAULT_API_ORIGIN;
+}
+
 export function resolveGreenhouseSourceConfig(source: SourceMetadata): GreenhouseSourceConfig {
-  return greenhouseSourceConfigSchema.parse(source.config ?? {});
+  validateGreenhouseBaseUrl(source.baseUrl);
+  const parsed = greenhouseSourceConfigSchema.safeParse(source.config ?? {});
+  if (!parsed.success) {
+    const message = parsed.error.issues
+      .map((issue) => `${issue.path.join('.') || 'config'}: ${issue.message}`)
+      .join('; ');
+    throw new BadRequestError(
+      `Invalid Greenhouse source configuration for "${source.sourceKey}": ${message}`,
+      'INVALID_GREENHOUSE_CONFIG',
+    );
+  }
+  return parsed.data;
 }
 
 export function buildGreenhouseJobsUrl(
   source: SourceMetadata,
   config: GreenhouseSourceConfig,
 ): string {
-  let targetUrl: URL;
+  const origin = validateGreenhouseBaseUrl(source.baseUrl);
+  let targetPath = `/v1/boards/${encodeURIComponent(config.boardSlug)}/jobs`;
+
   if (source.baseUrl && source.baseUrl.trim().length > 0) {
-    targetUrl = new URL(source.baseUrl.trim());
-    if (
-      !targetUrl.pathname.endsWith('/jobs') &&
-      !targetUrl.pathname.endsWith('/jobs/')
-    ) {
-      targetUrl.pathname = `${targetUrl.pathname.replace(/\/+$/, '')}/jobs`;
+    const parsed = new URL(source.baseUrl.trim());
+    const normalizedPath = parsed.pathname.replace(/\/+$/, '');
+    const boardMatch = normalizedPath.match(/^\/v1\/boards\/([a-zA-Z0-9_-]+)(?:\/jobs)?$/);
+    if (boardMatch?.[1]) {
+      targetPath = `/v1/boards/${encodeURIComponent(boardMatch[1])}/jobs`;
     }
-  } else {
-    targetUrl = new URL(
-      `${GREENHOUSE_DEFAULT_API_BASE}/${encodeURIComponent(config.boardSlug)}/jobs`,
-    );
   }
 
+  const targetUrl = new URL(`${origin}${targetPath}`);
   targetUrl.searchParams.set('content', 'true');
   return targetUrl.toString();
 }
@@ -456,6 +521,7 @@ export class GreenhouseAdapter implements OpportunitySourceAdapter<unknown> {
 
     const { data } = await ctx.httpClient.fetchJson<unknown>(endpointUrl, {
       signal: ctx.signal,
+      allowedHosts: ['boards-api.greenhouse.io'],
     });
 
     const parsed = greenhouseListResponseSchema.safeParse(data);

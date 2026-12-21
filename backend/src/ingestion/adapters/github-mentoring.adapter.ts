@@ -979,6 +979,7 @@ export class GitHubMentoringAdapter implements OpportunitySourceAdapter<unknown>
       const { data, response } = await ctx.httpClient.fetchJson<unknown>(nextUrl, {
         headers: apiHeaders,
         signal: ctx.signal,
+        allowedHosts: ['api.github.com'],
       });
 
       const parsed = githubContentsResponseSchema.safeParse(data);
@@ -1027,7 +1028,7 @@ export class GitHubMentoringAdapter implements OpportunitySourceAdapter<unknown>
       try {
         const rootReadmeRes = await ctx.httpClient.fetchText(
           buildGitHubRawUrl(config, rootReadmeEntry.path),
-          { signal: ctx.signal },
+          { signal: ctx.signal, allowedHosts: ['raw.githubusercontent.com'] },
         );
         cycleIndex = parseRootCycleIndex(rootReadmeRes.bodyText, config.programPath);
         defaultEligibility = extractRootEligibility(rootReadmeRes.bodyText);
@@ -1141,6 +1142,7 @@ export class GitHubMentoringAdapter implements OpportunitySourceAdapter<unknown>
         try {
           const fileRes = await ctx.httpClient.fetchText(buildGitHubRawUrl(config, file.path), {
             signal: ctx.signal,
+            allowedHosts: ['raw.githubusercontent.com'],
           });
           rawMarkdown = fileRes.bodyText;
         } catch (err) {
@@ -1198,6 +1200,7 @@ export class GitHubMentoringAdapter implements OpportunitySourceAdapter<unknown>
         try {
           const fileRes = await ctx.httpClient.fetchText(buildGitHubRawUrl(config, file.path), {
             signal: ctx.signal,
+            allowedHosts: ['raw.githubusercontent.com'],
           });
           const parsedProjects = parseMentorshipTermMarkdown(fileRes.bodyText, {
             repoFilePath: file.path,

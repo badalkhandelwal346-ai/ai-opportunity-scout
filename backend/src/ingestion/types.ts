@@ -30,6 +30,9 @@ export interface IngestionHttpRequestOptions {
   timeoutMs?: number;
   maxResponseBytes?: number;
   signal?: AbortSignal;
+  allowedHosts?: readonly string[];
+  allowHttp?: boolean;
+  maxRedirects?: number;
 }
 
 export interface IngestionHttpClientLike {

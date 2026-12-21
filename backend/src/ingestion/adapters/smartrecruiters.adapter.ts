@@ -825,6 +825,7 @@ export class SmartRecruitersAdapter implements OpportunitySourceAdapter<unknown>
       try {
         const result = await ctx.httpClient.fetchJson<unknown>(pageUrl, {
           signal: ctx.signal,
+          allowedHosts: ['api.smartrecruiters.com'],
         });
         rawPageData = result.data;
       } catch (error) {
@@ -984,6 +985,7 @@ export class SmartRecruitersAdapter implements OpportunitySourceAdapter<unknown>
         );
         const detailRes = await ctx.httpClient.fetchJson<unknown>(detailUrl, {
           signal: ctx.signal,
+          allowedHosts: ['api.smartrecruiters.com'],
         });
         const parsedDetail = smartRecruitersPostingSchema.safeParse(detailRes.data);
         if (!parsedDetail.success) {

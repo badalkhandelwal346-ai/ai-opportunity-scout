@@ -13,6 +13,7 @@ export interface CreateAuthRouterOptions {
   jwtSecret?: string;
   jwtExpiresIn?: string;
   cookieName?: string;
+  nodeEnv?: string;
   rateLimiter?: RequestHandler;
   registerRateLimiter?: RequestHandler;
   loginRateLimiter?: RequestHandler;
@@ -53,6 +54,7 @@ export function createAuthRouter(options: CreateAuthRouterOptions = {}): Router 
     authService,
     cookieName: options.cookieName,
     jwtExpiresIn: options.jwtExpiresIn,
+    nodeEnv: options.nodeEnv,
   });
   const requireAuthMiddleware = createRequireAuth({
     jwtSecret: options.jwtSecret,

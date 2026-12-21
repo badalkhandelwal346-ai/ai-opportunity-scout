@@ -92,7 +92,7 @@ export function classifyIngestionError(error: unknown): ClassifiedIngestionError
         message: sanitizeIngestionErrorMessage(error),
       };
     }
-    if (error.code === 'INVALID_REQUEST_URL') {
+    if (error.code === 'INVALID_REQUEST_URL' || error.code === 'SSRF_BLOCKED') {
       return {
         code: 'INVALID_SOURCE_CONFIG',
         message: sanitizeIngestionErrorMessage(error),

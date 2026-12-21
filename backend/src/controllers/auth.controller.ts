@@ -9,15 +9,21 @@ export interface AuthControllerOptions {
   authService?: AuthServiceLike;
   cookieName?: string;
   jwtExpiresIn?: string;
+  nodeEnv?: string;
 }
 
-function getBaseCookieOptions(): CookieOptions {
+export function buildAuthCookieOptions(isProduction: boolean): CookieOptions {
   return {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    secure: isProduction,
     path: '/',
   };
+}
+
+function getBaseCookieOptions(nodeEnv?: string): CookieOptions {
+  const isProduction = (nodeEnv ?? process.env.NODE_ENV) === 'production';
+  return buildAuthCookieOptions(isProduction);
 }
 
 function resolveCookieMaxAgeMs(jwtExpiresIn?: string): number {
@@ -38,7 +44,7 @@ export function createAuthController(options: AuthControllerOptions = {}) {
     async register(req: Request, res: Response): Promise<void> {
       const { user, token } = await authService.register(req.body as RegisterInput);
       res.cookie(cookieName, token, {
-        ...getBaseCookieOptions(),
+        ...getBaseCookieOptions(options.nodeEnv),
         maxAge: cookieMaxAgeMs,
       });
       res.status(201).json({
@@ -50,7 +56,7 @@ export function createAuthController(options: AuthControllerOptions = {}) {
     async login(req: Request, res: Response): Promise<void> {
       const { user, token } = await authService.login(req.body as LoginInput);
       res.cookie(cookieName, token, {
-        ...getBaseCookieOptions(),
+        ...getBaseCookieOptions(options.nodeEnv),
         maxAge: cookieMaxAgeMs,
       });
       res.status(200).json({
@@ -60,7 +66,7 @@ export function createAuthController(options: AuthControllerOptions = {}) {
     },
 
     async logout(_req: Request, res: Response): Promise<void> {
-      res.clearCookie(cookieName, getBaseCookieOptions());
+      res.clearCookie(cookieName, getBaseCookieOptions(options.nodeEnv));
       res.status(200).json({
         success: true,
         data: { message: 'Logged out successfully.' },

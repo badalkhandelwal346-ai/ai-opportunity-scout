@@ -1,4 +1,5 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
+import { validateOriginUrl } from '../config/securityConfig.js';
 import { ForbiddenError } from '../utils/appError.js';
 import { getAuthCookieName } from './auth.middleware.js';
 
@@ -35,7 +36,9 @@ function parseOriginHeader(rawValue: string): string | null {
  *      while protected `/profile/*` still enforces 401 via `requireAuth`) are allowed to proceed.
  */
 export function createCsrfOriginProtection(options: CsrfOriginOptions): RequestHandler {
-  const expectedOrigin = new URL(options.allowedOrigin).origin;
+  const expectedOrigin = validateOriginUrl(options.allowedOrigin, {
+    name: 'CSRF allowedOrigin',
+  });
   const cookieName = getAuthCookieName(options.cookieName);
 
   return (req: Request, _res: Response, next: NextFunction): void => {

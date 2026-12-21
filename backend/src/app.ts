@@ -9,6 +9,11 @@ import type {
 import type { ProfileServiceLike } from './controllers/profile.controller.js';
 import type { PrismaClient } from './generated/prisma/client.js';
 import type { SourceIngestionOrchestrator } from './ingestion/orchestrator.js';
+import {
+  assertSameSiteDeploymentCompatibility,
+  resolveTrustedProxyHops,
+  validateOriginUrl,
+} from './config/securityConfig.js';
 import { createCsrfOriginProtection } from './middleware/csrf.middleware.js';
 import { errorHandler, notFoundHandler } from './middleware/error.middleware.js';
 import { createAuthRouter } from './routes/auth.routes.js';
@@ -18,6 +23,9 @@ import type { AuthServiceLike } from './services/auth.service.js';
 
 export interface CreateAppOptions {
   frontendUrl?: string;
+  publicBackendUrl?: string;
+  nodeEnv?: string;
+  trustedProxyHops?: number | string;
   db?: PrismaClient;
   adminEmails?: readonly string[];
   profileService?: ProfileServiceLike;
@@ -37,15 +45,42 @@ export interface CreateAppOptions {
 
 export function createApp(options: CreateAppOptions = {}): Express {
   const app = express();
-  const allowedOrigin = options.frontendUrl ?? process.env.FRONTEND_URL ?? 'http://localhost:3000';
+  const effectiveNodeEnv = options.nodeEnv ?? process.env.NODE_ENV ?? 'development';
+  const isProduction = effectiveNodeEnv === 'production';
 
-  // Intentionally do not enable `trust proxy` blindly; configure explicit trusted hops
-  // in deployment once the reverse proxy topology is known so X-Forwarded-For cannot be spoofed.
+  const allowedOrigin = validateOriginUrl(
+    options.frontendUrl ?? process.env.FRONTEND_URL ?? 'http://localhost:3000',
+    {
+      name: 'FRONTEND_URL',
+      requireHttps: isProduction,
+    },
+  );
+
+  const rawBackendUrl = options.publicBackendUrl ?? process.env.PUBLIC_BACKEND_URL;
+  if (rawBackendUrl !== undefined) {
+    const backendOrigin = validateOriginUrl(rawBackendUrl, {
+      name: 'PUBLIC_BACKEND_URL',
+      requireHttps: isProduction,
+    });
+    assertSameSiteDeploymentCompatibility(allowedOrigin, backendOrigin);
+  }
+
+  const trustedProxyHops = resolveTrustedProxyHops(
+    options.trustedProxyHops ?? process.env.TRUSTED_PROXY_HOPS,
+  );
+  app.set('trust proxy', trustedProxyHops > 0 ? trustedProxyHops : false);
+
   app.disable('x-powered-by');
   app.use(helmet());
   app.use(
     cors({
-      origin: allowedOrigin,
+      origin: (requestOrigin, callback) => {
+        if (!requestOrigin) {
+          callback(null, false);
+          return;
+        }
+        callback(null, requestOrigin === allowedOrigin ? allowedOrigin : false);
+      },
       credentials: true,
       methods: ['GET', 'POST', 'PATCH', 'OPTIONS'],
       allowedHeaders: ['Content-Type'],
@@ -78,6 +113,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
       jwtSecret: options.jwtSecret,
       jwtExpiresIn: options.jwtExpiresIn,
       cookieName: options.cookieName,
+      nodeEnv: effectiveNodeEnv,
       rateLimiter: options.authRateLimiter,
       registerRateLimiter: options.registerRateLimiter,
       loginRateLimiter: options.loginRateLimiter,
