@@ -3,6 +3,7 @@ import { prisma } from '../config/prisma.js';
 import { Prisma, type PrismaClient } from '../generated/prisma/client.js';
 import { sanitizeIngestionErrorMessage } from '../ingestion/runErrors.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../utils/appError.js';
+import { computeOpportunityContentDigest } from '../utils/matchingDigests.js';
 import {
   areOpportunitiesCompatible,
   buildCollisionFallbackDedupeKey,
@@ -47,6 +48,18 @@ export function deriveAdvisoryLockPair(lockIdentity: string): AdvisoryLockPair {
   };
 }
 
+function sortAndDeduplicateLockPairs(rawIdentities: readonly string[]): AdvisoryLockPair[] {
+  const uniquePairs = new Map<string, AdvisoryLockPair>();
+  for (const identity of rawIdentities) {
+    const pair = deriveAdvisoryLockPair(identity);
+    uniquePairs.set(`${pair.key1}:${pair.key2}`, pair);
+  }
+
+  return Array.from(uniquePairs.values()).sort(
+    (a, b) => a.key1 - b.key1 || a.key2 - b.key2,
+  );
+}
+
 /**
  * Computes deduplicated, globally sorted PostgreSQL advisory lock coordinates for an
  * opportunity upsert. Sorting by `(key1, key2)` guarantees every transaction acquires
@@ -57,20 +70,26 @@ export function buildOpportunityUpsertLockPairs(
   externalId: string,
   dedupeKey: string,
 ): AdvisoryLockPair[] {
-  const rawIdentities = [
+  return sortAndDeduplicateLockPairs([
     `opportunity:source-record:${sourceId}\0${externalId}`,
     `opportunity:dedupe:${dedupeKey}`,
-  ];
+  ]);
+}
 
-  const uniquePairs = new Map<string, AdvisoryLockPair>();
-  for (const identity of rawIdentities) {
-    const pair = deriveAdvisoryLockPair(identity);
-    uniquePairs.set(`${pair.key1}:${pair.key2}`, pair);
-  }
-
-  return Array.from(uniquePairs.values()).sort(
-    (a, b) => a.key1 - b.key1 || a.key2 - b.key2,
-  );
+/**
+ * Computes advisory lock coordinates for deadline expiration of an existing opportunity using
+ * the identical lock namespaces and `(key1, key2)` ordering as `upsertOpportunityFromSource`.
+ */
+export function buildOpportunityDeadlineLockPairs(
+  dedupeKey: string,
+  sourceRecords: readonly { sourceId: string; externalId: string }[] = [],
+): AdvisoryLockPair[] {
+  return sortAndDeduplicateLockPairs([
+    `opportunity:dedupe:${dedupeKey}`,
+    ...sourceRecords.map(
+      (record) => `opportunity:source-record:${record.sourceId}\0${record.externalId}`,
+    ),
+  ]);
 }
 
 /**
@@ -139,6 +158,22 @@ function toPrismaJsonValue(
     return Prisma.DbNull;
   }
   return payload as Prisma.InputJsonValue;
+}
+
+async function syncOpportunityDigestInTransaction(
+  tx: Prisma.TransactionClient,
+  persisted: Prisma.OpportunityGetPayload<{ include: typeof OPPORTUNITY_INCLUDE }>,
+) {
+  const nextDigest = computeOpportunityContentDigest(persisted);
+  if (persisted.contentDigest === nextDigest) {
+    return persisted;
+  }
+
+  return tx.opportunity.update({
+    where: { id: persisted.id },
+    data: { contentDigest: nextDigest },
+    include: OPPORTUNITY_INCLUDE,
+  });
 }
 
 export async function createOrUpdateSourceDefinition(
@@ -340,10 +375,12 @@ export async function upsertOpportunityFromSource(
         include: OPPORTUNITY_INCLUDE,
       });
 
+      const finalized = await syncOpportunityDigestInTransaction(tx, updated);
+
       return {
         action: 'updated',
         collisionDisambiguated: false,
-        opportunity: updated,
+        opportunity: finalized,
       };
     }
 
@@ -434,10 +471,12 @@ export async function upsertOpportunityFromSource(
           include: OPPORTUNITY_INCLUDE,
         });
 
+        const finalized = await syncOpportunityDigestInTransaction(tx, merged);
+
         return {
           action: 'merged_source',
           collisionDisambiguated: false,
-          opportunity: merged,
+          opportunity: finalized,
         };
       }
 
@@ -510,10 +549,12 @@ export async function upsertOpportunityFromSource(
       include: OPPORTUNITY_INCLUDE,
     });
 
+    const finalized = await syncOpportunityDigestInTransaction(tx, created);
+
     return {
       action: 'created',
       collisionDisambiguated,
-      opportunity: created,
+      opportunity: finalized,
     };
   }, NEON_TRANSACTION_OPTIONS);
 }
@@ -801,7 +842,7 @@ export async function expirePassedDeadlines(
   now: Date = new Date(),
   db: PrismaClient = prisma,
 ): Promise<number> {
-  const result = await db.opportunity.updateMany({
+  const candidates = await db.opportunity.findMany({
     where: {
       status: { in: ['OPEN', 'UNKNOWN'] },
       applicationDeadline: {
@@ -809,11 +850,81 @@ export async function expirePassedDeadlines(
         lte: now,
       },
     },
-    data: {
-      status: 'EXPIRED',
-      statusReason: 'DEADLINE_PASSED',
+    select: {
+      id: true,
+      dedupeKey: true,
+      sourceRecords: {
+        select: {
+          sourceId: true,
+          externalId: true,
+        },
+      },
     },
+    orderBy: { id: 'asc' },
   });
 
-  return result.count;
+  if (candidates.length === 0) {
+    return 0;
+  }
+
+  let updatedCount = 0;
+
+  for (const candidate of candidates) {
+    const lockPairs = buildOpportunityDeadlineLockPairs(
+      candidate.dedupeKey,
+      candidate.sourceRecords,
+    );
+
+    const expiredInTx = await db.$transaction(async (tx) => {
+      await acquireTransactionAdvisoryLocks(tx, lockPairs);
+
+      const fresh = await tx.opportunity.findUnique({
+        where: { id: candidate.id },
+        include: {
+          skills: {
+            orderBy: { normalizedName: 'asc' },
+          },
+        },
+      });
+
+      if (!fresh) {
+        return 0;
+      }
+
+      if (fresh.status !== 'OPEN' && fresh.status !== 'UNKNOWN') {
+        return 0;
+      }
+
+      if (!fresh.applicationDeadline || fresh.applicationDeadline.getTime() > now.getTime()) {
+        return 0;
+      }
+
+      const nextDigest = computeOpportunityContentDigest({
+        ...fresh,
+        status: 'EXPIRED',
+      });
+
+      const res = await tx.opportunity.updateMany({
+        where: {
+          id: fresh.id,
+          status: { in: ['OPEN', 'UNKNOWN'] },
+          applicationDeadline: {
+            not: null,
+            lte: now,
+          },
+        },
+        data: {
+          status: 'EXPIRED',
+          statusReason: 'DEADLINE_PASSED',
+          contentDigest: nextDigest,
+        },
+      });
+
+      return res.count;
+    }, NEON_TRANSACTION_OPTIONS);
+
+    updatedCount += expiredInTx;
+  }
+
+  return updatedCount;
 }

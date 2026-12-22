@@ -10,6 +10,7 @@
  */
 export type * from './models/User.js'
 export type * from './models/Profile.js'
+export type * from './models/ProfilePreference.js'
 export type * from './models/ProfileLink.js'
 export type * from './models/Education.js'
 export type * from './models/Skill.js'
@@ -26,4 +27,5 @@ export type * from './models/IngestionRun.js'
 export type * from './models/Opportunity.js'
 export type * from './models/OpportunitySkill.js'
 export type * from './models/OpportunitySourceRecord.js'
+export type * from './models/OpportunityMatch.js'
 export type * from './commonInputTypes.js'

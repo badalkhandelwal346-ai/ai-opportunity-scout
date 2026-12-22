@@ -53,6 +53,7 @@ export const AnyNull = runtime.AnyNull
 export const ModelName = {
   User: 'User',
   Profile: 'Profile',
+  ProfilePreference: 'ProfilePreference',
   ProfileLink: 'ProfileLink',
   Education: 'Education',
   Skill: 'Skill',
@@ -68,7 +69,8 @@ export const ModelName = {
   IngestionRun: 'IngestionRun',
   Opportunity: 'Opportunity',
   OpportunitySkill: 'OpportunitySkill',
-  OpportunitySourceRecord: 'OpportunitySourceRecord'
+  OpportunitySourceRecord: 'OpportunitySourceRecord',
+  OpportunityMatch: 'OpportunityMatch'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -108,11 +110,31 @@ export const ProfileScalarFieldEnum = {
   location: 'location',
   headline: 'headline',
   summary: 'summary',
+  contentDigest: 'contentDigest',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const
 
 export type ProfileScalarFieldEnum = (typeof ProfileScalarFieldEnum)[keyof typeof ProfileScalarFieldEnum]
+
+
+export const ProfilePreferenceScalarFieldEnum = {
+  id: 'id',
+  profileId: 'profileId',
+  preferredCategories: 'preferredCategories',
+  preferredWorkModes: 'preferredWorkModes',
+  preferredCountryCodes: 'preferredCountryCodes',
+  preferredLocations: 'preferredLocations',
+  willingToRelocate: 'willingToRelocate',
+  citizenshipCountryCode: 'citizenshipCountryCode',
+  workAuthorizationCountries: 'workAuthorizationCountries',
+  targetGraduationYear: 'targetGraduationYear',
+  currentDegreeLevel: 'currentDegreeLevel',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type ProfilePreferenceScalarFieldEnum = (typeof ProfilePreferenceScalarFieldEnum)[keyof typeof ProfilePreferenceScalarFieldEnum]
 
 
 export const ProfileLinkScalarFieldEnum = {
@@ -328,6 +350,7 @@ export const OpportunityScalarFieldEnum = {
   lastVerifiedAt: 'lastVerifiedAt',
   status: 'status',
   statusReason: 'statusReason',
+  contentDigest: 'contentDigest',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const
@@ -368,6 +391,35 @@ export const OpportunitySourceRecordScalarFieldEnum = {
 export type OpportunitySourceRecordScalarFieldEnum = (typeof OpportunitySourceRecordScalarFieldEnum)[keyof typeof OpportunitySourceRecordScalarFieldEnum]
 
 
+export const OpportunityMatchScalarFieldEnum = {
+  id: 'id',
+  profileId: 'profileId',
+  opportunityId: 'opportunityId',
+  eligibilityStatus: 'eligibilityStatus',
+  eligibilityChecks: 'eligibilityChecks',
+  overallScore: 'overallScore',
+  componentScores: 'componentScores',
+  confidence: 'confidence',
+  evidenceCoverage: 'evidenceCoverage',
+  matchingSkills: 'matchingSkills',
+  missingSkills: 'missingSkills',
+  strengths: 'strengths',
+  weaknesses: 'weaknesses',
+  explanation: 'explanation',
+  verifiedEvidence: 'verifiedEvidence',
+  scoringVersion: 'scoringVersion',
+  promptVersion: 'promptVersion',
+  modelId: 'modelId',
+  profileDigest: 'profileDigest',
+  opportunityDigest: 'opportunityDigest',
+  computedAt: 'computedAt',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type OpportunityMatchScalarFieldEnum = (typeof OpportunityMatchScalarFieldEnum)[keyof typeof OpportunityMatchScalarFieldEnum]
+
+
 export const SortOrder = {
   asc: 'asc',
   desc: 'desc'
@@ -382,6 +434,13 @@ export const NullableJsonNullValueInput = {
 } as const
 
 export type NullableJsonNullValueInput = (typeof NullableJsonNullValueInput)[keyof typeof NullableJsonNullValueInput]
+
+
+export const JsonNullValueInput = {
+  JsonNull: JsonNull
+} as const
+
+export type JsonNullValueInput = (typeof JsonNullValueInput)[keyof typeof JsonNullValueInput]
 
 
 export const QueryMode = {

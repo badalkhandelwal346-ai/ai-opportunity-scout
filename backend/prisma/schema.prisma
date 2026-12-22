@@ -28,9 +28,12 @@ model Profile {
   location            String?
   headline            String?
   summary             String?
+  contentDigest       String?
   createdAt           DateTime                        @default(now())
   updatedAt           DateTime                        @updatedAt
 
+  preference          ProfilePreference?
+  opportunityMatches  OpportunityMatch[]
   educations          Education[]
   skills              Skill[]
   projects            Project[]
@@ -42,6 +45,27 @@ model Profile {
   leadershipRoles     LeadershipRole[]
   extracurriculars    ExtracurricularActivity[]
   competitiveProfiles CompetitiveProgrammingProfile[]
+}
+
+model ProfilePreference {
+  id                         String                @id @default(cuid())
+  profileId                  String                @unique
+  profile                    Profile               @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  preferredCategories        OpportunityCategory[] @default([])
+  preferredWorkModes         OpportunityWorkMode[] @default([])
+  preferredCountryCodes      String[]              @default([])
+  preferredLocations         String[]              @default([])
+  willingToRelocate          Boolean?
+  citizenshipCountryCode     String?
+  workAuthorizationCountries String[]              @default([])
+  targetGraduationYear       Int?
+  currentDegreeLevel         DegreeLevel?
+  createdAt                  DateTime              @default(now())
+  updatedAt                  DateTime              @updatedAt
+
+  @@index([citizenshipCountryCode])
+  @@index([targetGraduationYear])
+  @@index([currentDegreeLevel])
 }
 
 model ProfileLink {
@@ -249,6 +273,28 @@ enum SourceRecordAvailability {
   ERROR
 }
 
+enum DegreeLevel {
+  HIGH_SCHOOL
+  ASSOCIATE
+  BACHELORS
+  MASTERS
+  PHD
+  POSTDOC
+  OTHER
+}
+
+enum MatchEligibilityStatus {
+  ELIGIBLE
+  ELIGIBILITY_UNKNOWN
+  INELIGIBLE
+}
+
+enum MatchConfidence {
+  HIGH
+  MEDIUM
+  LOW
+}
+
 model SourceDefinition {
   id                  String                   @id @default(cuid())
   sourceKey           String                   @unique
@@ -328,11 +374,13 @@ model Opportunity {
   lastVerifiedAt          DateTime?
   status                  OpportunityStatus        @default(OPEN)
   statusReason            String?
+  contentDigest           String?
   createdAt               DateTime                 @default(now())
   updatedAt               DateTime                 @updatedAt
 
   skills                  OpportunitySkill[]
   sourceRecords           OpportunitySourceRecord[]
+  matches                 OpportunityMatch[]
 
   @@index([canonicalApplicationUrl])
   @@index([status, category])
@@ -381,4 +429,38 @@ model OpportunitySourceRecord {
   @@index([opportunityId])
   @@index([sourceId, availability])
   @@index([lastSeenAt])
+}
+
+model OpportunityMatch {
+  id                String                 @id @default(cuid())
+  profileId         String
+  opportunityId     String
+  eligibilityStatus MatchEligibilityStatus
+  eligibilityChecks Json
+  overallScore      Int
+  componentScores   Json?
+  confidence        MatchConfidence
+  evidenceCoverage  Float
+  matchingSkills    String[]               @default([])
+  missingSkills     String[]               @default([])
+  strengths         String[]               @default([])
+  weaknesses        String[]               @default([])
+  explanation       String
+  verifiedEvidence  Json
+  scoringVersion    String
+  promptVersion     String?
+  modelId           String?
+  profileDigest     String
+  opportunityDigest String
+  computedAt        DateTime               @default(now())
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+
+  profile           Profile                @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  opportunity       Opportunity            @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, opportunityId])
+  @@index([profileId, eligibilityStatus, overallScore])
+  @@index([profileId, computedAt])
+  @@index([opportunityId])
 }

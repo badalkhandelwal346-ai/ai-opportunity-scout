@@ -399,6 +399,7 @@ type FieldRefInputType<Model, FieldType> = Model extends never ? never : FieldRe
 export const ModelName = {
   User: 'User',
   Profile: 'Profile',
+  ProfilePreference: 'ProfilePreference',
   ProfileLink: 'ProfileLink',
   Education: 'Education',
   Skill: 'Skill',
@@ -414,7 +415,8 @@ export const ModelName = {
   IngestionRun: 'IngestionRun',
   Opportunity: 'Opportunity',
   OpportunitySkill: 'OpportunitySkill',
-  OpportunitySourceRecord: 'OpportunitySourceRecord'
+  OpportunitySourceRecord: 'OpportunitySourceRecord',
+  OpportunityMatch: 'OpportunityMatch'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -430,7 +432,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "user" | "profile" | "profileLink" | "education" | "skill" | "project" | "experience" | "achievement" | "interest" | "researchWork" | "leadershipRole" | "extracurricularActivity" | "competitiveProgrammingProfile" | "sourceDefinition" | "ingestionRun" | "opportunity" | "opportunitySkill" | "opportunitySourceRecord"
+    modelProps: "user" | "profile" | "profilePreference" | "profileLink" | "education" | "skill" | "project" | "experience" | "achievement" | "interest" | "researchWork" | "leadershipRole" | "extracurricularActivity" | "competitiveProgrammingProfile" | "sourceDefinition" | "ingestionRun" | "opportunity" | "opportunitySkill" | "opportunitySourceRecord" | "opportunityMatch"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -579,6 +581,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         count: {
           args: Prisma.ProfileCountArgs<ExtArgs>
           result: runtime.Types.Utils.Optional<Prisma.ProfileCountAggregateOutputType> | number
+        }
+      }
+    }
+    ProfilePreference: {
+      payload: Prisma.$ProfilePreferencePayload<ExtArgs>
+      fields: Prisma.ProfilePreferenceFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.ProfilePreferenceFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ProfilePreferencePayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.ProfilePreferenceFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ProfilePreferencePayload>
+        }
+        findFirst: {
+          args: Prisma.ProfilePreferenceFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ProfilePreferencePayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.ProfilePreferenceFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ProfilePreferencePayload>
+        }
+        findMany: {
+          args: Prisma.ProfilePreferenceFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ProfilePreferencePayload>[]
+        }
+        create: {
+          args: Prisma.ProfilePreferenceCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ProfilePreferencePayload>
+        }
+        createMany: {
+          args: Prisma.ProfilePreferenceCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.ProfilePreferenceCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ProfilePreferencePayload>[]
+        }
+        delete: {
+          args: Prisma.ProfilePreferenceDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ProfilePreferencePayload>
+        }
+        update: {
+          args: Prisma.ProfilePreferenceUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ProfilePreferencePayload>
+        }
+        deleteMany: {
+          args: Prisma.ProfilePreferenceDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.ProfilePreferenceUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.ProfilePreferenceUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ProfilePreferencePayload>[]
+        }
+        upsert: {
+          args: Prisma.ProfilePreferenceUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ProfilePreferencePayload>
+        }
+        aggregate: {
+          args: Prisma.ProfilePreferenceAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateProfilePreference>
+        }
+        groupBy: {
+          args: Prisma.ProfilePreferenceGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ProfilePreferenceGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.ProfilePreferenceCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ProfilePreferenceCountAggregateOutputType> | number
         }
       }
     }
@@ -1766,6 +1842,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    OpportunityMatch: {
+      payload: Prisma.$OpportunityMatchPayload<ExtArgs>
+      fields: Prisma.OpportunityMatchFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.OpportunityMatchFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunityMatchPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.OpportunityMatchFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunityMatchPayload>
+        }
+        findFirst: {
+          args: Prisma.OpportunityMatchFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunityMatchPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.OpportunityMatchFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunityMatchPayload>
+        }
+        findMany: {
+          args: Prisma.OpportunityMatchFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunityMatchPayload>[]
+        }
+        create: {
+          args: Prisma.OpportunityMatchCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunityMatchPayload>
+        }
+        createMany: {
+          args: Prisma.OpportunityMatchCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.OpportunityMatchCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunityMatchPayload>[]
+        }
+        delete: {
+          args: Prisma.OpportunityMatchDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunityMatchPayload>
+        }
+        update: {
+          args: Prisma.OpportunityMatchUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunityMatchPayload>
+        }
+        deleteMany: {
+          args: Prisma.OpportunityMatchDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.OpportunityMatchUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.OpportunityMatchUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunityMatchPayload>[]
+        }
+        upsert: {
+          args: Prisma.OpportunityMatchUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OpportunityMatchPayload>
+        }
+        aggregate: {
+          args: Prisma.OpportunityMatchAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateOpportunityMatch>
+        }
+        groupBy: {
+          args: Prisma.OpportunityMatchGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.OpportunityMatchGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.OpportunityMatchCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.OpportunityMatchCountAggregateOutputType> | number
+        }
+      }
+    }
   }
 } & {
   other: {
@@ -1826,11 +1976,31 @@ export const ProfileScalarFieldEnum = {
   location: 'location',
   headline: 'headline',
   summary: 'summary',
+  contentDigest: 'contentDigest',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const
 
 export type ProfileScalarFieldEnum = (typeof ProfileScalarFieldEnum)[keyof typeof ProfileScalarFieldEnum]
+
+
+export const ProfilePreferenceScalarFieldEnum = {
+  id: 'id',
+  profileId: 'profileId',
+  preferredCategories: 'preferredCategories',
+  preferredWorkModes: 'preferredWorkModes',
+  preferredCountryCodes: 'preferredCountryCodes',
+  preferredLocations: 'preferredLocations',
+  willingToRelocate: 'willingToRelocate',
+  citizenshipCountryCode: 'citizenshipCountryCode',
+  workAuthorizationCountries: 'workAuthorizationCountries',
+  targetGraduationYear: 'targetGraduationYear',
+  currentDegreeLevel: 'currentDegreeLevel',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type ProfilePreferenceScalarFieldEnum = (typeof ProfilePreferenceScalarFieldEnum)[keyof typeof ProfilePreferenceScalarFieldEnum]
 
 
 export const ProfileLinkScalarFieldEnum = {
@@ -2046,6 +2216,7 @@ export const OpportunityScalarFieldEnum = {
   lastVerifiedAt: 'lastVerifiedAt',
   status: 'status',
   statusReason: 'statusReason',
+  contentDigest: 'contentDigest',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const
@@ -2086,6 +2257,35 @@ export const OpportunitySourceRecordScalarFieldEnum = {
 export type OpportunitySourceRecordScalarFieldEnum = (typeof OpportunitySourceRecordScalarFieldEnum)[keyof typeof OpportunitySourceRecordScalarFieldEnum]
 
 
+export const OpportunityMatchScalarFieldEnum = {
+  id: 'id',
+  profileId: 'profileId',
+  opportunityId: 'opportunityId',
+  eligibilityStatus: 'eligibilityStatus',
+  eligibilityChecks: 'eligibilityChecks',
+  overallScore: 'overallScore',
+  componentScores: 'componentScores',
+  confidence: 'confidence',
+  evidenceCoverage: 'evidenceCoverage',
+  matchingSkills: 'matchingSkills',
+  missingSkills: 'missingSkills',
+  strengths: 'strengths',
+  weaknesses: 'weaknesses',
+  explanation: 'explanation',
+  verifiedEvidence: 'verifiedEvidence',
+  scoringVersion: 'scoringVersion',
+  promptVersion: 'promptVersion',
+  modelId: 'modelId',
+  profileDigest: 'profileDigest',
+  opportunityDigest: 'opportunityDigest',
+  computedAt: 'computedAt',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type OpportunityMatchScalarFieldEnum = (typeof OpportunityMatchScalarFieldEnum)[keyof typeof OpportunityMatchScalarFieldEnum]
+
+
 export const SortOrder = {
   asc: 'asc',
   desc: 'desc'
@@ -2100,6 +2300,13 @@ export const NullableJsonNullValueInput = {
 } as const
 
 export type NullableJsonNullValueInput = (typeof NullableJsonNullValueInput)[keyof typeof NullableJsonNullValueInput]
+
+
+export const JsonNullValueInput = {
+  JsonNull: JsonNull
+} as const
+
+export type JsonNullValueInput = (typeof JsonNullValueInput)[keyof typeof JsonNullValueInput]
 
 
 export const QueryMode = {
@@ -2162,6 +2369,41 @@ export type ListDateTimeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaM
 
 
 /**
+ * Reference to a field of type 'OpportunityCategory[]'
+ */
+export type ListEnumOpportunityCategoryFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'OpportunityCategory[]'>
+    
+
+
+/**
+ * Reference to a field of type 'OpportunityCategory'
+ */
+export type EnumOpportunityCategoryFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'OpportunityCategory'>
+    
+
+
+/**
+ * Reference to a field of type 'OpportunityWorkMode[]'
+ */
+export type ListEnumOpportunityWorkModeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'OpportunityWorkMode[]'>
+    
+
+
+/**
+ * Reference to a field of type 'OpportunityWorkMode'
+ */
+export type EnumOpportunityWorkModeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'OpportunityWorkMode'>
+    
+
+
+/**
+ * Reference to a field of type 'Boolean'
+ */
+export type BooleanFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Boolean'>
+    
+
+
+/**
  * Reference to a field of type 'Int'
  */
 export type IntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Int'>
@@ -2176,6 +2418,20 @@ export type ListIntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel,
 
 
 /**
+ * Reference to a field of type 'DegreeLevel'
+ */
+export type EnumDegreeLevelFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'DegreeLevel'>
+    
+
+
+/**
+ * Reference to a field of type 'DegreeLevel[]'
+ */
+export type ListEnumDegreeLevelFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'DegreeLevel[]'>
+    
+
+
+/**
  * Reference to a field of type 'SourceProviderType'
  */
 export type EnumSourceProviderTypeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'SourceProviderType'>
@@ -2186,13 +2442,6 @@ export type EnumSourceProviderTypeFieldRefInput<$PrismaModel> = FieldRefInputTyp
  * Reference to a field of type 'SourceProviderType[]'
  */
 export type ListEnumSourceProviderTypeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'SourceProviderType[]'>
-    
-
-
-/**
- * Reference to a field of type 'Boolean'
- */
-export type BooleanFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Boolean'>
     
 
 
@@ -2225,34 +2474,6 @@ export type ListEnumIngestionRunStatusFieldRefInput<$PrismaModel> = FieldRefInpu
 
 
 /**
- * Reference to a field of type 'OpportunityCategory'
- */
-export type EnumOpportunityCategoryFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'OpportunityCategory'>
-    
-
-
-/**
- * Reference to a field of type 'OpportunityCategory[]'
- */
-export type ListEnumOpportunityCategoryFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'OpportunityCategory[]'>
-    
-
-
-/**
- * Reference to a field of type 'OpportunityWorkMode'
- */
-export type EnumOpportunityWorkModeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'OpportunityWorkMode'>
-    
-
-
-/**
- * Reference to a field of type 'OpportunityWorkMode[]'
- */
-export type ListEnumOpportunityWorkModeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'OpportunityWorkMode[]'>
-    
-
-
-/**
  * Reference to a field of type 'OpportunityStatus'
  */
 export type EnumOpportunityStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'OpportunityStatus'>
@@ -2277,6 +2498,34 @@ export type EnumSourceRecordAvailabilityFieldRefInput<$PrismaModel> = FieldRefIn
  * Reference to a field of type 'SourceRecordAvailability[]'
  */
 export type ListEnumSourceRecordAvailabilityFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'SourceRecordAvailability[]'>
+    
+
+
+/**
+ * Reference to a field of type 'MatchEligibilityStatus'
+ */
+export type EnumMatchEligibilityStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'MatchEligibilityStatus'>
+    
+
+
+/**
+ * Reference to a field of type 'MatchEligibilityStatus[]'
+ */
+export type ListEnumMatchEligibilityStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'MatchEligibilityStatus[]'>
+    
+
+
+/**
+ * Reference to a field of type 'MatchConfidence'
+ */
+export type EnumMatchConfidenceFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'MatchConfidence'>
+    
+
+
+/**
+ * Reference to a field of type 'MatchConfidence[]'
+ */
+export type ListEnumMatchConfidenceFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'MatchConfidence[]'>
     
 
 
@@ -2446,6 +2695,7 @@ export type PrismaClientOptions = PrismaClientOptionsWithAccelerateUrl | PrismaC
 export type GlobalOmitConfig = {
   user?: Prisma.UserOmit
   profile?: Prisma.ProfileOmit
+  profilePreference?: Prisma.ProfilePreferenceOmit
   profileLink?: Prisma.ProfileLinkOmit
   education?: Prisma.EducationOmit
   skill?: Prisma.SkillOmit
@@ -2462,6 +2712,7 @@ export type GlobalOmitConfig = {
   opportunity?: Prisma.OpportunityOmit
   opportunitySkill?: Prisma.OpportunitySkillOmit
   opportunitySourceRecord?: Prisma.OpportunitySourceRecordOmit
+  opportunityMatch?: Prisma.OpportunityMatchOmit
 }
 
 /* Types for Logging */

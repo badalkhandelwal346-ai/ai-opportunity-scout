@@ -73,3 +73,34 @@ export const SourceRecordAvailability = {
 } as const
 
 export type SourceRecordAvailability = (typeof SourceRecordAvailability)[keyof typeof SourceRecordAvailability]
+
+
+export const DegreeLevel = {
+  HIGH_SCHOOL: 'HIGH_SCHOOL',
+  ASSOCIATE: 'ASSOCIATE',
+  BACHELORS: 'BACHELORS',
+  MASTERS: 'MASTERS',
+  PHD: 'PHD',
+  POSTDOC: 'POSTDOC',
+  OTHER: 'OTHER'
+} as const
+
+export type DegreeLevel = (typeof DegreeLevel)[keyof typeof DegreeLevel]
+
+
+export const MatchEligibilityStatus = {
+  ELIGIBLE: 'ELIGIBLE',
+  ELIGIBILITY_UNKNOWN: 'ELIGIBILITY_UNKNOWN',
+  INELIGIBLE: 'INELIGIBLE'
+} as const
+
+export type MatchEligibilityStatus = (typeof MatchEligibilityStatus)[keyof typeof MatchEligibilityStatus]
+
+
+export const MatchConfidence = {
+  HIGH: 'HIGH',
+  MEDIUM: 'MEDIUM',
+  LOW: 'LOW'
+} as const
+
+export type MatchConfidence = (typeof MatchConfidence)[keyof typeof MatchConfidence]

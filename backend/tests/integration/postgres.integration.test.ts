@@ -8,7 +8,7 @@ import {
   verifyTestDatabaseIdentity,
   type VerifiedTestDatabaseIdentity,
 } from '../../src/config/testDatabase.js';
-import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { Prisma, type PrismaClient } from '../../src/generated/prisma/client.js';
 import { executeSourceAdapter } from '../../src/ingestion/executor.js';
 import { createSourceIngestionOrchestrator } from '../../src/ingestion/orchestrator.js';
 import {
@@ -36,6 +36,10 @@ import {
 } from '../../src/services/ingestionObservability.service.js';
 import { getSourceIngestionRunById } from '../../src/services/ingestionRun.service.js';
 import {
+  saveExtractedProfile,
+  updateCurrentProfile,
+} from '../../src/services/profile.service.js';
+import {
   acquireTransactionAdvisoryLocks,
   buildOpportunityUpsertLockPairs,
   createOrUpdateSourceDefinition,
@@ -46,6 +50,7 @@ import {
   upsertOpportunityFromSource,
 } from '../../src/services/opportunity.service.js';
 import { computeOpportunityDedupeKey } from '../../src/utils/opportunityDedupe.js';
+import { computeOpportunityContentDigest } from '../../src/utils/matchingDigests.js';
 
 const EXPECTED_PROJECT = 'opportunity-scout';
 const EXPECTED_BRANCH = 'aos-m3-6-1-test';
@@ -4178,6 +4183,343 @@ describe('M3.6.4.0 — Real PostgreSQL Integration Suite (Isolated Neon Test Bra
       });
       expect(item1Record).not.toBeNull();
       expect(item2Record).toBeNull();
+    } finally {
+      await cleanupExactRecords(testDb, tracker);
+    }
+  });
+
+  it('S. Matching data model & digest persistence in PostgreSQL: enforces ProfilePreference 1:1, OpportunityMatch uniqueness, cascade deletes, and digest updates', async () => {
+    const tracker = createTracker();
+    const tag = makeUniqueRunTag('m421-schema');
+
+    try {
+      const user = await testDb.user.create({
+        data: {
+          email: `m421-${tag}@example.com`,
+          passwordHash: 'hashed-test-password',
+          fullName: 'Digest Integration User',
+        },
+      });
+      tracker.userIds.add(user.id);
+
+      const savedProfile = await saveExtractedProfile(
+        user.id,
+        {
+          fullName: 'Digest Integration User',
+          email: `m421-${tag}@example.com`,
+          phone: null,
+          location: 'Bengaluru, India',
+          headline: 'CS Student',
+          summary: null,
+          profileLinks: [],
+          educations: [
+            {
+              institution: 'IIT Madras',
+              degree: 'B.Tech',
+              fieldOfStudy: 'CS',
+              startDate: '2022',
+              endDate: '2026',
+              description: null,
+            },
+          ],
+          skills: [{ name: 'TypeScript', category: 'Languages', evidenceType: 'demonstrated' }],
+          projects: [],
+          experiences: [],
+          achievements: [],
+          interests: [{ name: 'Systems' }],
+          researchWorks: [],
+          leadershipRoles: [],
+          extracurriculars: [],
+          competitiveProfiles: [],
+        },
+        testDb,
+      );
+      expect(savedProfile.contentDigest).toMatch(/^[a-f0-9]{64}$/);
+      const initialProfileDigest = savedProfile.contentDigest!;
+
+      // ProfilePreference is 1:1 with Profile and keeps unprovided fields unknown (null / empty)
+      const pref = await testDb.profilePreference.create({
+        data: {
+          profileId: savedProfile.id,
+          preferredCategories: ['INTERNSHIP'],
+          targetGraduationYear: 2026,
+        },
+      });
+      expect(pref.willingToRelocate).toBeNull();
+      expect(pref.citizenshipCountryCode).toBeNull();
+      expect(pref.currentDegreeLevel).toBeNull();
+      expect(pref.workAuthorizationCountries).toEqual([]);
+
+      await expect(
+        testDb.profilePreference.create({
+          data: { profileId: savedProfile.id },
+        }),
+      ).rejects.toMatchObject({ code: 'P2002' });
+
+      // Opportunity digest persistence + deadline expiration digest refresh
+      const source = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: tag,
+          name: `M421 Source ${tag}`,
+          provider: 'GREENHOUSE',
+          enabled: true,
+          config: { boardSlug: tag },
+        },
+        testDb,
+      );
+      tracker.sourceIds.add(source.id);
+
+      const oppRes = await upsertOpportunityFromSource(
+        {
+          sourceId: source.id,
+          externalId: `opp-${tag}`,
+          ...makeCandidate(tag, `opp-${tag}`, `M421 Opp ${tag}`),
+          applicationDeadline: new Date('2027-01-15T00:00:00.000Z'),
+        },
+        testDb,
+      );
+      tracker.opportunityIds.add(oppRes.opportunity.id);
+      expect(oppRes.opportunity.status).toBe('OPEN');
+      expect(oppRes.opportunity.contentDigest).toMatch(/^[a-f0-9]{64}$/);
+      const openOppDigest = oppRes.opportunity.contentDigest!;
+
+      // Updating phone/fullName does not change digest once preference state is reflected
+      const phoneProf = await updateCurrentProfile(
+        user.id,
+        { phone: '+91-9000090000' },
+        testDb,
+      );
+      expect(phoneProf.contentDigest).not.toBe(initialProfileDigest);
+      const digestWithPref = phoneProf.contentDigest!;
+      const nameProf = await updateCurrentProfile(
+        user.id,
+        { fullName: 'Cosmetic Rename Only' },
+        testDb,
+      );
+      expect(nameProf.contentDigest).toBe(digestWithPref);
+
+      const skillProf = await updateCurrentProfile(
+        user.id,
+        {
+          skills: [
+            { name: 'TypeScript', category: 'Languages', evidenceType: 'demonstrated' },
+            { name: 'PostgreSQL', category: 'Databases', evidenceType: 'demonstrated' },
+          ],
+        },
+        testDb,
+      );
+      expect(skillProf.contentDigest).not.toBe(digestWithPref);
+
+      // Deadline expiration transitions OPEN -> EXPIRED and updates Opportunity.contentDigest
+      const expiredCount = await expirePassedDeadlines(
+        new Date('2027-01-20T00:00:00.000Z'),
+        testDb,
+      );
+      expect(expiredCount).toBeGreaterThanOrEqual(1);
+      const expiredOpp = await testDb.opportunity.findUnique({
+        where: { id: oppRes.opportunity.id },
+      });
+      expect(expiredOpp?.status).toBe('EXPIRED');
+      expect(expiredOpp?.contentDigest).not.toBe(openOppDigest);
+
+      // OpportunityMatch enforces unique [profileId, opportunityId] & supports null modelId
+      const match = await testDb.opportunityMatch.create({
+        data: {
+          profileId: savedProfile.id,
+          opportunityId: oppRes.opportunity.id,
+          eligibilityStatus: 'INELIGIBLE',
+          eligibilityChecks: [{ rule: 'OPPORTUNITY_ACTIVE', outcome: 'FAIL', reason: 'Test' }],
+          overallScore: 0,
+          componentScores: Prisma.DbNull,
+          confidence: 'HIGH',
+          evidenceCoverage: 1.0,
+          matchingSkills: [],
+          missingSkills: [],
+          strengths: [],
+          weaknesses: ['Closed test posting'],
+          explanation: 'Deterministic Stage A short-circuit test row.',
+          verifiedEvidence: [],
+          scoringVersion: 'm4.2.1-test',
+          promptVersion: null,
+          modelId: null,
+          profileDigest: initialProfileDigest,
+          opportunityDigest: openOppDigest,
+        },
+      });
+      expect(match.modelId).toBeNull();
+
+      await expect(
+        testDb.opportunityMatch.create({
+          data: {
+            profileId: savedProfile.id,
+            opportunityId: oppRes.opportunity.id,
+            eligibilityStatus: 'ELIGIBLE',
+            eligibilityChecks: [],
+            overallScore: 80,
+            confidence: 'MEDIUM',
+            evidenceCoverage: 0.8,
+            explanation: 'Duplicate match attempt.',
+            verifiedEvidence: [],
+            scoringVersion: 'm4.2.1-test',
+            profileDigest: initialProfileDigest,
+            opportunityDigest: openOppDigest,
+          },
+        }),
+      ).rejects.toMatchObject({ code: 'P2002' });
+
+      // Cascade delete check: deleting Opportunity removes OpportunityMatch cleanly
+      await testDb.opportunity.delete({ where: { id: oppRes.opportunity.id } });
+      tracker.opportunityIds.delete(oppRes.opportunity.id);
+      expect(await testDb.opportunityMatch.findUnique({ where: { id: match.id } })).toBeNull();
+
+      // Cascade delete check: deleting User removes Profile & ProfilePreference cleanly
+      await testDb.user.delete({ where: { id: user.id } });
+      tracker.userIds.delete(user.id);
+      expect(await testDb.profilePreference.findUnique({ where: { id: pref.id } })).toBeNull();
+    } finally {
+      await cleanupExactRecords(testDb, tracker);
+    }
+  });
+
+  it('T. Deadline-expiration locking & TOCTOU safety in PostgreSQL: serializes with advisory locks, recomputes digest from locked fresh state, and skips extended deadlines', async () => {
+    const tracker = createTracker();
+    const tag = makeUniqueRunTag('m4211-expiry-lock');
+
+    try {
+      const source = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: tag,
+          name: `M4211 Expiry Lock ${tag}`,
+          provider: 'GREENHOUSE',
+          enabled: true,
+          config: { boardSlug: tag },
+        },
+        testDb,
+      );
+      tracker.sourceIds.add(source.id);
+
+      // Case 1: Concurrent field update holding the exact upsert advisory lock commits before
+      // expirePassedDeadlines acquires the lock -> expirePassedDeadlines must compute the EXPIRED
+      // digest from the updated row (title + skills), never the stale pre-lock snapshot.
+      const ext1 = `race-upd-${tag}`;
+      const opp1Res = await upsertOpportunityFromSource(
+        {
+          sourceId: source.id,
+          externalId: ext1,
+          ...makeCandidate(tag, ext1, `Initial Title ${tag}`),
+          applicationDeadline: new Date('2027-01-15T00:00:00.000Z'),
+        },
+        testDb,
+      );
+      tracker.opportunityIds.add(opp1Res.opportunity.id);
+
+      let notifyLockHeld!: () => void;
+      const lockHeld = new Promise<void>((resolve) => {
+        notifyLockHeld = resolve;
+      });
+      let releaseConcurrentUpdate!: () => void;
+      const allowConcurrentCommit = new Promise<void>((resolve) => {
+        releaseConcurrentUpdate = resolve;
+      });
+
+      const lockedUpsertPromise = testDb.$transaction(async (tx) => {
+        await acquireTransactionAdvisoryLocks(
+          tx,
+          buildOpportunityUpsertLockPairs(source.id, ext1, opp1Res.opportunity.dedupeKey),
+        );
+        notifyLockHeld();
+        await allowConcurrentCommit;
+
+        return tx.opportunity.update({
+          where: { id: opp1Res.opportunity.id },
+          data: {
+            title: `Updated Under Lock ${tag}`,
+            skills: {
+              deleteMany: {},
+              create: [{ name: 'Rust', normalizedName: 'rust' }],
+            },
+          },
+          include: {
+            skills: { orderBy: { normalizedName: 'asc' } },
+          },
+        });
+      });
+
+      await lockHeld;
+      // Start expirePassedDeadlines WHILE lockedUpsertPromise holds pg_advisory_xact_lock
+      // (so pre-scan sees Initial Title + OPEN, then blocks waiting on the PostgreSQL advisory lock).
+      const expiryPromise = expirePassedDeadlines(
+        new Date('2027-01-20T00:00:00.000Z'),
+        testDb,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      releaseConcurrentUpdate();
+
+      const [updatedOppInTx, expiredCount] = await Promise.all([
+        lockedUpsertPromise,
+        expiryPromise,
+      ]);
+      expect(updatedOppInTx.title).toBe(`Updated Under Lock ${tag}`);
+      expect(expiredCount).toBeGreaterThanOrEqual(1);
+
+      const finalOpp1 = await testDb.opportunity.findUnique({
+        where: { id: opp1Res.opportunity.id },
+        include: { skills: { orderBy: { normalizedName: 'asc' } } },
+      });
+      expect(finalOpp1?.status).toBe('EXPIRED');
+      expect(finalOpp1?.title).toBe(`Updated Under Lock ${tag}`);
+      expect(finalOpp1?.skills.map((s) => s.normalizedName)).toEqual(['rust']);
+      expect(finalOpp1?.contentDigest).toBe(computeOpportunityContentDigest(finalOpp1!));
+
+      // Case 2: Concurrent deadline extension under lock -> expirePassedDeadlines re-reads and skips.
+      const ext2 = `race-ext-${tag}`;
+      const opp2Res = await upsertOpportunityFromSource(
+        {
+          sourceId: source.id,
+          externalId: ext2,
+          ...makeCandidate(tag, ext2, `Extended Deadline ${tag}`),
+          applicationDeadline: new Date('2027-01-15T00:00:00.000Z'),
+        },
+        testDb,
+      );
+      tracker.opportunityIds.add(opp2Res.opportunity.id);
+
+      let notifyExtLockHeld!: () => void;
+      const extLockHeld = new Promise<void>((resolve) => {
+        notifyExtLockHeld = resolve;
+      });
+      let releaseExtCommit!: () => void;
+      const allowExtCommit = new Promise<void>((resolve) => {
+        releaseExtCommit = resolve;
+      });
+
+      const extendDeadlinePromise = testDb.$transaction(async (tx) => {
+        await acquireTransactionAdvisoryLocks(
+          tx,
+          buildOpportunityUpsertLockPairs(source.id, ext2, opp2Res.opportunity.dedupeKey),
+        );
+        notifyExtLockHeld();
+        await allowExtCommit;
+        return tx.opportunity.update({
+          where: { id: opp2Res.opportunity.id },
+          data: { applicationDeadline: new Date('2027-06-01T00:00:00.000Z') },
+        });
+      });
+
+      await extLockHeld;
+      const sweepPromise2 = expirePassedDeadlines(
+        new Date('2027-01-20T00:00:00.000Z'),
+        testDb,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      releaseExtCommit();
+
+      await Promise.all([extendDeadlinePromise, sweepPromise2]);
+      const finalOpp2 = await testDb.opportunity.findUnique({
+        where: { id: opp2Res.opportunity.id },
+        include: { skills: { orderBy: { normalizedName: 'asc' } } },
+      });
+      expect(finalOpp2?.status).toBe('OPEN');
     } finally {
       await cleanupExactRecords(testDb, tracker);
     }

@@ -481,14 +481,6 @@ export type CompetitiveProgrammingProfileUncheckedUpdateManyWithoutProfileNested
   deleteMany?: Prisma.CompetitiveProgrammingProfileScalarWhereInput | Prisma.CompetitiveProgrammingProfileScalarWhereInput[]
 }
 
-export type NullableIntFieldUpdateOperationsInput = {
-  set?: number | null
-  increment?: number
-  decrement?: number
-  multiply?: number
-  divide?: number
-}
-
 export type CompetitiveProgrammingProfileCreateWithoutProfileInput = {
   id?: string
   platform: string

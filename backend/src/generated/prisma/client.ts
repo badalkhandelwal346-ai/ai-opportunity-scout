@@ -52,6 +52,11 @@ export type User = Prisma.UserModel
  */
 export type Profile = Prisma.ProfileModel
 /**
+ * Model ProfilePreference
+ * 
+ */
+export type ProfilePreference = Prisma.ProfilePreferenceModel
+/**
  * Model ProfileLink
  * 
  */
@@ -131,3 +136,8 @@ export type OpportunitySkill = Prisma.OpportunitySkillModel
  * 
  */
 export type OpportunitySourceRecord = Prisma.OpportunitySourceRecordModel
+/**
+ * Model OpportunityMatch
+ * 
+ */
+export type OpportunityMatch = Prisma.OpportunityMatchModel

@@ -1,6 +1,7 @@
 import { prisma } from '../config/prisma.js';
-import type { PrismaClient } from '../generated/prisma/client.js';
-import { NotFoundError, UnauthorizedError } from '../utils/appError.js';
+import type { Prisma, PrismaClient } from '../generated/prisma/client.js';
+import { BadRequestError, NotFoundError, UnauthorizedError } from '../utils/appError.js';
+import { computeProfileContentDigest } from '../utils/matchingDigests.js';
 import { extractTextFromPdf } from '../utils/pdf.js';
 import type {
   ExtractedProfileInput,
@@ -12,6 +13,7 @@ import {
 } from './nemotron.service.js';
 
 export const PROFILE_INCLUDE = {
+  preference: true,
   profileLinks: true,
   educations: true,
   skills: true,
@@ -155,6 +157,51 @@ function assertUserId(userId: string): string {
   return trimmed;
 }
 
+async function syncPersistedProfileDigestInTransaction(
+  tx: Prisma.TransactionClient,
+  persisted: Prisma.ProfileGetPayload<{ include: typeof PROFILE_INCLUDE }>,
+) {
+  const nextDigest = computeProfileContentDigest(persisted);
+  if (persisted.contentDigest === nextDigest) {
+    return persisted;
+  }
+
+  return tx.profile.update({
+    where: { id: persisted.id },
+    data: { contentDigest: nextDigest },
+    include: PROFILE_INCLUDE,
+  });
+}
+
+/**
+ * Recomputes and updates `Profile.contentDigest` inside an active Prisma transaction using
+ * the freshly persisted profile and matching-relevant relations (including `ProfilePreference`).
+ * Future preference mutations must call this helper within the same transaction before commit.
+ */
+export async function syncProfileContentDigestInTransaction(
+  tx: Prisma.TransactionClient,
+  profileId: string,
+) {
+  const trimmedProfileId = profileId.trim();
+  if (!trimmedProfileId) {
+    throw new BadRequestError('Profile ID is required.', 'INVALID_PROFILE_ID');
+  }
+
+  const persisted = await tx.profile.findUnique({
+    where: { id: trimmedProfileId },
+    include: PROFILE_INCLUDE,
+  });
+
+  if (!persisted) {
+    throw new NotFoundError(
+      `Profile "${trimmedProfileId}" was not found.`,
+      'PROFILE_NOT_FOUND',
+    );
+  }
+
+  return syncPersistedProfileDigestInTransaction(tx, persisted);
+}
+
 export async function saveExtractedProfile(
   userId: string,
   data: ExtractedProfileInput,
@@ -173,7 +220,7 @@ export async function saveExtractedProfile(
     });
 
     if (existing) {
-      return tx.profile.update({
+      const updated = await tx.profile.update({
         where: { id: existing.id },
         data: {
           fullName: data.fullName,
@@ -229,9 +276,11 @@ export async function saveExtractedProfile(
         },
         include: PROFILE_INCLUDE,
       });
+
+      return syncPersistedProfileDigestInTransaction(tx, updated);
     }
 
-    return tx.profile.create({
+    const created = await tx.profile.create({
       data: {
         userId: ownerId,
         fullName: data.fullName,
@@ -254,6 +303,8 @@ export async function saveExtractedProfile(
       },
       include: PROFILE_INCLUDE,
     });
+
+    return syncPersistedProfileDigestInTransaction(tx, created);
   }, NEON_TRANSACTION_OPTIONS);
 }
 
@@ -321,7 +372,7 @@ export async function updateCurrentProfile(
   }
 
   return db.$transaction(async (tx) => {
-    return tx.profile.update({
+    const updated = await tx.profile.update({
       where: { id: existing.id },
       data: {
         ...(input.fullName !== undefined ? { fullName: input.fullName } : {}),
@@ -421,6 +472,8 @@ export async function updateCurrentProfile(
       },
       include: PROFILE_INCLUDE,
     });
+
+    return syncPersistedProfileDigestInTransaction(tx, updated);
   }, NEON_TRANSACTION_OPTIONS);
 }
 

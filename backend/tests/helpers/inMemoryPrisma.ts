@@ -19,8 +19,10 @@ interface StoredProfileRecord {
   location: string | null;
   headline: string | null;
   summary: string | null;
+  contentDigest: string | null;
   createdAt: Date;
   updatedAt: Date;
+  preference: StoredProfilePreferenceRecord | null;
   profileLinks: Array<{
     id: string;
     profileId: string;
@@ -119,6 +121,48 @@ interface StoredProfileRecord {
   }>;
 }
 
+interface StoredProfilePreferenceRecord {
+  id: string;
+  profileId: string;
+  preferredCategories: string[];
+  preferredWorkModes: string[];
+  preferredCountryCodes: string[];
+  preferredLocations: string[];
+  willingToRelocate: boolean | null;
+  citizenshipCountryCode: string | null;
+  workAuthorizationCountries: string[];
+  targetGraduationYear: number | null;
+  currentDegreeLevel: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+interface StoredOpportunityMatchRecord {
+  id: string;
+  profileId: string;
+  opportunityId: string;
+  eligibilityStatus: string;
+  eligibilityChecks: unknown;
+  overallScore: number;
+  componentScores: unknown;
+  confidence: string;
+  evidenceCoverage: number;
+  matchingSkills: string[];
+  missingSkills: string[];
+  strengths: string[];
+  weaknesses: string[];
+  explanation: string;
+  verifiedEvidence: unknown;
+  scoringVersion: string;
+  promptVersion: string | null;
+  modelId: string | null;
+  profileDigest: string;
+  opportunityDigest: string;
+  computedAt: Date;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 interface StoredSourceDefinitionRecord {
   id: string;
   sourceKey: string;
@@ -213,6 +257,7 @@ interface StoredOpportunityRecord {
   lastVerifiedAt: Date | null;
   status: string;
   statusReason: string | null;
+  contentDigest: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -241,6 +286,8 @@ export function createInMemoryPrismaMock(): {
   const opportunities: StoredOpportunityRecord[] = [];
   const opportunitySkills: StoredOpportunitySkillRecord[] = [];
   const opportunitySourceRecords: StoredOpportunitySourceRecord[] = [];
+  const profilePreferences: StoredProfilePreferenceRecord[] = [];
+  const opportunityMatches: StoredOpportunityMatchRecord[] = [];
 
   const makeP2002 = (fields: string) => {
     const err = new Error(`Unique constraint failed on the fields: (${fields})`) as Error & {
@@ -422,6 +469,7 @@ export function createInMemoryPrismaMock(): {
     location?: string | null;
     headline?: string | null;
     summary?: string | null;
+    contentDigest?: string | null;
     profileLinks?: { create?: ExtractedProfileInput['profileLinks'] };
     educations?: { create?: ExtractedProfileInput['educations'] };
     skills?: { create?: ExtractedProfileInput['skills'] };
@@ -510,8 +558,10 @@ export function createInMemoryPrismaMock(): {
         location: data.location ?? null,
         headline: data.headline ?? null,
         summary: data.summary ?? null,
+        contentDigest: data.contentDigest ?? null,
         createdAt: now,
         updatedAt: now,
+        preference: null,
         ...rels,
       };
 
@@ -533,6 +583,7 @@ export function createInMemoryPrismaMock(): {
       if ('location' in data) target.location = data.location ?? null;
       if ('headline' in data) target.headline = data.headline ?? null;
       if ('summary' in data) target.summary = data.summary ?? null;
+      if ('contentDigest' in data) target.contentDigest = data.contentDigest ?? null;
 
       const rels = buildRelations(target.id, {
         profileLinks: data.profileLinks?.create,
@@ -1047,6 +1098,7 @@ export function createInMemoryPrismaMock(): {
     where?: Record<string, unknown>,
   ): boolean => {
     if (!where) return true;
+    if (where.id && opp.id !== where.id) return false;
     if (where.category && opp.category !== where.category) return false;
     if (where.countryCode && opp.countryCode !== where.countryCode) return false;
     if (where.workMode && opp.workMode !== where.workMode) return false;
@@ -1154,6 +1206,7 @@ export function createInMemoryPrismaMock(): {
         lastVerifiedAt: (args.data.lastVerifiedAt as Date | null) ?? null,
         status: String(args.data.status ?? 'OPEN'),
         statusReason: (args.data.statusReason as string | null) ?? null,
+        contentDigest: (args.data.contentDigest as string | null) ?? null,
         createdAt: now,
         updatedAt: now,
       };
@@ -1196,6 +1249,7 @@ export function createInMemoryPrismaMock(): {
         'lastVerifiedAt',
         'status',
         'statusReason',
+        'contentDigest',
       ] as const;
 
       for (const field of scalarFields) {
@@ -1293,9 +1347,166 @@ export function createInMemoryPrismaMock(): {
     },
   };
 
+  const syncProfilePreferenceOnRecord = (profileId: string) => {
+    const prof = profiles.find((p) => p.id === profileId);
+    if (prof) {
+      prof.preference =
+        structuredClone(profilePreferences.find((pp) => pp.profileId === profileId) ?? null);
+    }
+  };
+
+  const profilePreferenceDelegate = {
+    async findUnique(args: { where: { id?: string; profileId?: string } }) {
+      const match = profilePreferences.find((pp) =>
+        args.where.id !== undefined
+          ? pp.id === args.where.id
+          : pp.profileId === args.where.profileId,
+      );
+      return match ? structuredClone(match) : null;
+    },
+    async create(args: { data: Record<string, unknown> }) {
+      const profileId = String(args.data.profileId);
+      if (profilePreferences.some((pp) => pp.profileId === profileId)) {
+        throw makeP2002('profileId');
+      }
+      const now = new Date();
+      const record: StoredProfilePreferenceRecord = {
+        id: nextId('pref'),
+        profileId,
+        preferredCategories: [...((args.data.preferredCategories as string[]) ?? [])],
+        preferredWorkModes: [...((args.data.preferredWorkModes as string[]) ?? [])],
+        preferredCountryCodes: [...((args.data.preferredCountryCodes as string[]) ?? [])],
+        preferredLocations: [...((args.data.preferredLocations as string[]) ?? [])],
+        willingToRelocate: (args.data.willingToRelocate as boolean | null) ?? null,
+        citizenshipCountryCode: (args.data.citizenshipCountryCode as string | null) ?? null,
+        workAuthorizationCountries: [
+          ...((args.data.workAuthorizationCountries as string[]) ?? []),
+        ],
+        targetGraduationYear: (args.data.targetGraduationYear as number | null) ?? null,
+        currentDegreeLevel: (args.data.currentDegreeLevel as string | null) ?? null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      profilePreferences.push(record);
+      syncProfilePreferenceOnRecord(profileId);
+      return structuredClone(record);
+    },
+    async update(args: {
+      where: { id?: string; profileId?: string };
+      data: Record<string, unknown>;
+    }) {
+      const target = profilePreferences.find((pp) =>
+        args.where.id !== undefined
+          ? pp.id === args.where.id
+          : pp.profileId === args.where.profileId,
+      );
+      if (!target) {
+        throw new Error('ProfilePreference not found');
+      }
+      const scalarKeys = [
+        'preferredCategories',
+        'preferredWorkModes',
+        'preferredCountryCodes',
+        'preferredLocations',
+        'willingToRelocate',
+        'citizenshipCountryCode',
+        'workAuthorizationCountries',
+        'targetGraduationYear',
+        'currentDegreeLevel',
+      ] as const;
+      for (const key of scalarKeys) {
+        if (key in args.data && args.data[key] !== undefined) {
+          (target as unknown as Record<string, unknown>)[key] = structuredClone(args.data[key]);
+        }
+      }
+      target.updatedAt = new Date();
+      syncProfilePreferenceOnRecord(target.profileId);
+      return structuredClone(target);
+    },
+    async upsert(args: {
+      where: { profileId: string };
+      create: Record<string, unknown>;
+      update: Record<string, unknown>;
+    }) {
+      const existing = profilePreferences.find((pp) => pp.profileId === args.where.profileId);
+      if (existing) {
+        return profilePreferenceDelegate.update({
+          where: { profileId: args.where.profileId },
+          data: args.update,
+        });
+      }
+      return profilePreferenceDelegate.create({
+        data: {
+          profileId: args.where.profileId,
+          ...args.create,
+        },
+      });
+    },
+  };
+
+  const opportunityMatchDelegate = {
+    async findUnique(args: {
+      where: {
+        id?: string;
+        profileId_opportunityId?: { profileId: string; opportunityId: string };
+      };
+    }) {
+      const match = opportunityMatches.find((m) =>
+        args.where.id !== undefined
+          ? m.id === args.where.id
+          : args.where.profileId_opportunityId
+            ? m.profileId === args.where.profileId_opportunityId.profileId &&
+              m.opportunityId === args.where.profileId_opportunityId.opportunityId
+            : false,
+      );
+      return match ? structuredClone(match) : null;
+    },
+    async create(args: { data: Record<string, unknown> }) {
+      const profileId = String(args.data.profileId);
+      const opportunityId = String(args.data.opportunityId);
+      if (
+        opportunityMatches.some(
+          (m) => m.profileId === profileId && m.opportunityId === opportunityId,
+        )
+      ) {
+        throw makeP2002('profileId, opportunityId');
+      }
+      const now = new Date();
+      const record: StoredOpportunityMatchRecord = {
+        id: nextId('match'),
+        profileId,
+        opportunityId,
+        eligibilityStatus: String(args.data.eligibilityStatus),
+        eligibilityChecks: normalizeDbJson(args.data.eligibilityChecks),
+        overallScore: Number(args.data.overallScore),
+        componentScores: normalizeDbJson(args.data.componentScores),
+        confidence: String(args.data.confidence),
+        evidenceCoverage: Number(args.data.evidenceCoverage),
+        matchingSkills: [...((args.data.matchingSkills as string[]) ?? [])],
+        missingSkills: [...((args.data.missingSkills as string[]) ?? [])],
+        strengths: [...((args.data.strengths as string[]) ?? [])],
+        weaknesses: [...((args.data.weaknesses as string[]) ?? [])],
+        explanation: String(args.data.explanation),
+        verifiedEvidence: normalizeDbJson(args.data.verifiedEvidence),
+        scoringVersion: String(args.data.scoringVersion),
+        promptVersion: (args.data.promptVersion as string | null) ?? null,
+        modelId: (args.data.modelId as string | null) ?? null,
+        profileDigest: String(args.data.profileDigest),
+        opportunityDigest: String(args.data.opportunityDigest),
+        computedAt: (args.data.computedAt as Date) ?? now,
+        createdAt: now,
+        updatedAt: now,
+      };
+      opportunityMatches.push(record);
+      return structuredClone(record);
+    },
+  };
+
   const txScopedDelegates = {
     user: userDelegate,
     profile: profileDelegate,
+    profilePreference: profilePreferenceDelegate,
+    opportunityMatch: opportunityMatchDelegate,
     sourceDefinition: sourceDefinitionDelegate,
     ingestionRun: ingestionRunDelegate,
     opportunity: opportunityDelegate,
@@ -1323,6 +1534,8 @@ export function createInMemoryPrismaMock(): {
         const oppSnapshot = structuredClone(opportunities);
         const oppSkillSnapshot = structuredClone(opportunitySkills);
         const oppSrSnapshot = structuredClone(opportunitySourceRecords);
+        const prefSnapshot = structuredClone(profilePreferences);
+        const matchSnapshot = structuredClone(opportunityMatches);
         try {
           return await fn(txScopedDelegates);
         } catch (error) {
@@ -1340,6 +1553,10 @@ export function createInMemoryPrismaMock(): {
           opportunitySkills.push(...oppSkillSnapshot);
           opportunitySourceRecords.length = 0;
           opportunitySourceRecords.push(...oppSrSnapshot);
+          profilePreferences.length = 0;
+          profilePreferences.push(...prefSnapshot);
+          opportunityMatches.length = 0;
+          opportunityMatches.push(...matchSnapshot);
           throw error;
         }
       };
