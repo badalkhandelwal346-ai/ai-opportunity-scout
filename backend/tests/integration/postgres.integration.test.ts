@@ -2210,7 +2210,7 @@ describe('M3.6.4.0 — Real PostgreSQL Integration Suite (Isolated Neon Test Bra
     } finally {
       await cleanupExactRecords(testDb, tracker);
     }
-  });
+  }, 120_000);
 
   it('N1. Cross-process retry guard: rejects older RUNNING or stale RUNNING run even behind a newer FAILED run or when targeting explicit FAILED runId', async () => {
     const tracker = createTracker();
@@ -3703,14 +3703,13 @@ describe('M3.6.4.0 — Real PostgreSQL Integration Suite (Isolated Neon Test Bra
       });
       expect(running).not.toBeNull();
 
-      // Simulate lease expiration + external recovery while fetch is still awaiting
-      await testDb.ingestionRun.update({
-        where: { id: running!.id },
-        data: { leaseExpiresAt: new Date(Date.now() - 5000) },
-      });
+      // Simulate external recovery past the 1200ms lease horizon while fetch is still awaiting.
+      // Passing a deterministic future `now` avoids racing a separate backdate UPDATE against the
+      // live 150ms heartbeat renewal over remote Neon roundtrips.
       await recoverAbandonedRunsForSource({
         sourceId: source.id,
         db: testDb,
+        now: new Date(Date.now() + 30_000),
         reason: 'External revocation during slow fetch',
       });
 
