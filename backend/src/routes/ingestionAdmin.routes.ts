@@ -5,6 +5,7 @@ import {
   type IngestionObservabilityServiceLike,
   type IngestionRunServiceLike,
 } from '../controllers/ingestionAdmin.controller.js';
+import type { ShutdownCoordinator } from '../config/shutdownCoordinator.js';
 import type { PrismaClient } from '../generated/prisma/client.js';
 import type { SourceIngestionOrchestrator } from '../ingestion/orchestrator.js';
 import { createRequireAdmin } from '../middleware/admin.middleware.js';
@@ -35,6 +36,7 @@ export interface CreateIngestionAdminRouterOptions {
   runService?: IngestionRunServiceLike;
   orchestrator?: SourceIngestionOrchestrator;
   retryRateLimiter?: RequestHandler;
+  shutdownCoordinator?: ShutdownCoordinator;
 }
 
 export function createAdminRetryRateLimiter(maxRequests = 30): RequestHandler {
@@ -64,6 +66,7 @@ export function createIngestionAdminRouter(
     observabilityService: options.observabilityService,
     runService: options.runService,
     orchestrator: options.orchestrator,
+    shutdownCoordinator: options.shutdownCoordinator,
   });
   const requireAuthMiddleware = createRequireAuth({
     jwtSecret: options.jwtSecret,

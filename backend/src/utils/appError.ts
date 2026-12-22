@@ -79,3 +79,9 @@ export class GatewayTimeoutError extends AppError {
     super(message, 504, code);
   }
 }
+
+export class ServiceUnavailableError extends AppError {
+  constructor(message: string, code = 'SERVICE_UNAVAILABLE') {
+    super(message, 503, code);
+  }
+}

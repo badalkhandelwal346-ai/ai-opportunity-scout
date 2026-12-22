@@ -174,6 +174,7 @@ async function runWithBoundedConcurrency<TItem, TResult>(
   items: readonly TItem[],
   concurrency: number,
   worker: (item: TItem, index: number) => Promise<TResult>,
+  signal?: AbortSignal,
 ): Promise<TResult[]> {
   if (items.length === 0) {
     return [];
@@ -185,6 +186,9 @@ async function runWithBoundedConcurrency<TItem, TResult>(
 
   const runWorker = async () => {
     while (true) {
+      if (signal?.aborted) {
+        return;
+      }
       const currentIndex = nextIndex;
       if (currentIndex >= items.length) {
         return;
@@ -351,9 +355,13 @@ export class SourceIngestionOrchestrator {
           heartbeatIntervalMs: options.heartbeatIntervalMs,
           enableHeartbeat: options.enableHeartbeat,
         }),
+      options.signal,
     );
 
-    const results = [...preFailureOutcomes, ...executedOutcomes];
+    const finalizedExecutedOutcomes = executedOutcomes.filter(
+      (outcome): outcome is SourceExecutionOutcome => outcome !== undefined,
+    );
+    const results = [...preFailureOutcomes, ...finalizedExecutedOutcomes];
     const batchFinishedAt = new Date();
 
     return {
@@ -409,6 +417,23 @@ export class SourceIngestionOrchestrator {
         summary: null,
         errorCode: 'SOURCE_DISABLED',
         errorMessage: `Source "${source.sourceKey}" is disabled and was not executed.`,
+        startedAt,
+        finishedAt: new Date(),
+      };
+    }
+
+    if (!runtime.dryRun && runtime.signal?.aborted) {
+      return {
+        sourceId: source.id,
+        sourceKey: source.sourceKey,
+        provider: source.provider,
+        status: 'FAILED',
+        dryRun: false,
+        executed: false,
+        completedCompletely: false,
+        summary: null,
+        errorCode: 'EXECUTION_ABORTED',
+        errorMessage: `Ingestion aborted before execution began for source "${source.sourceKey}".`,
         startedAt,
         finishedAt: new Date(),
       };

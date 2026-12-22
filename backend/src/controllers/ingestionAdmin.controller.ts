@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express';
 import { prisma as defaultPrisma } from '../config/prisma.js';
+import type { ShutdownCoordinator } from '../config/shutdownCoordinator.js';
 import type { PrismaClient } from '../generated/prisma/client.js';
 import {
   createSourceIngestionOrchestrator,
@@ -8,6 +9,7 @@ import {
 } from '../ingestion/orchestrator.js';
 import * as defaultObservabilityService from '../services/ingestionObservability.service.js';
 import * as defaultRunService from '../services/ingestionRun.service.js';
+import { ServiceUnavailableError } from '../utils/appError.js';
 import type {
   ListSourceIngestionRunsQuery,
   RecoverSourceIngestionInput,
@@ -39,6 +41,7 @@ export interface CreateIngestionAdminControllerOptions {
   observabilityService?: IngestionObservabilityServiceLike;
   runService?: IngestionRunServiceLike;
   orchestrator?: SourceIngestionOrchestrator;
+  shutdownCoordinator?: ShutdownCoordinator;
 }
 
 export function createIngestionAdminController(
@@ -47,6 +50,7 @@ export function createIngestionAdminController(
   const db = options.db ?? defaultPrisma;
   const observabilityService = options.observabilityService ?? defaultObservabilityService;
   const runService = options.runService ?? defaultRunService;
+  const shutdownCoordinator = options.shutdownCoordinator;
   const orchestrator =
     options.orchestrator ??
     (options.db ? createSourceIngestionOrchestrator({ db }) : defaultOrchestrator);
@@ -100,12 +104,29 @@ export function createIngestionAdminController(
     },
 
     async retrySource(req: Request, res: Response): Promise<void> {
+      if (shutdownCoordinator?.isShuttingDown()) {
+        throw new ServiceUnavailableError(
+          'Server is shutting down and cannot accept new ingestion retry operations.',
+          'SERVER_SHUTTING_DOWN',
+        );
+      }
+
       const { sourceId } = res.locals.validatedParams as SourceIdParam;
       const body = req.body as RetrySourceIngestionInput;
-      const result = await observabilityService.retrySourceIngestion(sourceId, body, {
-        db,
-        orchestrator,
-      });
+
+      const executeRetry = (signal?: AbortSignal) =>
+        observabilityService.retrySourceIngestion(sourceId, body, {
+          db,
+          orchestrator,
+          ...(signal ? { signal } : {}),
+        });
+
+      const result = shutdownCoordinator
+        ? await shutdownCoordinator.trackOperation(`admin-retry:${sourceId}`, (signal) =>
+            executeRetry(signal),
+          )
+        : await executeRetry();
+
       res.status(200).json({
         success: true,
         data: result,

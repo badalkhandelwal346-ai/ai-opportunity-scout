@@ -2609,12 +2609,24 @@ describe('M3.6.4.0 — Real PostgreSQL Integration Suite (Isolated Neon Test Bra
       mergeTracker(globalTracker, tracker);
 
       let fetchExecutions = 0;
-      const makeWorker = () => {
+      let releaseWorker1Fetch!: () => void;
+      const worker1FetchGate = new Promise<void>((resolve) => {
+        releaseWorker1Fetch = resolve;
+      });
+      let notifyWorker1Entered!: () => void;
+      const worker1Entered = new Promise<void>((resolve) => {
+        notifyWorker1Entered = resolve;
+      });
+
+      const makeWorker = (waitForGate: boolean) => {
         const adapter: OpportunitySourceAdapter<{ id: string }> = {
           provider: 'GREENHOUSE',
           async fetchPublishedRecords() {
             fetchExecutions += 1;
-            await new Promise((resolve) => setTimeout(resolve, 150));
+            if (waitForGate) {
+              notifyWorker1Entered();
+              await worker1FetchGate;
+            }
             return { items: [], completedCompletely: true, fetchedCount: 0 };
           },
           extractExternalId: (r) => r.id,
@@ -2639,21 +2651,31 @@ describe('M3.6.4.0 — Real PostgreSQL Integration Suite (Isolated Neon Test Bra
         });
       };
 
-      const worker1 = makeWorker();
-      const worker2 = makeWorker();
+      const worker1 = makeWorker(true);
+      const worker2 = makeWorker(false);
 
-      const barrier = createRaceBarrier(2);
-      const outcomes = await Promise.all([
-        (async () => {
-          await barrier();
-          return worker1.runSourceById(source.id, { db: testDb });
-        })(),
-        (async () => {
-          await barrier();
-          return worker2.runSourceById(source.id, { db: testDb });
-        })(),
-      ]);
+      const worker1Promise = worker1.runSourceById(source.id, { db: testDb });
+      let worker2Outcome: Awaited<ReturnType<typeof worker2.runSourceById>> | undefined;
+      try {
+        // Deterministically wait until Worker 1 holds its PostgreSQL claim and enters the adapter
+        await worker1Entered;
+        const activeRun = await testDb.ingestionRun.findFirst({
+          where: { sourceId: source.id, status: 'RUNNING' },
+        });
+        expect(activeRun).not.toBeNull();
 
+        // Start independent Worker 2 while Worker 1 is still held inside the adapter
+        worker2Outcome = await worker2.runSourceById(source.id, { db: testDb });
+        expect(worker2Outcome.status).toBe('SKIPPED_ALREADY_RUNNING');
+        expect(worker2Outcome.executed).toBe(false);
+        expect(worker2Outcome.errorCode).toBe('SOURCE_INGESTION_IN_PROGRESS');
+        expect(fetchExecutions).toBe(1);
+      } finally {
+        releaseWorker1Fetch();
+      }
+
+      const worker1Outcome = await worker1Promise;
+      const outcomes = [worker1Outcome, worker2Outcome!];
       const succeeded = outcomes.filter((o) => o.status === 'SUCCESS');
       const skipped = outcomes.filter((o) => o.status === 'SKIPPED_ALREADY_RUNNING');
 
@@ -3168,45 +3190,65 @@ describe('M3.6.4.0 — Real PostgreSQL Integration Suite (Isolated Neon Test Bra
       const run1Promise = worker1.runSourceById(source.id, {
         db: testDb,
         leaseOwnerId: `worker-live-${tag}`,
-        leaseDurationMs: 2500,
+        leaseDurationMs: 12_000,
         heartbeatIntervalMs: 300,
       });
 
-      await fetchStarted;
-      const initialRow = await testDb.ingestionRun.findFirst({
-        where: { sourceId: source.id, status: 'RUNNING' },
-      });
-      expect(initialRow).not.toBeNull();
-      expect(initialRow?.leaseOwnerId).toBe(`worker-live-${tag}`);
+      let initialRow: Awaited<ReturnType<typeof testDb.ingestionRun.findFirst>> = null;
+      try {
+        await fetchStarted;
+        initialRow = await testDb.ingestionRun.findFirst({
+          where: { sourceId: source.id, status: 'RUNNING' },
+        });
+        expect(initialRow).not.toBeNull();
+        expect(initialRow?.leaseOwnerId).toBe(`worker-live-${tag}`);
 
-      // Wait until at least one real heartbeat DB update extends lastHeartbeatAt > startedAt
-      let renewedRow = initialRow!;
-      const deadlineMs = Date.now() + 5000;
-      while (Date.now() < deadlineMs) {
-        const latest = await testDb.ingestionRun.findUnique({ where: { id: initialRow!.id } });
-        if (latest?.lastHeartbeatAt && latest.lastHeartbeatAt.getTime() > initialRow!.startedAt.getTime()) {
-          renewedRow = latest;
-          break;
+        // Synchronize deterministically on observed heartbeat persistence in PostgreSQL
+        let renewedRow: Awaited<ReturnType<typeof testDb.ingestionRun.findUnique>> = null;
+        const deadlineMs = Date.now() + 10_000;
+        while (Date.now() < deadlineMs) {
+          const latest = await testDb.ingestionRun.findUnique({ where: { id: initialRow!.id } });
+          if (
+            latest?.lastHeartbeatAt &&
+            latest.leaseExpiresAt &&
+            latest.lastHeartbeatAt.getTime() > initialRow!.startedAt.getTime() &&
+            latest.leaseExpiresAt.getTime() > initialRow!.leaseExpiresAt!.getTime()
+          ) {
+            renewedRow = latest;
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 150));
         }
-        await new Promise((resolve) => setTimeout(resolve, 100));
+
+        if (!renewedRow) {
+          throw new Error(
+            `Timed out waiting for heartbeat renewal on IngestionRun "${initialRow!.id}".`,
+          );
+        }
+
+        expect(renewedRow.lastHeartbeatAt!.getTime()).toBeGreaterThan(
+          initialRow!.startedAt.getTime(),
+        );
+        expect(renewedRow.leaseExpiresAt!.getTime()).toBeGreaterThan(
+          initialRow!.leaseExpiresAt!.getTime(),
+        );
+
+        // Active heartbeat prevents premature stale detection and refuses recovery (409)
+        const stale = await detectStaleIngestionRuns({ sourceId: source.id }, testDb);
+        expect(stale.totalStaleCount).toBe(0);
+
+        await expect(
+          recoverAbandonedSourceExecution(source.id, {}, { db: testDb }),
+        ).rejects.toMatchObject({ statusCode: 409, code: 'RUN_LEASE_STILL_ACTIVE' });
+
+        // Second independent worker cannot start during active lease
+        const blockedWorker2 = await worker2.runSourceById(source.id, { db: testDb });
+        expect(blockedWorker2.status).toBe('SKIPPED_ALREADY_RUNNING');
+        expect(blockedWorker2.errorCode).toBe('SOURCE_INGESTION_IN_PROGRESS');
+      } finally {
+        releaseFetch();
       }
-      expect(renewedRow.lastHeartbeatAt!.getTime()).toBeGreaterThan(initialRow!.startedAt.getTime());
-      expect(renewedRow.leaseExpiresAt!.getTime()).toBeGreaterThan(initialRow!.leaseExpiresAt!.getTime());
 
-      // Active heartbeat prevents premature stale detection and refuses recovery (409)
-      const stale = await detectStaleIngestionRuns({ sourceId: source.id }, testDb);
-      expect(stale.totalStaleCount).toBe(0);
-
-      await expect(
-        recoverAbandonedSourceExecution(source.id, {}, { db: testDb }),
-      ).rejects.toMatchObject({ statusCode: 409, code: 'RUN_LEASE_STILL_ACTIVE' });
-
-      // Second independent worker cannot start during active lease
-      const blockedWorker2 = await worker2.runSourceById(source.id, { db: testDb });
-      expect(blockedWorker2.status).toBe('SKIPPED_ALREADY_RUNNING');
-      expect(blockedWorker2.errorCode).toBe('SOURCE_INGESTION_IN_PROGRESS');
-
-      releaseFetch();
       const completed = await run1Promise;
       expect(completed.status).toBe('SUCCESS');
       const finalRow = await testDb.ingestionRun.findUnique({ where: { id: initialRow!.id } });
@@ -4026,6 +4068,117 @@ describe('M3.6.4.0 — Real PostgreSQL Integration Suite (Isolated Neon Test Bra
           (s) => s.id === dueSrc.id || s.id === staleSrc.id || s.id === raceSrc.id,
         ),
       ).toBe(false);
+    } finally {
+      await cleanupExactRecords(testDb, tracker);
+    }
+  });
+
+  it('R. Shutdown cancellation & recovery in PostgreSQL: mid-loop abort preserves committed records, marks FAILED (EXECUTION_ABORTED) without reconciliation, and recovers crashed leases without stale writes', async () => {
+    const tracker = createTracker();
+    const tag = makeUniqueRunTag('shutdown-pg');
+
+    try {
+      const src = await createOrUpdateSourceDefinition(
+        {
+          sourceKey: `${tag}-src`,
+          name: `Shutdown PG ${tag}`,
+          provider: 'GREENHOUSE',
+          enabled: true,
+          pollIntervalMinutes: 60,
+          config: { boardSlug: `${tag}-src` },
+        },
+        testDb,
+      );
+      tracker.sourceIds.add(src.id);
+      mergeTracker(globalTracker, tracker);
+
+      // Existing opportunity & source record must stay ACTIVE when run is aborted
+      const baseline = await upsertOpportunityFromSource(
+        {
+          sourceId: src.id,
+          externalId: `baseline-${tag}`,
+          title: `Baseline Opp ${tag}`,
+          organization: 'Acme',
+          category: 'INTERNSHIP',
+          description: 'Baseline description',
+          applicationUrl: `https://example.com/${tag}/baseline`,
+          skills: [],
+        },
+        testDb,
+      );
+      tracker.opportunityIds.add(baseline.opportunity.id);
+
+      const abortController = new AbortController();
+      const midAbortAdapter: OpportunitySourceAdapter<{ id: string; title: string }> = {
+        provider: 'GREENHOUSE',
+        async fetchPublishedRecords() {
+          return {
+            items: [
+              { id: `item1-${tag}`, title: `Item 1 ${tag}` },
+              { id: `item2-${tag}`, title: `Item 2 ${tag}` },
+            ],
+            completedCompletely: true,
+            fetchedCount: 2,
+          };
+        },
+        extractExternalId: (r) => r.id,
+        normalizeRecord: (r) => {
+          if (r.id === `item2-${tag}`) {
+            abortController.abort(new Error('SIGTERM received during persistence loop'));
+          }
+          return {
+            kind: 'opportunity',
+            externalId: r.id,
+            input: makeCandidate(tag, r.id, r.title),
+          };
+        },
+      };
+
+      const abortedSummary = await executeSourceAdapter(
+        midAbortAdapter,
+        {
+          id: src.id,
+          sourceKey: src.sourceKey,
+          name: src.name,
+          provider: 'GREENHOUSE',
+          baseUrl: null,
+          boardUrl: null,
+          pollIntervalMinutes: 60,
+          config: null,
+        },
+        {
+          httpClient: createNoExternalNetworkHttpClient(),
+          signal: abortController.signal,
+        },
+        { db: testDb, missingThreshold: 1 },
+      );
+      tracker.runIds.add(abortedSummary.runId);
+
+      const createdOpps = await testDb.opportunity.findMany({
+        where: { sourceRecords: { some: { sourceId: src.id } } },
+        select: { id: true },
+      });
+      for (const o of createdOpps) tracker.opportunityIds.add(o.id);
+
+      expect(abortedSummary.status).toBe('FAILED');
+      expect(abortedSummary.errorCode).toBe('EXECUTION_ABORTED');
+      expect(abortedSummary.completedCompletely).toBe(false);
+      expect(abortedSummary.markedMissingCount).toBe(0);
+
+      // Baseline record stays ACTIVE (not marked MISSING on aborted run); item-1 committed, item-2 skipped
+      const baselineRecord = await testDb.opportunitySourceRecord.findUnique({
+        where: { sourceId_externalId: { sourceId: src.id, externalId: `baseline-${tag}` } },
+      });
+      expect(baselineRecord?.availability).toBe('ACTIVE');
+
+      const item1Record = await testDb.opportunitySourceRecord.findUnique({
+        where: { sourceId_externalId: { sourceId: src.id, externalId: `item1-${tag}` } },
+      });
+      const item2Record = await testDb.opportunitySourceRecord.findUnique({
+        where: { sourceId_externalId: { sourceId: src.id, externalId: `item2-${tag}` } },
+      });
+      expect(item1Record).not.toBeNull();
+      expect(item2Record).toBeNull();
     } finally {
       await cleanupExactRecords(testDb, tracker);
     }

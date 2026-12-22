@@ -5,6 +5,13 @@ import dotenv from 'dotenv';
 import { z } from 'zod';
 import { parseDurationToMs } from '../utils/duration.js';
 import {
+  DEFAULT_SHUTDOWN_FORCE_EXIT_TIMEOUT_MS,
+  DEFAULT_SHUTDOWN_TIMEOUT_MS,
+  MAX_SHUTDOWN_FORCE_EXIT_TIMEOUT_MS,
+  MAX_SHUTDOWN_TIMEOUT_MS,
+  MIN_SHUTDOWN_TIMEOUT_MS,
+} from './shutdownCoordinator.js';
+import {
   assertSameSiteDeploymentCompatibility,
   resolveTrustedProxyHops,
   validateOriginUrl,
@@ -92,6 +99,18 @@ const envSchema = z.object({
     .min(5_000)
     .max(86_400_000)
     .default(900_000),
+  SHUTDOWN_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(MIN_SHUTDOWN_TIMEOUT_MS)
+    .max(MAX_SHUTDOWN_TIMEOUT_MS)
+    .default(DEFAULT_SHUTDOWN_TIMEOUT_MS),
+  SHUTDOWN_FORCE_EXIT_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(MIN_SHUTDOWN_TIMEOUT_MS + 1)
+    .max(MAX_SHUTDOWN_FORCE_EXIT_TIMEOUT_MS)
+    .optional(),
 }).refine(
   (env) => env.INGESTION_HEARTBEAT_INTERVAL_MS < env.INGESTION_LEASE_DURATION_MS,
   {
@@ -134,6 +153,17 @@ const envSchema = z.object({
         path: ['PUBLIC_BACKEND_URL'],
       });
     }
+  }
+
+  const effectiveForceExitTimeoutMs =
+    env.SHUTDOWN_FORCE_EXIT_TIMEOUT_MS ??
+    Math.max(DEFAULT_SHUTDOWN_FORCE_EXIT_TIMEOUT_MS, env.SHUTDOWN_TIMEOUT_MS + 5_000);
+  if (effectiveForceExitTimeoutMs <= env.SHUTDOWN_TIMEOUT_MS) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: `SHUTDOWN_FORCE_EXIT_TIMEOUT_MS (${effectiveForceExitTimeoutMs}) must be strictly greater than SHUTDOWN_TIMEOUT_MS (${env.SHUTDOWN_TIMEOUT_MS}).`,
+      path: ['SHUTDOWN_FORCE_EXIT_TIMEOUT_MS'],
+    });
   }
 });
 

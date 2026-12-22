@@ -16,7 +16,14 @@ export type IngestionRunErrorCode =
   | 'INCOMPLETE_FETCH'
   | 'SOURCE_DISABLED'
   | 'SOURCE_INGESTION_IN_PROGRESS'
+  | 'EXECUTION_ABORTED'
   | 'UNEXPECTED_ERROR';
+
+export class IngestionExecutionAbortedError extends AppError {
+  constructor(message = 'Ingestion execution aborted due to cancellation or shutdown.') {
+    super(message, 499, 'EXECUTION_ABORTED');
+  }
+}
 
 export interface ClassifiedIngestionError {
   code: IngestionRunErrorCode;
@@ -80,6 +87,12 @@ function isPrismaPersistenceError(error: unknown): boolean {
  */
 export function classifyIngestionError(error: unknown): ClassifiedIngestionError {
   if (error instanceof IngestionHttpError) {
+    if (error.code === 'REQUEST_ABORTED') {
+      return {
+        code: 'EXECUTION_ABORTED',
+        message: sanitizeIngestionErrorMessage(error),
+      };
+    }
     if (error.code === 'HTTP_RATE_LIMITED') {
       return {
         code: 'PROVIDER_RATE_LIMITED',
@@ -117,7 +130,20 @@ export function classifyIngestionError(error: unknown): ClassifiedIngestionError
     };
   }
 
+  if (error instanceof IngestionExecutionAbortedError) {
+    return {
+      code: 'EXECUTION_ABORTED',
+      message: sanitizeIngestionErrorMessage(error),
+    };
+  }
+
   if (error instanceof AppError) {
+    if (error.code === 'EXECUTION_ABORTED' || error.code === 'SHUTDOWN_ABORTED') {
+      return {
+        code: 'EXECUTION_ABORTED',
+        message: sanitizeIngestionErrorMessage(error),
+      };
+    }
     if (error.code === 'UNSUPPORTED_SOURCE_PROVIDER') {
       return {
         code: 'UNSUPPORTED_PROVIDER',

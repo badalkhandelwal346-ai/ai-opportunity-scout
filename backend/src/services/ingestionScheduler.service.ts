@@ -1,3 +1,8 @@
+import {
+  resolveShutdownConfig,
+  ShutdownRejectedError,
+  type ShutdownCoordinator,
+} from '../config/shutdownCoordinator.js';
 import { prisma as defaultPrisma } from '../config/prisma.js';
 import type { PrismaClient, SourceDefinition } from '../generated/prisma/client.js';
 import {
@@ -39,6 +44,7 @@ export interface IngestionWorkerConfig {
   heartbeatIntervalMs: number;
   staleThresholdMinutes: number;
   leaseOwnerId: string;
+  shutdownTimeoutMs: number;
 }
 
 export interface ResolveIngestionWorkerConfigOptions {
@@ -51,6 +57,7 @@ export interface ResolveIngestionWorkerConfigOptions {
   heartbeatIntervalMs?: number;
   staleThresholdMinutes?: number;
   leaseOwnerId?: string;
+  shutdownTimeoutMs?: number;
 }
 
 function parseStrictBooleanEnv(raw: string | undefined, defaultValue: boolean): boolean {
@@ -166,6 +173,11 @@ export function resolveIngestionWorkerConfig(
       ? options.leaseOwnerId.trim().slice(0, 120)
       : createWorkerOwnerId('worker');
 
+  const shutdownConfig = resolveShutdownConfig(
+    { shutdownTimeoutMs: options.shutdownTimeoutMs },
+    env,
+  );
+
   return {
     enabled,
     pollIntervalMs,
@@ -176,6 +188,7 @@ export function resolveIngestionWorkerConfig(
     heartbeatIntervalMs: leaseConfig.heartbeatIntervalMs,
     staleThresholdMinutes,
     leaseOwnerId,
+    shutdownTimeoutMs: shutdownConfig.shutdownTimeoutMs,
   };
 }
 
@@ -220,6 +233,7 @@ export interface DiscoverDueSourcesOptions {
   staleThresholdMinutes?: number;
   leaseOwnerId?: string;
   recoverStaleRuns?: boolean;
+  signal?: AbortSignal;
   onRecoveryError?: (sourceId: string, sourceKey: string, error: unknown) => void;
 }
 
@@ -299,6 +313,9 @@ export async function discoverDueSources(
   let skippedNotDueCount = 0;
 
   for (const source of enabledSources) {
+    if (options.signal?.aborted) {
+      break;
+    }
     const sourceRunningRuns = runningBySourceId.get(source.id) ?? [];
     let effectiveLastAttemptedRunAt = source.lastAttemptedRunAt;
 
@@ -391,6 +408,7 @@ export async function discoverDueSources(
 
 export interface WorkerCycleResult {
   skippedBecauseCycleInProgress: boolean;
+  skippedBecauseStopped?: boolean;
   ranDeadlineSweep: boolean;
   expiredOpportunitiesCount: number;
   deadlineSweepError: string | null;
@@ -405,6 +423,8 @@ export interface CreateIngestionWorkerDeps extends ResolveIngestionWorkerConfigO
   expireDeadlinesFn?: (now: Date, db: PrismaClient) => Promise<number>;
   nowFn?: () => Date;
   keepEventLoopAlive?: boolean;
+  signal?: AbortSignal;
+  shutdownCoordinator?: ShutdownCoordinator;
   logger?: {
     info: (message: string) => void;
     warn: (message: string) => void;
@@ -412,14 +432,24 @@ export interface CreateIngestionWorkerDeps extends ResolveIngestionWorkerConfigO
   };
 }
 
+export interface StopWorkerOptions {
+  timeoutMs?: number;
+}
+
+export interface StopWorkerResult {
+  drained: boolean;
+  timedOut: boolean;
+}
+
 export interface IngestionWorker {
   readonly config: IngestionWorkerConfig;
   isRunning(): boolean;
+  isStopping(): boolean;
   isCycleActive(): boolean;
   isDeadlineSweepActive(): boolean;
   runCycle(explicitNow?: Date): Promise<WorkerCycleResult>;
   start(): Promise<{ started: boolean; reason?: string }>;
-  stop(): Promise<void>;
+  stop(options?: StopWorkerOptions): Promise<StopWorkerResult>;
 }
 
 /**
@@ -479,10 +509,99 @@ export function createIngestionWorker(
     }
   };
 
+  let stopPromise: Promise<StopWorkerResult> | null = null;
+
+  const stopWorker = (stopOptions?: StopWorkerOptions): Promise<StopWorkerResult> => {
+    stopped = true;
+    started = false;
+    if (pollTimer) {
+      clearTimeout(pollTimer);
+      pollTimer = null;
+    }
+    if (activeAbortController && !activeAbortController.signal.aborted) {
+      activeAbortController.abort(new Error('Ingestion worker stopping.'));
+    }
+
+    if (stopPromise) {
+      return stopPromise;
+    }
+
+    const cycleToAwait = inFlightCyclePromise;
+    if (!cycleToAwait) {
+      stopPromise = Promise.resolve({ drained: true, timedOut: false });
+      return stopPromise;
+    }
+
+    const drainTimeoutMs = stopOptions?.timeoutMs ?? config.shutdownTimeoutMs;
+    if (drainTimeoutMs <= 0) {
+      // Absorb any late cycle rejection without awaiting the active cycle.
+      void cycleToAwait.catch(() => undefined);
+      stopPromise = Promise.resolve({ drained: false, timedOut: true });
+      return stopPromise;
+    }
+
+    stopPromise = (async (): Promise<StopWorkerResult> => {
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      let timedOut = false;
+
+      const drainPromise = cycleToAwait
+        .catch(() => undefined)
+        .then(() => {
+          timedOut = false;
+        });
+      const timeoutPromise = new Promise<void>((resolve) => {
+        timer = setTimeout(() => {
+          timedOut = true;
+          resolve();
+        }, drainTimeoutMs);
+        if (typeof timer.unref === 'function') {
+          timer.unref();
+        }
+      });
+
+      await Promise.race([drainPromise, timeoutPromise]);
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+
+      return {
+        drained: !timedOut && !cycleActive,
+        timedOut,
+      };
+    })();
+
+    return stopPromise;
+  };
+
+  const onExternalSignalAbort = () => {
+    void stopWorker();
+  };
+  if (deps.signal) {
+    if (deps.signal.aborted) {
+      stopped = true;
+    } else {
+      deps.signal.addEventListener('abort', onExternalSignalAbort, { once: true });
+    }
+  }
+
   const executeCycle = async (explicitNow?: Date): Promise<WorkerCycleResult> => {
+    if (stopped || deps.signal?.aborted || deps.shutdownCoordinator?.isShuttingDown()) {
+      return {
+        skippedBecauseCycleInProgress: false,
+        skippedBecauseStopped: true,
+        ranDeadlineSweep: false,
+        expiredOpportunitiesCount: 0,
+        deadlineSweepError: null,
+        discovery: null,
+        batchResult: null,
+      };
+    }
+
     if (cycleActive) {
       return {
         skippedBecauseCycleInProgress: true,
+        skippedBecauseStopped: false,
         ranDeadlineSweep: false,
         expiredOpportunitiesCount: 0,
         deadlineSweepError: null,
@@ -495,11 +614,22 @@ export function createIngestionWorker(
     const cycleAbortController = new AbortController();
     activeAbortController = cycleAbortController;
 
-    const promise = (async (): Promise<WorkerCycleResult> => {
+    const runUnwrappedCycle = async (): Promise<WorkerCycleResult> => {
       const now = explicitNow ?? nowFn();
 
       try {
         const deadlineResult = await runDeadlineSweepIfDue(now);
+        if (stopped || cycleAbortController.signal.aborted || deps.signal?.aborted) {
+          return {
+            skippedBecauseCycleInProgress: false,
+            skippedBecauseStopped: true,
+            ranDeadlineSweep: deadlineResult.ran,
+            expiredOpportunitiesCount: deadlineResult.count,
+            deadlineSweepError: deadlineResult.error,
+            discovery: null,
+            batchResult: null,
+          };
+        }
 
         const discovery = await discoverDueSources({
           db,
@@ -508,6 +638,7 @@ export function createIngestionWorker(
           staleThresholdMinutes: config.staleThresholdMinutes,
           leaseOwnerId: config.leaseOwnerId,
           recoverStaleRuns: true,
+          signal: cycleAbortController.signal,
           onRecoveryError: (_id, sourceKey, err) => {
             logger.warn(
               `[ingestion-worker] Failed stale-run recovery for "${sourceKey}": ${sanitizeIngestionErrorMessage(err)}`,
@@ -521,10 +652,16 @@ export function createIngestionWorker(
           );
         }
 
-        // Empty batch must not call runBatch or emit unnecessary DB writes.
-        if (discovery.dueSources.length === 0) {
+        // Empty batch or cancelled cycle must not call runBatch or emit unnecessary DB writes.
+        if (
+          discovery.dueSources.length === 0 ||
+          stopped ||
+          cycleAbortController.signal.aborted ||
+          deps.signal?.aborted
+        ) {
           return {
             skippedBecauseCycleInProgress: false,
+            skippedBecauseStopped: stopped || cycleAbortController.signal.aborted,
             ranDeadlineSweep: deadlineResult.ran,
             expiredOpportunitiesCount: deadlineResult.count,
             deadlineSweepError: deadlineResult.error,
@@ -552,6 +689,7 @@ export function createIngestionWorker(
 
         return {
           skippedBecauseCycleInProgress: false,
+          skippedBecauseStopped: false,
           ranDeadlineSweep: deadlineResult.ran,
           expiredOpportunitiesCount: deadlineResult.count,
           deadlineSweepError: deadlineResult.error,
@@ -570,21 +708,47 @@ export function createIngestionWorker(
           activeAbortController = null;
         }
       }
-    })();
+    };
+
+    const promise = (
+      deps.shutdownCoordinator
+        ? deps.shutdownCoordinator
+            .trackOperation('ingestion-worker-cycle', () => runUnwrappedCycle())
+            .catch((err) => {
+              if (err instanceof ShutdownRejectedError) {
+                cycleActive = false;
+                inFlightCyclePromise = null;
+                if (activeAbortController === cycleAbortController) {
+                  activeAbortController = null;
+                }
+                return {
+                  skippedBecauseCycleInProgress: false,
+                  skippedBecauseStopped: true,
+                  ranDeadlineSweep: false,
+                  expiredOpportunitiesCount: 0,
+                  deadlineSweepError: null,
+                  discovery: null,
+                  batchResult: null,
+                } satisfies WorkerCycleResult;
+              }
+              throw err;
+            })
+        : runUnwrappedCycle()
+    );
 
     inFlightCyclePromise = promise;
     return promise;
   };
 
   const scheduleNextCycle = () => {
-    if (!started || stopped) return;
+    if (!started || stopped || deps.signal?.aborted) return;
     pollTimer = setTimeout(() => {
       pollTimer = null;
-      if (!started || stopped) return;
+      if (!started || stopped || deps.signal?.aborted) return;
       void executeCycle()
         .catch(() => undefined)
         .finally(() => {
-          if (started && !stopped) {
+          if (started && !stopped && !deps.signal?.aborted) {
             scheduleNextCycle();
           }
         });
@@ -598,6 +762,7 @@ export function createIngestionWorker(
   return {
     config,
     isRunning: () => started && !stopped,
+    isStopping: () => stopped,
     isCycleActive: () => cycleActive,
     isDeadlineSweepActive: () => deadlineSweepActive,
     runCycle: (explicitNow?: Date) => executeCycle(explicitNow),
@@ -608,33 +773,48 @@ export function createIngestionWorker(
         );
         return { started: false, reason: 'WORKER_DISABLED' };
       }
-      if (started && !stopped) {
+      if (stopped || deps.signal?.aborted || deps.shutdownCoordinator?.isShuttingDown()) {
+        stopped = true;
+        started = false;
+        return {
+          started: false,
+          reason: deps.shutdownCoordinator?.isShuttingDown()
+            ? 'SHUTDOWN_REQUESTED'
+            : 'WORKER_STOPPING',
+        };
+      }
+      if (started) {
         return { started: true };
       }
 
-      stopped = false;
       started = true;
       logger.info(
         `[ingestion-worker] Starting worker (${config.leaseOwnerId}) pollIntervalMs=${config.pollIntervalMs}, batchLimit=${config.batchLimit}, concurrency=${config.concurrency}, deadlineIntervalMs=${config.deadlineExpirationIntervalMs}.`,
       );
 
       await executeCycle().catch(() => undefined);
-      if (started && !stopped) {
-        scheduleNextCycle();
+      if (
+        !started ||
+        stopped ||
+        deps.signal?.aborted ||
+        deps.shutdownCoordinator?.isShuttingDown()
+      ) {
+        started = false;
+        stopped = true;
+        return {
+          started: false,
+          reason: deps.shutdownCoordinator?.isShuttingDown()
+            ? 'SHUTDOWN_REQUESTED'
+            : 'WORKER_STOPPING',
+        };
       }
+
+      scheduleNextCycle();
       return { started: true };
     },
-    async stop() {
-      stopped = true;
-      started = false;
-      if (pollTimer) {
-        clearTimeout(pollTimer);
-        pollTimer = null;
-      }
-      activeAbortController?.abort(new Error('Ingestion worker stopping.'));
-      if (inFlightCyclePromise) {
-        await inFlightCyclePromise.catch(() => undefined);
-      }
+    stop(stopOptions?: StopWorkerOptions) {
+      deps.signal?.removeEventListener('abort', onExternalSignalAbort);
+      return stopWorker(stopOptions);
     },
   };
 }

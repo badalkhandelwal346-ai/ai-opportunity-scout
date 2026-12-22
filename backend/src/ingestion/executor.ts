@@ -7,7 +7,11 @@ import {
 } from '../services/opportunity.service.js';
 import { NotFoundError } from '../utils/appError.js';
 import { normalizedOpportunityInputSchema } from '../validators/opportunity.validator.js';
-import { classifyIngestionError, sanitizeIngestionErrorMessage } from './runErrors.js';
+import {
+  classifyIngestionError,
+  IngestionExecutionAbortedError,
+  sanitizeIngestionErrorMessage,
+} from './runErrors.js';
 import {
   assertIngestionRunLeaseOwnership,
   buildSourceExecutionLockPair,
@@ -184,6 +188,7 @@ export async function executeSourceAdapter<TRaw = unknown>(
       leaseToken: run.leaseToken,
       leaseDurationMs: leaseConfig.leaseDurationMs,
       heartbeatIntervalMs: leaseConfig.heartbeatIntervalMs,
+      signal: ctx.signal,
     });
   }
 
@@ -213,6 +218,11 @@ export async function executeSourceAdapter<TRaw = unknown>(
       if (heartbeat?.isLeaseLost()) {
         throw new IngestionLeaseLostError(
           `Execution lease lost while processing records for IngestionRun "${run.id}".`,
+        );
+      }
+      if (ctx.signal?.aborted) {
+        throw new IngestionExecutionAbortedError(
+          `Execution aborted by cancellation signal before persisting remaining records for IngestionRun "${run.id}".`,
         );
       }
       let externalId: string | null = null;
@@ -272,6 +282,11 @@ export async function executeSourceAdapter<TRaw = unknown>(
       }
 
       try {
+        if (ctx.signal?.aborted) {
+          throw new IngestionExecutionAbortedError(
+            `Execution aborted by cancellation signal before persisting record for IngestionRun "${run.id}".`,
+          );
+        }
         const upsertResult = await upsertOpportunityFromSource(validated.data, db, {
           now: referenceNow,
         });
@@ -340,6 +355,11 @@ export async function executeSourceAdapter<TRaw = unknown>(
     if (heartbeat?.isLeaseLost()) {
       throw new IngestionLeaseLostError(
         `Execution lease lost before finalizing IngestionRun "${run.id}".`,
+      );
+    }
+    if (ctx.signal?.aborted) {
+      throw new IngestionExecutionAbortedError(
+        `Execution aborted by cancellation signal before finalizing IngestionRun "${run.id}".`,
       );
     }
 

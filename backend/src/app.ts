@@ -9,6 +9,7 @@ import type {
 import type { ProfileServiceLike } from './controllers/profile.controller.js';
 import type { PrismaClient } from './generated/prisma/client.js';
 import type { SourceIngestionOrchestrator } from './ingestion/orchestrator.js';
+import type { ShutdownCoordinator } from './config/shutdownCoordinator.js';
 import {
   assertSameSiteDeploymentCompatibility,
   resolveTrustedProxyHops,
@@ -41,6 +42,7 @@ export interface CreateAppOptions {
   loginRateLimiter?: RequestHandler;
   cvUploadRateLimiter?: RequestHandler;
   adminRetryRateLimiter?: RequestHandler;
+  shutdownCoordinator?: ShutdownCoordinator;
 }
 
 export function createApp(options: CreateAppOptions = {}): Express {
@@ -86,6 +88,20 @@ export function createApp(options: CreateAppOptions = {}): Express {
       allowedHeaders: ['Content-Type'],
     }),
   );
+  app.use((_req, res, next) => {
+    if (options.shutdownCoordinator?.isShuttingDown()) {
+      res.setHeader('Connection', 'close');
+      res.status(503).json({
+        success: false,
+        error: {
+          code: 'SERVER_SHUTTING_DOWN',
+          message: 'Server is shutting down and not accepting new requests.',
+        },
+      });
+      return;
+    }
+    next();
+  });
   app.use(cookieParser());
   app.use(
     createCsrfOriginProtection({
@@ -140,6 +156,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
       runService: options.ingestionRunService,
       orchestrator: options.ingestionOrchestrator,
       retryRateLimiter: options.adminRetryRateLimiter,
+      shutdownCoordinator: options.shutdownCoordinator,
     }),
   );
 

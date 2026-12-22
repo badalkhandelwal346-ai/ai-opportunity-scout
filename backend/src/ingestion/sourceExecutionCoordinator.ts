@@ -517,19 +517,32 @@ export function startRunHeartbeatLoop(params: {
   leaseToken: string;
   leaseDurationMs: number;
   heartbeatIntervalMs: number;
+  signal?: AbortSignal;
   onLeaseLost?: () => void;
 }): RunHeartbeatHandle {
   const abortController = new AbortController();
-  let stopped = false;
+  let stopped = Boolean(params.signal?.aborted);
   let leaseLost = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let inFlightTick: Promise<void> | null = null;
 
+  const stopTimer = () => {
+    stopped = true;
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
+
+  if (params.signal) {
+    params.signal.addEventListener('abort', stopTimer, { once: true });
+  }
+
   const scheduleNext = () => {
-    if (stopped || leaseLost) return;
+    if (stopped || leaseLost || params.signal?.aborted) return;
     timer = setTimeout(() => {
       timer = null;
-      if (stopped || leaseLost) return;
+      if (stopped || leaseLost || params.signal?.aborted) return;
       inFlightTick = (async () => {
         try {
           const result = await renewIngestionRunLease(params.db, {
@@ -552,7 +565,7 @@ export function startRunHeartbeatLoop(params: {
           // and any recovery invalidates leaseToken atomically.
         } finally {
           inFlightTick = null;
-          if (!stopped && !leaseLost) {
+          if (!stopped && !leaseLost && !params.signal?.aborted) {
             scheduleNext();
           }
         }
@@ -570,11 +583,8 @@ export function startRunHeartbeatLoop(params: {
     signal: abortController.signal,
     isLeaseLost: () => leaseLost,
     async stop() {
-      stopped = true;
-      if (timer) {
-        clearTimeout(timer);
-        timer = null;
-      }
+      stopTimer();
+      params.signal?.removeEventListener('abort', stopTimer);
       if (inFlightTick) {
         await inFlightTick.catch(() => undefined);
       }

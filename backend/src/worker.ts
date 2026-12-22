@@ -1,22 +1,202 @@
-import { getEnv } from './config/env.js';
-import { prisma } from './config/prisma.js';
-import { createIngestionWorker } from './services/ingestionScheduler.service.js';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { type AppEnv, getEnv } from './config/env.js';
+import { prisma as defaultPrisma } from './config/prisma.js';
+import {
+  createShutdownCoordinator,
+  type ShutdownCoordinator,
+  ShutdownRejectedError,
+  ShutdownTimeoutError,
+  type SignalTargetLike,
+} from './config/shutdownCoordinator.js';
+import type { PrismaClient } from './generated/prisma/client.js';
+import {
+  createIngestionWorker,
+  type CreateIngestionWorkerDeps,
+  type IngestionWorker,
+} from './services/ingestionScheduler.service.js';
 
-async function startWorkerProcess(): Promise<void> {
-  const env = getEnv();
+export interface BootstrapIngestionWorkerDeps {
+  env?: AppEnv;
+  db?: PrismaClient;
+  signalTarget?: SignalTargetLike;
+  enableForceExitTimer?: boolean;
+  shutdownTimeoutMs?: number;
+  forceExitTimeoutMs?: number;
+  onExit?: (exitCode: number) => void;
+  onForceExit?: (exitCode: number) => void;
+  createWorkerFn?: (deps: CreateIngestionWorkerDeps) => IngestionWorker;
+  logger?: {
+    info: (message: string) => void;
+    warn: (message: string) => void;
+    error: (message: string) => void;
+  };
+}
+
+export interface BootstrappedIngestionWorker {
+  started: boolean;
+  reason?: string;
+  worker: IngestionWorker | null;
+  shutdownCoordinator: ShutdownCoordinator;
+  detachSignals: () => void;
+}
+
+/**
+ * Bootstraps the standalone ingestion worker with signal registration BEFORE DB checks or
+ * initial scheduling begins, eliminating the startup-cycle shutdown blind spot.
+ */
+export async function bootstrapIngestionWorker(
+  deps: BootstrapIngestionWorkerDeps = {},
+): Promise<BootstrappedIngestionWorker> {
+  const env = deps.env ?? getEnv();
+  const db = deps.db ?? defaultPrisma;
+  const logger = deps.logger ?? {
+    info: (msg: string) => console.log(msg),
+    warn: (msg: string) => console.warn(msg),
+    error: (msg: string) => console.error(msg),
+  };
+
+  let worker: IngestionWorker | null = null;
+  let dbConnected = false;
+  let dbDisconnectPromise: Promise<void> | null = null;
+
+  const effectiveShutdownTimeoutMs = deps.shutdownTimeoutMs ?? env.SHUTDOWN_TIMEOUT_MS;
+  const effectiveForceExitTimeoutMs =
+    deps.forceExitTimeoutMs ?? env.SHUTDOWN_FORCE_EXIT_TIMEOUT_MS;
+
+  const ensureDatabaseDisconnected = async (): Promise<void> => {
+    if (!dbConnected) {
+      return;
+    }
+    if (!dbDisconnectPromise) {
+      dbDisconnectPromise = Promise.resolve().then(() => db.$disconnect());
+    }
+    await dbDisconnectPromise;
+  };
+
+  const ensureDatabaseDisconnectedBounded = async (): Promise<void> => {
+    if (!dbConnected) {
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      await Promise.race([
+        ensureDatabaseDisconnected().catch((err) => {
+          logger.error(
+            `[ingestion-worker] Error disconnecting late Prisma connection: ${
+              err instanceof Error ? err.message : 'Unknown error'
+            }`,
+          );
+        }),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, effectiveShutdownTimeoutMs);
+          if (typeof timer.unref === 'function') {
+            timer.unref();
+          }
+        }),
+      ]);
+    } finally {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    }
+  };
+
+  const shutdownCoordinator = createShutdownCoordinator({
+    name: 'ingestion-worker',
+    shutdownTimeoutMs: effectiveShutdownTimeoutMs,
+    forceExitTimeoutMs: effectiveForceExitTimeoutMs,
+    enableForceExitTimer: deps.enableForceExitTimer ?? true,
+    logger,
+    onStopAcceptingWork: async () => {
+      // Stop timer & abort active cycle without blocking indefinitely here; onDrain bounds waiting.
+      if (worker) {
+        void worker.stop({ timeoutMs: effectiveShutdownTimeoutMs }).catch(() => undefined);
+      }
+    },
+    onDrain: async () => {
+      if (worker) {
+        const stopRes = await worker.stop({ timeoutMs: effectiveShutdownTimeoutMs });
+        if (stopRes.timedOut) {
+          throw new ShutdownTimeoutError('Worker cycle exceeded graceful drain deadline.');
+        }
+      }
+    },
+    onDisconnectDatabase: async () => {
+      await ensureDatabaseDisconnected();
+    },
+    onExit: deps.onExit,
+    onForceExit: deps.onForceExit,
+  });
 
   if (!env.INGESTION_WORKER_ENABLED) {
-    console.log(
+    logger.info(
       '[ingestion-worker] Worker disabled (INGESTION_WORKER_ENABLED=false); scheduler not started.',
     );
-    return;
+    return {
+      started: false,
+      reason: 'WORKER_DISABLED',
+      worker: null,
+      shutdownCoordinator,
+      detachSignals: () => undefined,
+    };
   }
 
-  await prisma.$queryRaw`SELECT 1`;
-  console.log('[ingestion-worker] Connected to Neon PostgreSQL database.');
+  // Register SIGINT/SIGTERM BEFORE connecting to DB or launching the initial cycle.
+  const detachSignals = shutdownCoordinator.attachProcessSignals(deps.signalTarget ?? process);
 
-  const worker = createIngestionWorker({
-    db: prisma,
+  if (shutdownCoordinator.isShuttingDown()) {
+    await shutdownCoordinator.initiateShutdown('STARTUP_ABORTED').catch(() => undefined);
+    return {
+      started: false,
+      reason: 'SHUTDOWN_REQUESTED',
+      worker: null,
+      shutdownCoordinator,
+      detachSignals,
+    };
+  }
+
+  try {
+    await shutdownCoordinator.trackOperation('worker-startup-db-check', async () => {
+      await db.$queryRaw`SELECT 1`;
+      dbConnected = true;
+      logger.info('[ingestion-worker] Connected to Neon PostgreSQL database.');
+    });
+  } catch (err) {
+    if (err instanceof ShutdownRejectedError || shutdownCoordinator.isShuttingDown()) {
+      await shutdownCoordinator.initiateShutdown('STARTUP_ABORTED').catch(() => undefined);
+      if (shutdownCoordinator.getActiveCount() === 0) {
+        await ensureDatabaseDisconnectedBounded();
+      }
+      return {
+        started: false,
+        reason: 'SHUTDOWN_REQUESTED',
+        worker: null,
+        shutdownCoordinator,
+        detachSignals,
+      };
+    }
+    throw err;
+  }
+
+  if (shutdownCoordinator.isShuttingDown()) {
+    await shutdownCoordinator.initiateShutdown('STARTUP_ABORTED').catch(() => undefined);
+    if (shutdownCoordinator.getActiveCount() === 0) {
+      await ensureDatabaseDisconnectedBounded();
+    }
+    return {
+      started: false,
+      reason: 'SHUTDOWN_REQUESTED',
+      worker: null,
+      shutdownCoordinator,
+      detachSignals,
+    };
+  }
+
+  const workerFactory = deps.createWorkerFn ?? createIngestionWorker;
+  worker = workerFactory({
+    db,
     enabled: env.INGESTION_WORKER_ENABLED,
     pollIntervalMs: env.INGESTION_WORKER_POLL_INTERVAL_MS,
     batchLimit: env.INGESTION_WORKER_BATCH_LIMIT,
@@ -24,28 +204,48 @@ async function startWorkerProcess(): Promise<void> {
     deadlineExpirationIntervalMs: env.INGESTION_DEADLINE_EXPIRATION_INTERVAL_MS,
     leaseDurationMs: env.INGESTION_LEASE_DURATION_MS,
     heartbeatIntervalMs: env.INGESTION_HEARTBEAT_INTERVAL_MS,
+    shutdownTimeoutMs: effectiveShutdownTimeoutMs,
     keepEventLoopAlive: true,
+    signal: shutdownCoordinator.signal,
+    shutdownCoordinator,
+    logger,
   });
 
-  await worker.start();
-
-  let shuttingDown = false;
-  const shutdown = async (signal: string) => {
-    if (shuttingDown) return;
-    shuttingDown = true;
-    console.log(`[ingestion-worker] Received ${signal}, stopping worker...`);
-    await worker.stop();
-    await prisma.$disconnect();
-    process.exit(0);
+  // Start worker while keeping startup protected by already-registered signal handlers.
+  const startRes = await worker.start();
+  if (shutdownCoordinator.isShuttingDown() && !startRes.started) {
+    await shutdownCoordinator.initiateShutdown('STARTUP_ABORTED').catch(() => undefined);
+    if (shutdownCoordinator.getActiveCount() === 0) {
+      await ensureDatabaseDisconnectedBounded();
+    }
+  }
+  return {
+    started: startRes.started,
+    reason: startRes.reason,
+    worker,
+    shutdownCoordinator,
+    detachSignals,
   };
-
-  process.on('SIGINT', () => void shutdown('SIGINT'));
-  process.on('SIGTERM', () => void shutdown('SIGTERM'));
 }
 
-startWorkerProcess().catch(async (error) => {
-  const message = error instanceof Error ? error.message : 'Unknown worker startup error';
-  console.error(`[ingestion-worker] Startup failed: ${message}`);
-  await prisma.$disconnect().catch(() => undefined);
-  process.exit(1);
-});
+function isMainEntrypoint(): boolean {
+  const argvPath = process.argv[1];
+  if (!argvPath) return false;
+  return path.resolve(argvPath) === fileURLToPath(import.meta.url);
+}
+
+if (isMainEntrypoint()) {
+  bootstrapIngestionWorker({
+    onExit: (code) => {
+      process.exit(code);
+    },
+    onForceExit: (code) => {
+      process.exit(code);
+    },
+  }).catch(async (error) => {
+    const message = error instanceof Error ? error.message : 'Unknown worker startup error';
+    console.error(`[ingestion-worker] Startup failed: ${message}`);
+    await defaultPrisma.$disconnect().catch(() => undefined);
+    process.exit(1);
+  });
+}
