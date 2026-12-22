@@ -1,6 +1,8 @@
+import { getDefaultServiceLogger, type StructuredLogger } from '../config/logger.js';
 import { prisma as defaultPrisma } from '../config/prisma.js';
 import type { PrismaClient, SourceDefinition } from '../generated/prisma/client.js';
 import { AppError, BadRequestError, ConflictError, NotFoundError } from '../utils/appError.js';
+import { serializeSafeError } from '../utils/redaction.js';
 import { sourceConfigSchema } from '../validators/opportunity.validator.js';
 import { executeSourceAdapter, type ExecuteAdapterOptions } from './executor.js';
 import { IngestionHttpClient } from './httpClient.js';
@@ -11,6 +13,7 @@ import {
 } from './registry/adapterRegistry.js';
 import {
   classifyIngestionError,
+  classifyIngestionFailureCategory,
   sanitizeIngestionErrorMessage,
 } from './runErrors.js';
 import {
@@ -51,6 +54,7 @@ export interface SourceIngestionOrchestratorDeps {
   httpClient?: IngestionHttpClientLike;
   rateLimiter?: PerHostRateLimiter;
   activeSourceIds?: Set<string>;
+  logger?: StructuredLogger;
 }
 
 export interface RunSingleSourceOptions {
@@ -213,6 +217,7 @@ export class SourceIngestionOrchestrator {
   private readonly executeAdapterFn: ExecuteAdapterFn;
   private readonly sharedHttpClient: IngestionHttpClientLike;
   private readonly activeSourceIds: Set<string>;
+  private readonly logger: StructuredLogger;
 
   constructor(deps: SourceIngestionOrchestratorDeps = {}) {
     this.defaultDb = deps.db ?? defaultPrisma;
@@ -221,6 +226,7 @@ export class SourceIngestionOrchestrator {
     const rateLimiter = deps.rateLimiter ?? new PerHostRateLimiter();
     this.sharedHttpClient = deps.httpClient ?? new IngestionHttpClient({ rateLimiter });
     this.activeSourceIds = deps.activeSourceIds ?? DEFAULT_ACTIVE_SOURCE_IDS;
+    this.logger = deps.logger ?? getDefaultServiceLogger('ai-opportunity-scout-ingestion');
   }
 
   public isSourceRunning(sourceId: string): boolean {
@@ -423,6 +429,15 @@ export class SourceIngestionOrchestrator {
     }
 
     if (!runtime.dryRun && runtime.signal?.aborted) {
+      this.logger.warn('ingestion.orchestrator.aborted', {
+        sourceId: source.id,
+        sourceKey: source.sourceKey,
+        provider: source.provider,
+        runId: runtime.preclaimedRunId ?? null,
+        outcome: 'FAILED',
+        errorCode: 'EXECUTION_ABORTED',
+        errorCategory: classifyIngestionFailureCategory('EXECUTION_ABORTED'),
+      });
       return {
         sourceId: source.id,
         sourceKey: source.sourceKey,
@@ -441,6 +456,15 @@ export class SourceIngestionOrchestrator {
 
     if (!runtime.dryRun) {
       if (this.activeSourceIds.has(source.id)) {
+        this.logger.warn('ingestion.orchestrator.skipped_running', {
+          sourceId: source.id,
+          sourceKey: source.sourceKey,
+          provider: source.provider,
+          runId: runtime.preclaimedRunId ?? null,
+          outcome: 'SKIPPED_ALREADY_RUNNING',
+          errorCode: 'SOURCE_INGESTION_IN_PROGRESS',
+          errorCategory: classifyIngestionFailureCategory('SOURCE_INGESTION_IN_PROGRESS'),
+        });
         return {
           sourceId: source.id,
           sourceKey: source.sourceKey,
@@ -487,6 +511,8 @@ export class SourceIngestionOrchestrator {
       return { adapter, preparedMetadata };
     };
 
+    let trackedRunId: string | null = runtime.preclaimedRunId ?? null;
+
     try {
       if (runtime.dryRun) {
         prepareAdapterAndMetadata();
@@ -527,10 +553,12 @@ export class SourceIngestionOrchestrator {
             leaseOwnerId: runtime.leaseOwnerId,
             leaseDurationMs: runtime.leaseDurationMs,
             heartbeatIntervalMs: runtime.heartbeatIntervalMs,
+            logger: this.logger,
             afterActiveRunCheck: async () => prepareAdapterAndMetadata(),
           });
           prepared = claim.extra;
           preclaimedRunId = claim.claimedRun?.id;
+          trackedRunId = preclaimedRunId ?? trackedRunId;
           preclaimedLeaseToken = claim.claimedRun?.leaseToken;
           ownClaimedStartedAt = claim.claimedRun?.startedAt ?? runtime.now;
         } catch (claimError) {
@@ -586,6 +614,7 @@ export class SourceIngestionOrchestrator {
             ...(runtime.enableHeartbeat !== undefined
               ? { enableHeartbeat: runtime.enableHeartbeat }
               : {}),
+            logger: this.logger,
           },
         );
       } catch (execError) {
@@ -629,6 +658,21 @@ export class SourceIngestionOrchestrator {
       const classified = classifyIngestionError(error);
       const errorCode =
         error instanceof AppError ? error.code : classified.code;
+      const finishedAt = new Date();
+      if (!isIngestionLeaseLostError(error)) {
+        this.logger.error('ingestion.orchestrator.failed', {
+          sourceId: source.id,
+          sourceKey: source.sourceKey,
+          provider: source.provider,
+          runId: trackedRunId,
+          outcome: 'FAILED',
+          durationMs: Math.max(0, finishedAt.getTime() - startedAt.getTime()),
+          errorCode,
+          errorCategory: classifyIngestionFailureCategory(errorCode),
+          errorSummary: classified.message,
+          error: serializeSafeError(error, { includeStack: true }),
+        });
+      }
 
       return {
         sourceId: source.id,
@@ -642,7 +686,7 @@ export class SourceIngestionOrchestrator {
         errorCode,
         errorMessage: classified.message,
         startedAt,
-        finishedAt: new Date(),
+        finishedAt,
       };
     } finally {
       if (!runtime.dryRun) {

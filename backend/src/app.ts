@@ -2,6 +2,17 @@ import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express, { type Express, type RequestHandler } from 'express';
 import helmet from 'helmet';
+import {
+  defaultApiLogger,
+  type StructuredLogger,
+} from './config/logger.js';
+import { prisma as defaultPrisma } from './config/prisma.js';
+import type { ShutdownCoordinator } from './config/shutdownCoordinator.js';
+import {
+  assertSameSiteDeploymentCompatibility,
+  resolveTrustedProxyHops,
+  validateOriginUrl,
+} from './config/securityConfig.js';
 import type {
   IngestionObservabilityServiceLike,
   IngestionRunServiceLike,
@@ -9,18 +20,14 @@ import type {
 import type { ProfileServiceLike } from './controllers/profile.controller.js';
 import type { PrismaClient } from './generated/prisma/client.js';
 import type { SourceIngestionOrchestrator } from './ingestion/orchestrator.js';
-import type { ShutdownCoordinator } from './config/shutdownCoordinator.js';
-import {
-  assertSameSiteDeploymentCompatibility,
-  resolveTrustedProxyHops,
-  validateOriginUrl,
-} from './config/securityConfig.js';
 import { createCsrfOriginProtection } from './middleware/csrf.middleware.js';
-import { errorHandler, notFoundHandler } from './middleware/error.middleware.js';
+import { createErrorHandler, notFoundHandler } from './middleware/error.middleware.js';
+import { createRequestContextMiddleware } from './middleware/requestContext.middleware.js';
 import { createAuthRouter } from './routes/auth.routes.js';
 import { createIngestionAdminRouter } from './routes/ingestionAdmin.routes.js';
 import { createProfileRouter } from './routes/profile.routes.js';
 import type { AuthServiceLike } from './services/auth.service.js';
+import { serializeSafeError } from './utils/redaction.js';
 
 export interface CreateAppOptions {
   frontendUrl?: string;
@@ -43,10 +50,36 @@ export interface CreateAppOptions {
   cvUploadRateLimiter?: RequestHandler;
   adminRetryRateLimiter?: RequestHandler;
   shutdownCoordinator?: ShutdownCoordinator;
+  logger?: StructuredLogger;
+  readinessTimeoutMs?: number;
+}
+
+const DEFAULT_READINESS_TIMEOUT_MS = 3_000;
+
+interface DatabaseReadinessOutcome {
+  ready: boolean;
+  code?: 'DATABASE_UNAVAILABLE' | 'READINESS_CHECK_TIMEOUT';
+  message?: string;
+}
+
+function parseReadinessTimeoutMs(explicitTimeoutMs?: number): number {
+  if (explicitTimeoutMs !== undefined) {
+    return Math.max(50, Math.min(30_000, explicitTimeoutMs));
+  }
+  const raw = process.env.READY_CHECK_TIMEOUT_MS?.trim();
+  if (raw && /^\d+$/.test(raw)) {
+    const parsed = Number.parseInt(raw, 10);
+    if (parsed >= 100 && parsed <= 30_000) {
+      return parsed;
+    }
+  }
+  return DEFAULT_READINESS_TIMEOUT_MS;
 }
 
 export function createApp(options: CreateAppOptions = {}): Express {
   const app = express();
+  const logger = options.logger ?? defaultApiLogger;
+  const readinessTimeoutMs = parseReadinessTimeoutMs(options.readinessTimeoutMs);
   const effectiveNodeEnv = options.nodeEnv ?? process.env.NODE_ENV ?? 'development';
   const isProduction = effectiveNodeEnv === 'production';
 
@@ -73,6 +106,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
   app.set('trust proxy', trustedProxyHops > 0 ? trustedProxyHops : false);
 
   app.disable('x-powered-by');
+  app.use(createRequestContextMiddleware({ logger }));
   app.use(helmet());
   app.use(
     cors({
@@ -85,7 +119,8 @@ export function createApp(options: CreateAppOptions = {}): Express {
       },
       credentials: true,
       methods: ['GET', 'POST', 'PATCH', 'OPTIONS'],
-      allowedHeaders: ['Content-Type'],
+      allowedHeaders: ['Content-Type', 'X-Request-Id'],
+      exposedHeaders: ['X-Request-Id'],
     }),
   );
   app.use((_req, res, next) => {
@@ -111,12 +146,114 @@ export function createApp(options: CreateAppOptions = {}): Express {
   );
   app.use(express.json({ limit: '1mb' }));
 
+  // Liveness endpoint: confirms the Node.js HTTP process is responsive (does not query DB).
   app.get('/api/v1/health', (_req, res) => {
     res.status(200).json({
       success: true,
       data: {
         status: 'ok',
         service: 'ai-opportunity-scout-backend',
+      },
+    });
+  });
+
+  // Maintain at most ONE unresolved PostgreSQL SELECT 1 probe across concurrent and repeated
+  // requests. Timeout bounds the HTTP response without claiming query cancellation; until the
+  // underlying driver promise settles, subsequent probes reuse it instead of piling up queries.
+  let activeDatabaseQuery: Promise<DatabaseReadinessOutcome> | null = null;
+  let activeQueryTimedOut = false;
+
+  const getOrStartDatabaseQuery = (): Promise<DatabaseReadinessOutcome> => {
+    if (activeDatabaseQuery) {
+      return activeDatabaseQuery;
+    }
+
+    const readyDb = options.db ?? defaultPrisma;
+    activeQueryTimedOut = false;
+
+    const underlyingQuery = Promise.resolve()
+      .then(() => readyDb.$queryRaw`SELECT 1`)
+      .then(
+        () => ({ ready: true }) satisfies DatabaseReadinessOutcome,
+        (err: unknown) => {
+          if (!activeQueryTimedOut) {
+            logger.warn('http.readiness.database_unavailable', {
+              error: serializeSafeError(err, { includeStack: false }),
+            });
+          } else {
+            logger.debug('http.readiness.late_database_error', {
+              error: serializeSafeError(err, { includeStack: false }),
+            });
+          }
+          return {
+            ready: false,
+            code: 'DATABASE_UNAVAILABLE' as const,
+            message: 'Database readiness check failed.',
+          } satisfies DatabaseReadinessOutcome;
+        },
+      )
+      .finally(() => {
+        if (activeDatabaseQuery === underlyingQuery) {
+          activeDatabaseQuery = null;
+          activeQueryTimedOut = false;
+        }
+      });
+
+    activeDatabaseQuery = underlyingQuery;
+    return underlyingQuery;
+  };
+
+  const runBoundedReadinessProbe = (): Promise<DatabaseReadinessOutcome> => {
+    const queryPromise = getOrStartDatabaseQuery();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const timeoutPromise = new Promise<DatabaseReadinessOutcome>((resolve) => {
+      timer = setTimeout(() => {
+        activeQueryTimedOut = true;
+        logger.warn('http.readiness.database_timeout', {
+          timeoutMs: readinessTimeoutMs,
+        });
+        resolve({
+          ready: false,
+          code: 'READINESS_CHECK_TIMEOUT',
+          message: 'Database readiness check timed out.',
+        });
+      }, readinessTimeoutMs);
+      if (typeof timer.unref === 'function') {
+        timer.unref();
+      }
+    });
+
+    return Promise.race([queryPromise, timeoutPromise]).finally(() => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    });
+  };
+
+  // Readiness endpoint: verifies live PostgreSQL connectivity via a bounded SELECT 1 probe.
+  app.get('/api/v1/ready', async (_req, res) => {
+    const result = await runBoundedReadinessProbe();
+    if (result.ready) {
+      res.status(200).json({
+        success: true,
+        data: {
+          status: 'ready',
+          service: 'ai-opportunity-scout-backend',
+          checks: {
+            database: 'up',
+          },
+        },
+      });
+      return;
+    }
+
+    res.status(503).json({
+      success: false,
+      error: {
+        code: result.code ?? 'DATABASE_UNAVAILABLE',
+        message: result.message ?? 'Database readiness check failed.',
       },
     });
   });
@@ -157,11 +294,12 @@ export function createApp(options: CreateAppOptions = {}): Express {
       orchestrator: options.ingestionOrchestrator,
       retryRateLimiter: options.adminRetryRateLimiter,
       shutdownCoordinator: options.shutdownCoordinator,
+      logger,
     }),
   );
 
   app.use(notFoundHandler);
-  app.use(errorHandler);
+  app.use(createErrorHandler({ logger }));
 
   return app;
 }

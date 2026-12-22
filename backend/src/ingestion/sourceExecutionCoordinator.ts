@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import os from 'node:os';
+import { getDefaultServiceLogger, type StructuredLogger } from '../config/logger.js';
 import { prisma as defaultPrisma } from '../config/prisma.js';
 import type { IngestionRun, Prisma, PrismaClient } from '../generated/prisma/client.js';
 import {
@@ -8,7 +9,7 @@ import {
   type AdvisoryLockPair,
 } from '../services/opportunity.service.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../utils/appError.js';
-import { sanitizeIngestionErrorMessage } from './runErrors.js';
+import { classifyIngestionFailureCategory, sanitizeIngestionErrorMessage } from './runErrors.js';
 
 export const SOURCE_EXECUTION_LOCK_NAMESPACE = 'ingestion:source-execution';
 export const DEFAULT_SOURCE_EXECUTION_STALE_THRESHOLD_MINUTES = 30;
@@ -55,6 +56,7 @@ export interface ClaimSourceExecutionOptions<TExtra = void> {
   leaseOwnerId?: string;
   leaseDurationMs?: number;
   heartbeatIntervalMs?: number;
+  logger?: StructuredLogger;
   isActiveInProcess?: (sourceId: string) => boolean;
   beforeActiveRunCheck?: (tx: Prisma.TransactionClient) => Promise<{ sourceKey?: string } | void>;
   afterActiveRunCheck?: (tx: Prisma.TransactionClient) => Promise<TExtra>;
@@ -98,6 +100,7 @@ export interface RecoverAbandonedRunsOptions {
   staleThresholdMinutes?: number;
   now?: Date;
   db?: PrismaClient;
+  logger?: StructuredLogger;
 }
 
 export interface RecoverAbandonedRunsResult {
@@ -336,8 +339,9 @@ export async function claimSourceExecution<TExtra = void>(
       : createWorkerOwnerId();
   const leaseToken = randomUUID();
   const leaseExpiresAt = new Date(claimStartedAt.getTime() + leaseDurationMs);
+  const logger = options.logger ?? getDefaultServiceLogger('ai-opportunity-scout-ingestion');
 
-  return db.$transaction(async (tx) => {
+  const claimResult = await db.$transaction(async (tx) => {
     await acquireTransactionAdvisoryLocks(tx, [buildSourceExecutionLockPair(trimmedSourceId)]);
 
     let resolvedSourceKey = options.sourceKey;
@@ -351,6 +355,13 @@ export async function claimSourceExecution<TExtra = void>(
     const displaySource = resolvedSourceKey ?? trimmedSourceId;
 
     if (options.isActiveInProcess?.(trimmedSourceId)) {
+      logger.warn('ingestion.run.claim_rejected', {
+        sourceId: trimmedSourceId,
+        sourceKey: resolvedSourceKey ?? null,
+        errorCode: 'SOURCE_INGESTION_IN_PROGRESS',
+        errorCategory: classifyIngestionFailureCategory('SOURCE_INGESTION_IN_PROGRESS'),
+        reason: 'active_in_process',
+      });
       throw new ConflictError(
         `Ingestion is already running for source "${displaySource}".`,
         'SOURCE_INGESTION_IN_PROGRESS',
@@ -378,6 +389,14 @@ export async function claimSourceExecution<TExtra = void>(
         staleCheckNow,
         staleThresholdMinutes,
       );
+      logger.warn('ingestion.run.claim_rejected', {
+        sourceId: trimmedSourceId,
+        sourceKey: resolvedSourceKey ?? null,
+        blockingRunId: activeRunningRun.id,
+        executionState: classification.executionState,
+        errorCode: 'SOURCE_INGESTION_IN_PROGRESS',
+        errorCategory: classifyIngestionFailureCategory('SOURCE_INGESTION_IN_PROGRESS'),
+      });
       throw new ConflictError(
         buildActiveRunConflictMessage(displaySource, classification),
         'SOURCE_INGESTION_IN_PROGRESS',
@@ -425,9 +444,26 @@ export async function claimSourceExecution<TExtra = void>(
     return {
       claimedRun,
       sourceId: trimmedSourceId,
+      resolvedSourceKey: resolvedSourceKey ?? null,
       extra,
     };
   }, SOURCE_EXECUTION_CLAIM_TRANSACTION_OPTIONS);
+
+  if (claimResult.claimedRun) {
+    logger.info('ingestion.run.claimed', {
+      sourceId: claimResult.sourceId,
+      sourceKey: claimResult.resolvedSourceKey,
+      runId: claimResult.claimedRun.id,
+      leaseOwnerId: claimResult.claimedRun.leaseOwnerId,
+      leaseExpiresAt: claimResult.claimedRun.leaseExpiresAt.toISOString(),
+    });
+  }
+
+  return {
+    claimedRun: claimResult.claimedRun,
+    sourceId: claimResult.sourceId,
+    extra: claimResult.extra,
+  };
 }
 
 /**
@@ -518,8 +554,10 @@ export function startRunHeartbeatLoop(params: {
   leaseDurationMs: number;
   heartbeatIntervalMs: number;
   signal?: AbortSignal;
+  logger?: StructuredLogger;
   onLeaseLost?: () => void;
 }): RunHeartbeatHandle {
+  const logger = params.logger ?? getDefaultServiceLogger('ai-opportunity-scout-ingestion');
   const abortController = new AbortController();
   let stopped = Boolean(params.signal?.aborted);
   let leaseLost = false;
@@ -553,6 +591,12 @@ export function startRunHeartbeatLoop(params: {
           });
           if (!stopped && !result.renewed) {
             leaseLost = true;
+            logger.warn('ingestion.heartbeat.lease_lost', {
+              sourceId: params.sourceId,
+              runId: params.runId,
+              errorCode: 'INGESTION_LEASE_LOST',
+              errorCategory: classifyIngestionFailureCategory('EXECUTION_LEASE_EXPIRED'),
+            });
             const err = new IngestionLeaseLostError(
               `Execution lease lost during heartbeat renewal for run "${params.runId}".`,
             );
@@ -680,8 +724,9 @@ export async function recoverAbandonedRunsForSource(
     options.staleThresholdMinutes ?? DEFAULT_SOURCE_EXECUTION_STALE_THRESHOLD_MINUTES;
   const trimmedReason = options.reason?.trim() ? options.reason.trim() : null;
   const trimmedActor = options.recoveredBy?.trim() ? options.recoveredBy.trim() : null;
+  const logger = options.logger ?? getDefaultServiceLogger('ai-opportunity-scout-ingestion');
 
-  return db.$transaction(async (tx) => {
+  const result = await db.$transaction(async (tx) => {
     await acquireTransactionAdvisoryLocks(tx, [buildSourceExecutionLockPair(trimmedSourceId)]);
 
     const source = await tx.sourceDefinition.findUnique({
@@ -827,4 +872,19 @@ export async function recoverAbandonedRunsForSource(
       remainingActiveCount: activeRemaining.length,
     };
   }, SOURCE_EXECUTION_CLAIM_TRANSACTION_OPTIONS);
+
+  logger.warn('ingestion.run.recovered', {
+    sourceId: result.sourceId,
+    sourceKey: result.sourceKey,
+    recoveredCount: result.recoveredCount,
+    recoveredRunIds: result.recoveredRuns.map((r) => r.id),
+    remainingActiveCount: result.remainingActiveCount,
+    errorCode: result.recoveredRuns[0]?.errorCode ?? 'EXECUTION_LEASE_EXPIRED',
+    errorCategory: classifyIngestionFailureCategory(
+      result.recoveredRuns[0]?.errorCode ?? 'EXECUTION_LEASE_EXPIRED',
+    ),
+    recoveredBy: trimmedActor,
+  });
+
+  return result;
 }

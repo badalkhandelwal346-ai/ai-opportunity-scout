@@ -1,4 +1,8 @@
 import {
+  defaultWorkerLogger,
+  type StructuredLogger,
+} from '../config/logger.js';
+import {
   resolveShutdownConfig,
   ShutdownRejectedError,
   type ShutdownCoordinator,
@@ -6,12 +10,12 @@ import {
 import { prisma as defaultPrisma } from '../config/prisma.js';
 import type { PrismaClient, SourceDefinition } from '../generated/prisma/client.js';
 import {
+  createSourceIngestionOrchestrator,
   DEFAULT_INGESTION_CONCURRENCY,
   MAX_INGESTION_CONCURRENCY,
   type BatchIngestionResult,
   type OrchestratableSource,
   type SourceIngestionOrchestrator,
-  sourceIngestionOrchestrator as defaultOrchestrator,
 } from '../ingestion/orchestrator.js';
 import { sanitizeIngestionErrorMessage } from '../ingestion/runErrors.js';
 import {
@@ -24,6 +28,7 @@ import {
 import type { IngestionHttpClientLike } from '../ingestion/types.js';
 import { expirePassedDeadlines } from './opportunity.service.js';
 import { BadRequestError, ConflictError } from '../utils/appError.js';
+import { serializeSafeError } from '../utils/redaction.js';
 
 export const DEFAULT_WORKER_POLL_INTERVAL_MS = 60_000;
 export const MIN_WORKER_POLL_INTERVAL_MS = 1_000;
@@ -234,6 +239,7 @@ export interface DiscoverDueSourcesOptions {
   leaseOwnerId?: string;
   recoverStaleRuns?: boolean;
   signal?: AbortSignal;
+  logger?: StructuredLogger;
   onRecoveryError?: (sourceId: string, sourceKey: string, error: unknown) => void;
 }
 
@@ -338,6 +344,7 @@ export async function discoverDueSources(
           recoveredBy: options.leaseOwnerId ?? 'worker',
           reason: 'Automatic worker recovery of abandoned execution lease.',
           db,
+          logger: options.logger,
         });
         recoveredSources.push({
           sourceId: source.id,
@@ -426,9 +433,11 @@ export interface CreateIngestionWorkerDeps extends ResolveIngestionWorkerConfigO
   signal?: AbortSignal;
   shutdownCoordinator?: ShutdownCoordinator;
   logger?: {
-    info: (message: string) => void;
-    warn: (message: string) => void;
-    error: (message: string) => void;
+    info: (message: string, meta?: Record<string, unknown>) => void;
+    warn: (message: string, meta?: Record<string, unknown>) => void;
+    error: (message: string, meta?: Record<string, unknown>) => void;
+    debug?: (message: string, meta?: Record<string, unknown>) => void;
+    child?: (bindings: Record<string, unknown>) => StructuredLogger;
   };
 }
 
@@ -461,14 +470,21 @@ export function createIngestionWorker(
 ): IngestionWorker {
   const config = resolveIngestionWorkerConfig(deps);
   const db = deps.db ?? defaultPrisma;
-  const orchestrator = deps.orchestrator ?? defaultOrchestrator;
   const expireDeadlinesFn = deps.expireDeadlinesFn ?? expirePassedDeadlines;
   const nowFn = deps.nowFn ?? (() => new Date());
-  const logger = deps.logger ?? {
-    info: (msg: string) => console.log(msg),
-    warn: (msg: string) => console.warn(msg),
-    error: (msg: string) => console.error(msg),
-  };
+  const logger = deps.logger ?? defaultWorkerLogger;
+  const structuredLogger =
+    typeof (logger as Partial<StructuredLogger>).debug === 'function' &&
+    typeof (logger as Partial<StructuredLogger>).child === 'function'
+      ? (logger as StructuredLogger)
+      : defaultWorkerLogger;
+  const orchestrator =
+    deps.orchestrator ??
+    createSourceIngestionOrchestrator({
+      db,
+      httpClient: deps.httpClient,
+      logger: structuredLogger,
+    });
 
   let started = false;
   let stopped = false;
@@ -494,7 +510,9 @@ export function createIngestionWorker(
     try {
       const count = await expireDeadlinesFn(now, db);
       if (count > 0) {
-        logger.info(`[ingestion-worker] Expired ${count} past-deadline opportunity record(s).`);
+        logger.info('[ingestion-worker] Expired past-deadline opportunity record(s).', {
+          expiredCount: count,
+        });
       }
       return { ran: true, count, error: null };
     } catch (error) {
@@ -502,7 +520,9 @@ export function createIngestionWorker(
         error,
         'Unexpected error during deadline expiration sweep.',
       );
-      logger.error(`[ingestion-worker] Deadline expiration failed: ${safeMessage}`);
+      logger.error('[ingestion-worker] Deadline expiration failed.', {
+        error: serializeSafeError(error, { includeStack: true }),
+      });
       return { ran: true, count: 0, error: safeMessage };
     } finally {
       deadlineSweepActive = false;
@@ -616,6 +636,12 @@ export function createIngestionWorker(
 
     const runUnwrappedCycle = async (): Promise<WorkerCycleResult> => {
       const now = explicitNow ?? nowFn();
+      logger.info('ingestion.worker.cycle_started', {
+        leaseOwnerId: config.leaseOwnerId,
+        batchLimit: config.batchLimit,
+        concurrency: config.concurrency,
+        now: now.toISOString(),
+      });
 
       try {
         const deadlineResult = await runDeadlineSweepIfDue(now);
@@ -639,17 +665,22 @@ export function createIngestionWorker(
           leaseOwnerId: config.leaseOwnerId,
           recoverStaleRuns: true,
           signal: cycleAbortController.signal,
-          onRecoveryError: (_id, sourceKey, err) => {
-            logger.warn(
-              `[ingestion-worker] Failed stale-run recovery for "${sourceKey}": ${sanitizeIngestionErrorMessage(err)}`,
-            );
+          logger: structuredLogger,
+          onRecoveryError: (sourceId, sourceKey, err) => {
+            logger.warn('[ingestion-worker] Failed stale-run recovery.', {
+              sourceId,
+              sourceKey,
+              error: serializeSafeError(err, { includeStack: false }),
+            });
           },
         });
 
         for (const rec of discovery.recoveredSources) {
-          logger.warn(
-            `[ingestion-worker] Recovered ${rec.recoveredCount} stale RUNNING run(s) for source "${rec.sourceKey}".`,
-          );
+          logger.warn('[ingestion-worker] Recovered stale RUNNING run(s).', {
+            sourceId: rec.sourceId,
+            sourceKey: rec.sourceKey,
+            recoveredCount: rec.recoveredCount,
+          });
         }
 
         // Empty batch or cancelled cycle must not call runBatch or emit unnecessary DB writes.
@@ -683,9 +714,14 @@ export function createIngestionWorker(
           enableHeartbeat: true,
         });
 
-        logger.info(
-          `[ingestion-worker] Cycle complete: due=${discovery.dueSources.length}, executed=${batchResult.executedCount}, success=${batchResult.successCount}, partial=${batchResult.partialCount}, failed=${batchResult.failedCount}, skippedRunning=${batchResult.skippedAlreadyRunningCount}.`,
-        );
+        logger.info('[ingestion-worker] Cycle complete.', {
+          dueCount: discovery.dueSources.length,
+          executedCount: batchResult.executedCount,
+          successCount: batchResult.successCount,
+          partialCount: batchResult.partialCount,
+          failedCount: batchResult.failedCount,
+          skippedRunningCount: batchResult.skippedAlreadyRunningCount,
+        });
 
         return {
           skippedBecauseCycleInProgress: false,
@@ -697,9 +733,9 @@ export function createIngestionWorker(
           batchResult,
         };
       } catch (error) {
-        logger.error(
-          `[ingestion-worker] Cycle failed: ${sanitizeIngestionErrorMessage(error, 'Unexpected worker cycle error.')}`,
-        );
+        logger.error('[ingestion-worker] Cycle failed.', {
+          error: serializeSafeError(error, { includeStack: true }),
+        });
         throw error;
       } finally {
         cycleActive = false;

@@ -1,5 +1,6 @@
 import { Router, type RequestHandler } from 'express';
 import rateLimit from 'express-rate-limit';
+import type { StructuredLogger } from '../config/logger.js';
 import {
   createIngestionAdminController,
   type IngestionObservabilityServiceLike,
@@ -37,6 +38,7 @@ export interface CreateIngestionAdminRouterOptions {
   orchestrator?: SourceIngestionOrchestrator;
   retryRateLimiter?: RequestHandler;
   shutdownCoordinator?: ShutdownCoordinator;
+  logger?: StructuredLogger;
 }
 
 export function createAdminRetryRateLimiter(maxRequests = 30): RequestHandler {
@@ -67,6 +69,7 @@ export function createIngestionAdminRouter(
     runService: options.runService,
     orchestrator: options.orchestrator,
     shutdownCoordinator: options.shutdownCoordinator,
+    logger: options.logger,
   });
   const requireAuthMiddleware = createRequireAuth({
     jwtSecret: options.jwtSecret,

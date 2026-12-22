@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type AppEnv, getEnv } from './config/env.js';
+import { defaultWorkerLogger, type StructuredLogger } from './config/logger.js';
 import { prisma as defaultPrisma } from './config/prisma.js';
 import {
   createShutdownCoordinator,
@@ -15,6 +16,7 @@ import {
   type CreateIngestionWorkerDeps,
   type IngestionWorker,
 } from './services/ingestionScheduler.service.js';
+import { serializeSafeError } from './utils/redaction.js';
 
 export interface BootstrapIngestionWorkerDeps {
   env?: AppEnv;
@@ -27,9 +29,11 @@ export interface BootstrapIngestionWorkerDeps {
   onForceExit?: (exitCode: number) => void;
   createWorkerFn?: (deps: CreateIngestionWorkerDeps) => IngestionWorker;
   logger?: {
-    info: (message: string) => void;
-    warn: (message: string) => void;
-    error: (message: string) => void;
+    info: (message: string, meta?: Record<string, unknown>) => void;
+    warn: (message: string, meta?: Record<string, unknown>) => void;
+    error: (message: string, meta?: Record<string, unknown>) => void;
+    debug?: (message: string, meta?: Record<string, unknown>) => void;
+    child?: (bindings: Record<string, unknown>) => StructuredLogger;
   };
 }
 
@@ -50,11 +54,7 @@ export async function bootstrapIngestionWorker(
 ): Promise<BootstrappedIngestionWorker> {
   const env = deps.env ?? getEnv();
   const db = deps.db ?? defaultPrisma;
-  const logger = deps.logger ?? {
-    info: (msg: string) => console.log(msg),
-    warn: (msg: string) => console.warn(msg),
-    error: (msg: string) => console.error(msg),
-  };
+  const logger = deps.logger ?? defaultWorkerLogger;
 
   let worker: IngestionWorker | null = null;
   let dbConnected = false;
@@ -243,8 +243,9 @@ if (isMainEntrypoint()) {
       process.exit(code);
     },
   }).catch(async (error) => {
-    const message = error instanceof Error ? error.message : 'Unknown worker startup error';
-    console.error(`[ingestion-worker] Startup failed: ${message}`);
+    defaultWorkerLogger.error('worker.startup.failed', {
+      error: serializeSafeError(error, { includeStack: true }),
+    });
     await defaultPrisma.$disconnect().catch(() => undefined);
     process.exit(1);
   });

@@ -1,12 +1,22 @@
 import { PrismaNeon } from '@prisma/adapter-neon';
 import { PrismaClient } from '../generated/prisma/client.js';
+import { serializeSafeError } from '../utils/redaction.js';
 import { getEnv } from './env.js';
+import { defaultApiLogger, type StructuredLogger } from './logger.js';
 
 const globalForPrisma = globalThis as unknown as {
   prisma?: PrismaClient;
 };
 
-export function createPrismaClient(connectionString = getEnv().DATABASE_URL): PrismaClient {
+export interface CreatePrismaClientOptions {
+  logger?: Pick<StructuredLogger, 'error'>;
+}
+
+export function createPrismaClient(
+  connectionString = getEnv().DATABASE_URL,
+  options: CreatePrismaClientOptions = {},
+): PrismaClient {
+  const logger = options.logger ?? defaultApiLogger;
   const adapter = new PrismaNeon(
     {
       connectionString,
@@ -14,10 +24,14 @@ export function createPrismaClient(connectionString = getEnv().DATABASE_URL): Pr
     },
     {
       onPoolError: (err) => {
-        console.error(`[neon-pool] ${err.message}`);
+        logger.error('prisma.pool.error', {
+          error: serializeSafeError(err, { includeStack: true }),
+        });
       },
       onConnectionError: (err) => {
-        console.error(`[neon-connection] ${err.message}`);
+        logger.error('prisma.connection.error', {
+          error: serializeSafeError(err, { includeStack: true }),
+        });
       },
     },
   );

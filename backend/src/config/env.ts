@@ -111,6 +111,15 @@ const envSchema = z.object({
     .min(MIN_SHUTDOWN_TIMEOUT_MS + 1)
     .max(MAX_SHUTDOWN_FORCE_EXIT_TIMEOUT_MS)
     .optional(),
+  LOG_LEVEL: z
+    .enum(['debug', 'info', 'warn', 'error', 'silent'])
+    .optional(),
+  READY_CHECK_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(100)
+    .max(30_000)
+    .default(3_000),
 }).refine(
   (env) => env.INGESTION_HEARTBEAT_INTERVAL_MS < env.INGESTION_LEASE_DURATION_MS,
   {

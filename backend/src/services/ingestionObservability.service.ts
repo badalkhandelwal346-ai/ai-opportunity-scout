@@ -1,3 +1,4 @@
+import { getDefaultServiceLogger, type StructuredLogger } from '../config/logger.js';
 import { prisma as defaultPrisma } from '../config/prisma.js';
 import type { IngestionRun, PrismaClient } from '../generated/prisma/client.js';
 import {
@@ -5,11 +6,17 @@ import {
   type SourceIngestionOrchestrator,
   sourceIngestionOrchestrator as defaultOrchestrator,
 } from '../ingestion/orchestrator.js';
-import { sanitizeIngestionErrorMessage } from '../ingestion/runErrors.js';
+import {
+  classifyIngestionFailureCategory,
+  type IngestionFailureCategory,
+  sanitizeIngestionErrorMessage,
+} from '../ingestion/runErrors.js';
+import { serializeSafeError } from '../utils/redaction.js';
 import {
   classifyRunningExecution,
   claimSourceExecution,
   failUnstartedClaimedRun,
+  isIngestionLeaseLostError,
   type RunningExecutionState,
   recoverAbandonedRunsForSource,
   releaseUnstartedClaimedRun,
@@ -112,6 +119,7 @@ export interface SourceHealthSummary {
   consecutiveFailedRuns: number;
   windowStats: SourceHealthWindowStats;
   lastErrorCode: string | null;
+  lastErrorCategory: IngestionFailureCategory | null;
   lastErrorSummary: string | null;
   hasActiveRunningRun: boolean;
   hasStaleRunningRun: boolean;
@@ -196,6 +204,7 @@ export interface RecoverSourceExecutionDeps {
   db?: PrismaClient;
   now?: Date;
   recoveredBy?: string | null;
+  logger?: StructuredLogger;
 }
 
 export interface RecoverSourceExecutionResult {
@@ -216,6 +225,7 @@ export interface RetrySourceIngestionDeps {
   leaseDurationMs?: number;
   heartbeatIntervalMs?: number;
   enableHeartbeat?: boolean;
+  logger?: StructuredLogger;
 }
 
 export interface RetrySourceIngestionResult {
@@ -422,6 +432,7 @@ export function computeSourceHealthFromRuns(
       successRate,
     },
     lastErrorCode,
+    lastErrorCategory: classifyIngestionFailureCategory(lastErrorCode),
     lastErrorSummary,
     hasActiveRunningRun: runningRuns.length > 0,
     hasStaleRunningRun: staleRunningRuns.length > 0,
@@ -707,6 +718,7 @@ export async function recoverAbandonedSourceExecution(
     recoveredBy: deps.recoveredBy,
     now: deps.now,
     db: deps.db ?? defaultPrisma,
+    logger: deps.logger,
   });
 
   return {
@@ -740,6 +752,7 @@ export async function retrySourceIngestion(
   const options = retrySourceIngestionInputSchema.parse(rawOptions ?? {});
   const db = deps.db ?? defaultPrisma;
   const orchestrator = deps.orchestrator ?? defaultOrchestrator;
+  const logger = deps.logger ?? getDefaultServiceLogger('ai-opportunity-scout-ingestion');
   const claimStartedAt = deps.now ?? new Date();
 
   if (orchestrator.isSourceRunning(trimmedSourceId)) {
@@ -760,6 +773,7 @@ export async function retrySourceIngestion(
     leaseOwnerId: deps.leaseOwnerId,
     leaseDurationMs: deps.leaseDurationMs,
     heartbeatIntervalMs: deps.heartbeatIntervalMs,
+    logger,
     isActiveInProcess: (id) => orchestrator.isSourceRunning(id),
     beforeActiveRunCheck: async (tx) => {
       const foundSource = await tx.sourceDefinition.findUnique({
@@ -824,6 +838,15 @@ export async function retrySourceIngestion(
 
   const source = verifiedSource!;
 
+  logger.info('ingestion.retry.dispatched', {
+    sourceId: source.id,
+    sourceKey: source.sourceKey,
+    retriedFromRunId: targetRun.id,
+    previousStatus: targetRun.status,
+    runId: claimedRun?.id ?? null,
+    dryRun: options.dryRun,
+  });
+
   let outcome: SourceExecutionOutcome;
   try {
     outcome = await orchestrator.runSourceById(source.id, {
@@ -845,12 +868,25 @@ export async function retrySourceIngestion(
         : {}),
     });
   } catch (error) {
+    const errorCode = isIngestionLeaseLostError(error)
+      ? 'INGESTION_LEASE_LOST'
+      : 'RETRY_DISPATCH_FAILED';
+    const errorCategory = isIngestionLeaseLostError(error) ? 'LEASE_EXPIRED' : 'UNKNOWN';
+    logger.error('ingestion.retry.dispatch_failed', {
+      sourceId: source.id,
+      sourceKey: source.sourceKey,
+      retriedFromRunId: targetRun.id,
+      runId: claimedRun?.id ?? null,
+      errorCode,
+      errorCategory,
+      error: serializeSafeError(error, { includeStack: true }),
+    });
     if (claimedRun) {
       await failUnstartedClaimedRun(db, claimedRun.id, {
         startedAt: claimedRun.startedAt,
         leaseToken: claimedRun.leaseToken,
         error,
-        errorCode: 'RETRY_DISPATCH_FAILED',
+        errorCode,
         fallbackMessage: 'Retry dispatch failed.',
       });
     }

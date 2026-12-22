@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp, type CreateAppOptions } from './app.js';
 import { type AppEnv, getEnv, parseAdminEmails } from './config/env.js';
+import { defaultApiLogger, type StructuredLogger } from './config/logger.js';
 import { prisma as defaultPrisma } from './config/prisma.js';
 import {
   createShutdownCoordinator,
@@ -12,6 +13,7 @@ import {
   type SignalTargetLike,
 } from './config/shutdownCoordinator.js';
 import type { PrismaClient } from './generated/prisma/client.js';
+import { serializeSafeError } from './utils/redaction.js';
 
 export interface StartApiServerDeps {
   env?: AppEnv;
@@ -30,9 +32,11 @@ export interface StartApiServerDeps {
     'db' | 'shutdownCoordinator' | 'frontendUrl' | 'publicBackendUrl' | 'nodeEnv' | 'trustedProxyHops'
   >;
   logger?: {
-    info: (message: string) => void;
-    warn: (message: string) => void;
-    error: (message: string) => void;
+    info: (message: string, meta?: Record<string, unknown>) => void;
+    warn: (message: string, meta?: Record<string, unknown>) => void;
+    error: (message: string, meta?: Record<string, unknown>) => void;
+    debug?: (message: string, meta?: Record<string, unknown>) => void;
+    child?: (bindings: Record<string, unknown>) => StructuredLogger;
   };
 }
 
@@ -52,11 +56,7 @@ export async function startApiServer(
 ): Promise<StartedApiServer> {
   const env = deps.env ?? getEnv();
   const db = deps.db ?? defaultPrisma;
-  const logger = deps.logger ?? {
-    info: (msg: string) => console.log(msg),
-    warn: (msg: string) => console.warn(msg),
-    error: (msg: string) => console.error(msg),
-  };
+  const logger = deps.logger ?? defaultApiLogger;
 
   let httpServer: http.Server | null = null;
   let serverClosePromise: Promise<void> | null = null;
@@ -222,6 +222,12 @@ export async function startApiServer(
     };
   }
 
+  const forwardedAppLogger =
+    deps.appOptions?.logger ??
+    (typeof logger.debug === 'function' && typeof logger.child === 'function'
+      ? (logger as StructuredLogger)
+      : defaultApiLogger);
+
   const app = createApp({
     ...deps.appOptions,
     db,
@@ -233,6 +239,8 @@ export async function startApiServer(
     jwtExpiresIn: deps.appOptions?.jwtExpiresIn ?? env.JWT_EXPIRES_IN,
     cookieName: deps.appOptions?.cookieName ?? env.AUTH_COOKIE_NAME,
     adminEmails: deps.appOptions?.adminEmails ?? parseAdminEmails(env.ADMIN_EMAILS),
+    readinessTimeoutMs: deps.appOptions?.readinessTimeoutMs ?? env.READY_CHECK_TIMEOUT_MS,
+    logger: forwardedAppLogger,
     shutdownCoordinator,
   });
 
@@ -341,8 +349,9 @@ if (isMainEntrypoint()) {
       process.exit(code);
     },
   }).catch(async (error) => {
-    const message = error instanceof Error ? error.message : 'Unknown startup error';
-    console.error(`Backend startup failed: ${message}`);
+    defaultApiLogger.error('api.startup.failed', {
+      error: serializeSafeError(error, { includeStack: true }),
+    });
     await defaultPrisma.$disconnect().catch(() => undefined);
     process.exit(1);
   });

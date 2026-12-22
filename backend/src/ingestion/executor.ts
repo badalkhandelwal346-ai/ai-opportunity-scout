@@ -1,4 +1,5 @@
 import { ZodError } from 'zod';
+import { getDefaultServiceLogger, type StructuredLogger } from '../config/logger.js';
 import { prisma as defaultPrisma } from '../config/prisma.js';
 import type { PrismaClient } from '../generated/prisma/client.js';
 import {
@@ -6,9 +7,11 @@ import {
   upsertOpportunityFromSource,
 } from '../services/opportunity.service.js';
 import { NotFoundError } from '../utils/appError.js';
+import { serializeSafeError } from '../utils/redaction.js';
 import { normalizedOpportunityInputSchema } from '../validators/opportunity.validator.js';
 import {
   classifyIngestionError,
+  classifyIngestionFailureCategory,
   IngestionExecutionAbortedError,
   sanitizeIngestionErrorMessage,
 } from './runErrors.js';
@@ -44,6 +47,7 @@ export interface ExecuteAdapterOptions {
   leaseDurationMs?: number;
   heartbeatIntervalMs?: number;
   enableHeartbeat?: boolean;
+  logger?: StructuredLogger;
 }
 
 function combineAbortSignals(
@@ -105,6 +109,7 @@ export async function executeSourceAdapter<TRaw = unknown>(
   options: ExecuteAdapterOptions = {},
 ): Promise<SourceIngestionSummary> {
   const db = options.db ?? defaultPrisma;
+  const logger = options.logger ?? getDefaultServiceLogger('ai-opportunity-scout-ingestion');
   const wallStartMs = Date.now();
   let startedAt = options.startedAt ?? options.now ?? ctx.now ?? new Date();
   const referenceNow = options.now ?? ctx.now ?? startedAt;
@@ -156,6 +161,7 @@ export async function executeSourceAdapter<TRaw = unknown>(
       leaseOwnerId: options.leaseOwnerId,
       leaseDurationMs: leaseConfig.leaseDurationMs,
       heartbeatIntervalMs: leaseConfig.heartbeatIntervalMs,
+      logger,
     });
     if (!claim.claimedRun) {
       throw new NotFoundError(
@@ -189,8 +195,16 @@ export async function executeSourceAdapter<TRaw = unknown>(
       leaseDurationMs: leaseConfig.leaseDurationMs,
       heartbeatIntervalMs: leaseConfig.heartbeatIntervalMs,
       signal: ctx.signal,
+      logger,
     });
   }
+
+  logger.info('ingestion.run.started', {
+    sourceId: source.id,
+    sourceKey: source.sourceKey,
+    provider: source.provider,
+    runId: run.id,
+  });
 
   const effectiveCtx: AdapterExecutionContext = {
     ...ctx,
@@ -387,6 +401,33 @@ export async function executeSourceAdapter<TRaw = unknown>(
       db,
     );
 
+    const finalDurationMs = reconciled.run.durationMs ?? durationMs;
+    const completionMeta = {
+      sourceId: source.id,
+      sourceKey: source.sourceKey,
+      provider: source.provider,
+      runId: run.id,
+      outcome: finalStatus,
+      completedCompletely: isCompleteSuccess,
+      durationMs: finalDurationMs,
+      fetchedCount,
+      createdCount,
+      updatedCount,
+      mergedCount,
+      skippedCount,
+      failedCount,
+      invalidCount,
+      markedMissingCount: reconciled.markedMissingCount,
+      errorCode,
+      errorCategory: classifyIngestionFailureCategory(errorCode),
+    };
+
+    if (finalStatus === 'PARTIAL') {
+      logger.warn('ingestion.run.completed', completionMeta);
+    } else {
+      logger.info('ingestion.run.completed', completionMeta);
+    }
+
     return {
       runId: run.id,
       sourceId: source.id,
@@ -395,7 +436,7 @@ export async function executeSourceAdapter<TRaw = unknown>(
       completedCompletely: isCompleteSuccess,
       startedAt,
       finishedAt: reconciled.run.finishedAt ?? finishedAt,
-      durationMs: reconciled.run.durationMs ?? durationMs,
+      durationMs: finalDurationMs,
       fetchedCount,
       createdCount,
       updatedCount,
@@ -411,6 +452,14 @@ export async function executeSourceAdapter<TRaw = unknown>(
   } catch (fatalError) {
     await heartbeat?.stop();
     if (heartbeat?.isLeaseLost() || isIngestionLeaseLostError(fatalError)) {
+      logger.warn('ingestion.run.lease_lost', {
+        sourceId: source.id,
+        sourceKey: source.sourceKey,
+        provider: source.provider,
+        runId: run.id,
+        errorCode: 'INGESTION_LEASE_LOST',
+        errorCategory: classifyIngestionFailureCategory('EXECUTION_LEASE_EXPIRED'),
+      });
       throw fatalError instanceof IngestionLeaseLostError
         ? fatalError
         : new IngestionLeaseLostError(
@@ -452,6 +501,14 @@ export async function executeSourceAdapter<TRaw = unknown>(
       );
     } catch (reconcileError) {
       if (isIngestionLeaseLostError(reconcileError)) {
+        logger.warn('ingestion.run.lease_lost', {
+          sourceId: source.id,
+          sourceKey: source.sourceKey,
+          provider: source.provider,
+          runId: run.id,
+          errorCode: 'INGESTION_LEASE_LOST',
+          errorCategory: classifyIngestionFailureCategory('EXECUTION_LEASE_EXPIRED'),
+        });
         throw reconcileError;
       }
 
@@ -488,6 +545,33 @@ export async function executeSourceAdapter<TRaw = unknown>(
           },
         })
         .catch(() => undefined);
+    }
+
+    const failureMeta = {
+      sourceId: source.id,
+      sourceKey: source.sourceKey,
+      provider: source.provider,
+      runId: run.id,
+      outcome: 'FAILED',
+      durationMs,
+      fetchedCount,
+      createdCount,
+      updatedCount: totalUpdatedCount,
+      skippedCount,
+      failedCount,
+      invalidCount,
+      errorCode: finalErrorCode,
+      errorCategory: classifyIngestionFailureCategory(finalErrorCode),
+      errorSummary: finalErrorSummary,
+      error: serializeSafeError(fatalError, {
+        includeStack: finalErrorCode !== 'EXECUTION_ABORTED',
+      }),
+    };
+
+    if (finalErrorCode === 'EXECUTION_ABORTED') {
+      logger.warn('ingestion.run.aborted', failureMeta);
+    } else {
+      logger.error('ingestion.run.failed', failureMeta);
     }
 
     return {

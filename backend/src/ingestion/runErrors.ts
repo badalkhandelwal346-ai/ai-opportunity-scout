@@ -1,8 +1,19 @@
 import { ZodError } from 'zod';
 import { AppError, BadRequestError, NotFoundError } from '../utils/appError.js';
+import { redactSensitiveText } from '../utils/redaction.js';
 import { IngestionHttpError } from './httpClient.js';
 
 export const MAX_INGESTION_ERROR_SUMMARY_LENGTH = 500;
+
+export type IngestionFailureCategory =
+  | 'PROVIDER_FAILURE'
+  | 'VALIDATION_FAILURE'
+  | 'DATABASE_FAILURE'
+  | 'LEASE_EXPIRED'
+  | 'SHUTDOWN_CANCELLED'
+  | 'CONFIGURATION_FAILURE'
+  | 'EXECUTION_CONFLICT'
+  | 'UNKNOWN';
 
 export type IngestionRunErrorCode =
   | 'SOURCE_NOT_FOUND'
@@ -50,17 +61,51 @@ export function sanitizeIngestionErrorMessage(
     return fallback;
   }
 
-  const sanitized = collapsed
-    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 [REDACTED]')
-    .replace(/(https?:\/\/)[^/@\s]+@/gi, '$1[REDACTED]@')
-    .replace(
-      /\b(api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|github[_-]?token|token|secret|password|passwd|credential|authorization|private[_-]?key|cookie|session(?:[_-]?id)?)\b(\s*[:=]\s*)([^\s&;,"']+)/gi,
-      '$1$2[REDACTED]',
-    );
+  const sanitized = redactSensitiveText(collapsed, MAX_INGESTION_ERROR_SUMMARY_LENGTH);
 
   return sanitized.length > MAX_INGESTION_ERROR_SUMMARY_LENGTH
     ? `${sanitized.slice(0, MAX_INGESTION_ERROR_SUMMARY_LENGTH - 3)}...`
     : sanitized;
+}
+
+/**
+ * Maps stored or runtime ingestion error codes into consistent operational diagnostic categories.
+ */
+export function classifyIngestionFailureCategory(
+  errorCode: string | null | undefined,
+): IngestionFailureCategory | null {
+  if (!errorCode || !errorCode.trim()) {
+    return null;
+  }
+
+  switch (errorCode.trim().toUpperCase()) {
+    case 'PROVIDER_HTTP_ERROR':
+    case 'PROVIDER_RATE_LIMITED':
+    case 'INCOMPLETE_FETCH':
+      return 'PROVIDER_FAILURE';
+    case 'PROVIDER_RESPONSE_INVALID':
+    case 'PARTIAL_ITEM_FAILURES':
+    case 'VALIDATION_ERROR':
+    case 'ADAPTER_INVALID_RECORD':
+      return 'VALIDATION_FAILURE';
+    case 'PERSISTENCE_ERROR':
+      return 'DATABASE_FAILURE';
+    case 'EXECUTION_LEASE_EXPIRED':
+    case 'LEGACY_STALE_RUN_RECOVERED':
+      return 'LEASE_EXPIRED';
+    case 'EXECUTION_ABORTED':
+    case 'SHUTDOWN_ABORTED':
+      return 'SHUTDOWN_CANCELLED';
+    case 'INVALID_SOURCE_CONFIG':
+    case 'UNSUPPORTED_PROVIDER':
+    case 'SOURCE_DISABLED':
+    case 'SOURCE_NOT_FOUND':
+      return 'CONFIGURATION_FAILURE';
+    case 'SOURCE_INGESTION_IN_PROGRESS':
+      return 'EXECUTION_CONFLICT';
+    default:
+      return 'UNKNOWN';
+  }
 }
 
 function isPrismaPersistenceError(error: unknown): boolean {

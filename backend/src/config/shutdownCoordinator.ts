@@ -1,4 +1,5 @@
 import { AppError, ServiceUnavailableError } from '../utils/appError.js';
+import { getDefaultServiceLogger } from './logger.js';
 
 export interface ShutdownConfig {
   shutdownTimeoutMs: number;
@@ -244,11 +245,7 @@ export function createShutdownCoordinator(
     shutdownTimeoutMs: options.shutdownTimeoutMs,
     forceExitTimeoutMs: options.forceExitTimeoutMs,
   });
-  const logger = options.logger ?? {
-    info: (msg: string) => console.log(msg),
-    warn: (msg: string) => console.warn(msg),
-    error: (msg: string) => console.error(msg),
-  };
+  const logger = options.logger ?? getDefaultServiceLogger(options.name);
 
   const abortController = new AbortController();
   const activeOps = new Map<symbol, { label: string; promise: Promise<unknown> }>();

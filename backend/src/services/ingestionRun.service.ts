@@ -1,6 +1,10 @@
 import { prisma as defaultPrisma } from '../config/prisma.js';
 import type { IngestionRun, PrismaClient } from '../generated/prisma/client.js';
-import { sanitizeIngestionErrorMessage } from '../ingestion/runErrors.js';
+import {
+  classifyIngestionFailureCategory,
+  type IngestionFailureCategory,
+  sanitizeIngestionErrorMessage,
+} from '../ingestion/runErrors.js';
 import { BadRequestError, NotFoundError } from '../utils/appError.js';
 import {
   type ListSourceIngestionRunsQuery,
@@ -22,6 +26,7 @@ export interface SafeIngestionRunRecord {
   failedCount: number;
   invalidCount: number;
   errorCode: string | null;
+  errorCategory: IngestionFailureCategory | null;
   errorSummary: string | null;
   leaseOwnerId: string | null;
   lastHeartbeatAt: Date | null;
@@ -64,6 +69,7 @@ export function toSafeIngestionRunRecord(run: IngestionRun): SafeIngestionRunRec
     failedCount: run.failedCount,
     invalidCount: run.invalidCount,
     errorCode: run.errorCode ?? null,
+    errorCategory: classifyIngestionFailureCategory(run.errorCode),
     errorSummary: run.errorSummary ? sanitizeIngestionErrorMessage(run.errorSummary) : null,
     // Intentionally omit `leaseToken`: fencing tokens must never be exposed outside DB workers.
     leaseOwnerId: run.leaseOwnerId ?? null,

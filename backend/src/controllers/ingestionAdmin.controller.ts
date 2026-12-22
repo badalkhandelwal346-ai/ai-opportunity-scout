@@ -1,4 +1,5 @@
 import type { Request, Response } from 'express';
+import { getDefaultServiceLogger, type StructuredLogger } from '../config/logger.js';
 import { prisma as defaultPrisma } from '../config/prisma.js';
 import type { ShutdownCoordinator } from '../config/shutdownCoordinator.js';
 import type { PrismaClient } from '../generated/prisma/client.js';
@@ -42,18 +43,22 @@ export interface CreateIngestionAdminControllerOptions {
   runService?: IngestionRunServiceLike;
   orchestrator?: SourceIngestionOrchestrator;
   shutdownCoordinator?: ShutdownCoordinator;
+  logger?: StructuredLogger;
 }
 
 export function createIngestionAdminController(
   options: CreateIngestionAdminControllerOptions = {},
 ) {
   const db = options.db ?? defaultPrisma;
+  const logger = options.logger ?? getDefaultServiceLogger('ai-opportunity-scout-api');
   const observabilityService = options.observabilityService ?? defaultObservabilityService;
   const runService = options.runService ?? defaultRunService;
   const shutdownCoordinator = options.shutdownCoordinator;
   const orchestrator =
     options.orchestrator ??
-    (options.db ? createSourceIngestionOrchestrator({ db }) : defaultOrchestrator);
+    (options.db
+      ? createSourceIngestionOrchestrator({ db, logger })
+      : defaultOrchestrator);
 
   return {
     async listSourcesHealth(_req: Request, res: Response): Promise<void> {
@@ -118,6 +123,7 @@ export function createIngestionAdminController(
         observabilityService.retrySourceIngestion(sourceId, body, {
           db,
           orchestrator,
+          logger,
           ...(signal ? { signal } : {}),
         });
 
@@ -156,6 +162,7 @@ export function createIngestionAdminController(
       const result = await recoverFn(sourceId, body, {
         db,
         recoveredBy,
+        logger,
       });
       res.status(200).json({
         success: true,
