@@ -1,13 +1,18 @@
-import { getEnv } from '../config/env.js';
 import {
-  BadGatewayError,
-  GatewayTimeoutError,
-  TooManyRequestsError,
-} from '../utils/appError.js';
+  DEFAULT_CV_TOTAL_TIMEOUT_MS,
+  NemotronGateway,
+  classifyGatewayHttpError,
+  defaultNemotronGateway,
+  type NemotronFetchLike,
+} from '../ai/nemotronGateway.js';
+import { getEnv } from '../config/env.js';
+import { BadGatewayError } from '../utils/appError.js';
 import {
   extractedProfileSchema,
   type ExtractedProfileInput,
 } from '../validators/profile.validator.js';
+
+export type { NemotronFetchLike };
 
 const nullableStringSchema = {
   anyOf: [{ type: 'string' }, { type: 'null' }],
@@ -245,7 +250,8 @@ Mandatory extraction rules:
 13. Return null for unavailable scalar fields and empty arrays [] for genuinely absent sections. Do not guess age, eligibility, or seniority from incomplete dates. If fieldOfStudy, project description, experience description, research description, leadership description, or extracurricular description is not stated, use "".
 14. Output ONLY valid JSON matching the exact schema with no extra fields.`;
 
-export type NemotronFetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+export const CV_EXTRACTION_MAX_RESPONSE_BYTES = 2 * 1024 * 1024; // 2 MB cap for rich CV payloads
+export const CV_EXTRACTION_MAX_REQUEST_BODY_BYTES = 256 * 1024; // 256 KB request cap for CV text + schema
 
 export interface ExtractProfileOptions {
   fetchImpl?: NemotronFetchLike;
@@ -253,42 +259,19 @@ export interface ExtractProfileOptions {
   model?: string;
   baseUrl?: string;
   timeoutMs?: number;
+  signal?: AbortSignal;
+  gateway?: NemotronGateway;
 }
 
-interface ResolvedNemotronConfig {
-  fetchImpl: NemotronFetchLike;
-  apiKey: string;
-  model: string;
-  baseUrl: string;
-  timeoutMs: number;
-}
-
-function resolveNemotronConfig(options: ExtractProfileOptions = {}): ResolvedNemotronConfig {
-  const needsEnv =
-    !options.apiKey || !options.model || !options.baseUrl || options.timeoutMs === undefined;
-  const env = needsEnv ? getEnv() : null;
-
-  return {
-    fetchImpl: options.fetchImpl ?? globalThis.fetch,
-    apiKey: options.apiKey ?? env!.NVIDIA_API_KEY,
-    model: options.model ?? env!.NVIDIA_MODEL,
-    baseUrl: (options.baseUrl ?? env!.NVIDIA_BASE_URL).replace(/\/+$/, ''),
-    timeoutMs: options.timeoutMs ?? env!.NVIDIA_TIMEOUT_MS,
-  };
-}
-
-function isTimeoutError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
-  const err = error as { name?: string; message?: string; code?: string };
-  const msg = (err.message ?? '').toLowerCase();
-  return (
-    err.name === 'AbortError' ||
-    err.name === 'TimeoutError' ||
-    err.code === 'ETIMEDOUT' ||
-    msg.includes('timeout') ||
-    msg.includes('timed out') ||
-    msg.includes('aborted')
-  );
+function resolveCvTimeoutMs(explicitTimeoutMs?: number): number {
+  if (explicitTimeoutMs !== undefined) {
+    return explicitTimeoutMs;
+  }
+  try {
+    return getEnv().NVIDIA_TIMEOUT_MS;
+  } catch {
+    return DEFAULT_CV_TOTAL_TIMEOUT_MS;
+  }
 }
 
 export function classifyNvidiaHttpError(
@@ -296,196 +279,94 @@ export function classifyNvidiaHttpError(
   bodyText: string,
   model: string,
 ): Error {
-  const normalizedBody = bodyText.toLowerCase();
-
-  if (status === 401 || status === 403) {
+  const err = classifyGatewayHttpError(status, bodyText, model);
+  if (err instanceof BadGatewayError && err.code === 'AI_PERMISSION_DENIED') {
     return new BadGatewayError(
       'NVIDIA API authentication or access failed. Check NVIDIA_API_KEY and project access.',
       'AI_AUTH_ERROR',
     );
   }
-
-  if (status === 429) {
-    return new TooManyRequestsError(
-      'NVIDIA API rate limit exceeded. Please try again later.',
-      'AI_QUOTA_EXCEEDED',
-    );
-  }
-
-  if (
-    status === 404 ||
-    (status === 400 &&
-      normalizedBody.includes('model') &&
-      (normalizedBody.includes('not found') ||
-        normalizedBody.includes('does not exist') ||
-        normalizedBody.includes('unavailable') ||
-        normalizedBody.includes('not supported') ||
-        normalizedBody.includes('invalid')))
-  ) {
-    return new BadGatewayError(
-      `Configured NVIDIA model "${model}" is unavailable or invalid for this endpoint.`,
-      'AI_MODEL_UNAVAILABLE',
-    );
-  }
-
-  if (status >= 500 && status < 600) {
-    return new BadGatewayError(
-      'NVIDIA API returned an upstream server error (5xx). Please try again later.',
-      'AI_UPSTREAM_ERROR',
-    );
-  }
-
-  return new BadGatewayError(
-    `NVIDIA API request failed with HTTP ${status}.`,
-    'AI_SERVICE_ERROR',
-  );
+  return err;
 }
 
-interface ChatCompletionApiResponse {
-  choices?: Array<{
-    finish_reason?: string | null;
-    message?: {
-      content?: string | null;
-    };
-  }>;
-}
-
-function extractJsonContent(rawContent: string): string {
-  const trimmed = rawContent.trim();
-  const fencedMatch = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-  if (fencedMatch && fencedMatch[1] !== undefined) {
-    return fencedMatch[1].trim();
-  }
-  return trimmed;
-}
-
-async function postChatCompletion(
-  body: Record<string, unknown>,
-  config: ResolvedNemotronConfig,
-): Promise<{ status: number; content: string }> {
-  const controller = new AbortController();
-  let timeoutId: ReturnType<typeof setTimeout> | undefined;
-
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    timeoutId = setTimeout(() => {
-      controller.abort();
-      reject(new GatewayTimeoutError('NVIDIA Nemotron request timed out. Please try again.'));
-    }, config.timeoutMs);
-  });
-
-  let response: Response;
-  try {
-    response = await Promise.race([
-      config.fetchImpl(`${config.baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${config.apiKey}`,
-        },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      }),
-      timeoutPromise,
-    ]);
-  } catch (error) {
-    if (error instanceof GatewayTimeoutError || isTimeoutError(error)) {
-      throw new GatewayTimeoutError('NVIDIA Nemotron request timed out. Please try again.');
-    }
+function normalizeLegacyCvAuthError(error: unknown): never {
+  if (error instanceof BadGatewayError && error.code === 'AI_PERMISSION_DENIED') {
     throw new BadGatewayError(
-      'Unable to reach NVIDIA API service.',
-      'AI_UPSTREAM_ERROR',
-    );
-  } finally {
-    if (timeoutId !== undefined) {
-      clearTimeout(timeoutId);
-    }
-  }
-
-  if (!response.ok) {
-    const errorText = await response.text().catch(() => '');
-    throw classifyNvidiaHttpError(response.status, errorText, config.model);
-  }
-
-  let parsedEnvelope: ChatCompletionApiResponse;
-  try {
-    parsedEnvelope = (await response.json()) as ChatCompletionApiResponse;
-  } catch {
-    throw new BadGatewayError(
-      'NVIDIA API returned an unreadable response envelope.',
-      'AI_MALFORMED_OUTPUT',
+      'NVIDIA API authentication or access failed. Check NVIDIA_API_KEY and project access.',
+      'AI_AUTH_ERROR',
     );
   }
-
-  const firstChoice = parsedEnvelope.choices?.[0];
-  if (firstChoice?.finish_reason === 'length') {
-    throw new BadGatewayError(
-      'NVIDIA Nemotron response was truncated before completion.',
-      'AI_TRUNCATED_RESPONSE',
-    );
-  }
-
-  const content = firstChoice?.message?.content;
-  if (!content || content.trim().length === 0) {
-    throw new BadGatewayError(
-      'NVIDIA Nemotron returned an empty response.',
-      'AI_EMPTY_RESPONSE',
-    );
-  }
-
-  return {
-    status: response.status,
-    content: extractJsonContent(content),
-  };
+  throw error;
 }
 
 export async function checkNvidiaConnectivity(
   options: ExtractProfileOptions = {},
 ): Promise<{ ok: true; model: string; status: number }> {
-  const config = resolveNemotronConfig(options);
+  const gateway = options.gateway ?? defaultNemotronGateway;
 
-  const result = await postChatCompletion(
-    {
-      model: config.model,
+  try {
+    const result = await gateway.completeJson({
+      operation: 'connectivity_probe',
+      fetchImpl: options.fetchImpl,
+      apiKey: options.apiKey,
+      model: options.model,
+      baseUrl: options.baseUrl,
+      timeoutMs: options.timeoutMs,
+      signal: options.signal,
       temperature: 0,
-      max_tokens: 256,
-      response_format: { type: 'json_object' },
+      maxTokens: 256,
+      maxRetries: 0,
+      maxResponseBytes: 64 * 1024,
+      responseFormat: { type: 'json_object' },
       messages: [
         { role: 'system', content: 'Reply with strictly valid JSON only.' },
         { role: 'user', content: 'Return {"status":"ok"}' },
       ],
-    },
-    config,
-  );
+    });
 
-  try {
-    JSON.parse(result.content);
-  } catch {
-    throw new BadGatewayError(
-      'NVIDIA connectivity probe returned malformed JSON.',
-      'AI_MALFORMED_OUTPUT',
-    );
+    try {
+      JSON.parse(result.content);
+    } catch {
+      throw new BadGatewayError(
+        'NVIDIA connectivity probe returned malformed JSON.',
+        'AI_MALFORMED_OUTPUT',
+      );
+    }
+
+    return {
+      ok: true,
+      model: result.model,
+      status: result.status,
+    };
+  } catch (error) {
+    normalizeLegacyCvAuthError(error);
   }
-
-  return {
-    ok: true,
-    model: config.model,
-    status: result.status,
-  };
 }
 
 export async function extractProfileFromCvText(
   cvText: string,
   options: ExtractProfileOptions = {},
 ): Promise<ExtractedProfileInput> {
-  const config = resolveNemotronConfig(options);
+  const gateway = options.gateway ?? defaultNemotronGateway;
+  const cvTimeoutMs = resolveCvTimeoutMs(options.timeoutMs);
 
-  const result = await postChatCompletion(
-    {
-      model: config.model,
+  let result;
+  try {
+    result = await gateway.completeJson({
+      operation: 'cv_extraction',
+      fetchImpl: options.fetchImpl,
+      apiKey: options.apiKey,
+      model: options.model,
+      baseUrl: options.baseUrl,
+      timeoutMs: cvTimeoutMs,
+      attemptTimeoutMs: cvTimeoutMs,
+      signal: options.signal,
       temperature: 0,
-      max_tokens: 24576,
-      reasoning_effort: 'low',
-      response_format: {
+      maxTokens: 24576,
+      reasoningEffort: 'low',
+      maxResponseBytes: CV_EXTRACTION_MAX_RESPONSE_BYTES,
+      maxRequestBodyBytes: CV_EXTRACTION_MAX_REQUEST_BODY_BYTES,
+      responseFormat: {
         type: 'json_schema',
         json_schema: {
           name: 'cv_profile_extraction',
@@ -500,9 +381,10 @@ export async function extractProfileFromCvText(
           content: `Extract structured profile data from the following CV text:\n\n${cvText}`,
         },
       ],
-    },
-    config,
-  );
+    });
+  } catch (error) {
+    normalizeLegacyCvAuthError(error);
+  }
 
   let parsedJson: unknown;
   try {
