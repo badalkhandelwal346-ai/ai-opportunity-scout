@@ -1,6 +1,13 @@
 export { evaluateDeterministicMatch } from './deterministicEngine.js';
 export { evaluateEligibility } from './eligibility.js';
 export {
+  buildEvidenceCatalog,
+  measurePacketBytes,
+  toPromptCatalogItem,
+  type BuildEvidenceCatalogOptions,
+  type PromptCatalogItem,
+} from './evidenceCatalog.js';
+export {
   GENERIC_STOP_TERMS,
   assertValidClock,
   canonicalizeDegreeToken,
@@ -8,7 +15,66 @@ export {
   containsCanonicalTermInText,
   normalizeKeywordTerm,
 } from './normalization.js';
+export {
+  containsResidualPiiPattern,
+  sanitizeOutboundText,
+  type SanitizeOutboundTextOptions,
+} from './outboundSanitizer.js';
 export { evaluateDeterministicScore } from './scoring.js';
+export {
+  SEMANTIC_SYSTEM_PROMPT,
+  buildSemanticMatchPrompt,
+  toSemanticGatewayRequest,
+  type BuildSemanticPromptOptions,
+  type BuiltSemanticMatchPrompt,
+} from './semanticPrompt.js';
+export {
+  ESTIMATED_BYTES_PER_TOKEN,
+  ESTIMATED_INPUT_TOKEN_BUDGET,
+  ESTIMATED_PROMPT_BYTE_TARGET,
+  HARD_MAX_OPP_PACKET_BYTES,
+  HARD_MAX_PROFILE_PACKET_BYTES,
+  HARD_MAX_REQUEST_BODY_BYTES,
+  MAX_CATALOG_ENTRIES_TOTAL,
+  MAX_FABRICATED_CITATIONS_ABSOLUTE,
+  MAX_FABRICATED_CITATIONS_RATIO,
+  MAX_OPPORTUNITY_CATALOG_ENTRIES,
+  MAX_OPPORTUNITY_DESC_ENTRIES,
+  MAX_OPPORTUNITY_SKILLS_ENTRIES,
+  MAX_PROFILE_SKILLS_ENTRIES,
+  MIN_PROFILE_WIRE_HEADROOM_BYTES,
+  MIN_RESERVED_CATALOG_BYTES,
+  SEMANTIC_MATCH_RESPONSE_JSON_SCHEMA,
+  SEMANTIC_MAX_OUTPUT_TOKENS,
+  SEMANTIC_PROMPT_VERSION,
+  parseSemanticModelOutput,
+  proseEligibilityStatusSchema,
+  semanticMatchModelOutputSchema,
+  skillEvidenceAssessmentSchema,
+  type AllowedOpportunitySkillInfo,
+  type CatalogTruncationSummary,
+  type DeterministicContextSummary,
+  type GroundedEvidenceCatalog,
+  type OpportunityEvidenceCategory,
+  type OpportunityEvidenceEntry,
+  type ProfileEvidenceCategory,
+  type ProfileEvidenceEntry,
+  type ProseEligibilityStatus,
+  type SemanticAlignmentOutput,
+  type SemanticCatalogBuildInput,
+  type SemanticMatchModelOutput,
+  type SemanticRequestBudgetReport,
+  type SkillEvidenceAssessment,
+  type VerificationAccounting,
+  type VerifiedCitationRef,
+  type VerifiedSemanticComponent,
+  type VerifiedSemanticEligibility,
+  type VerifiedSemanticEvaluation,
+  type VerifiedSemanticEvidenceLink,
+  type VerifiedSemanticStatement,
+  type VerifiedSkillEvidenceSignal,
+} from './semanticTypes.js';
+export { verifySemanticOutput } from './semanticVerifier.js';
 export {
   DETERMINISTIC_COMPONENT_WEIGHTS,
   DETERMINISTIC_SCORING_VERSION,
