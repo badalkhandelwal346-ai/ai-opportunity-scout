@@ -1,6 +1,19 @@
 export { evaluateDeterministicMatch } from './deterministicEngine.js';
 export { evaluateEligibility } from './eligibility.js';
 export {
+  HYBRID_COMPONENT_WEIGHTS,
+  HYBRID_SCORING_VERSION,
+  evaluateHybridMatch,
+  type AiFailureMode,
+  type HybridAiEvaluationStatus,
+  type HybridComponentScoresPayload,
+  type HybridFallbackMetadata,
+  type HybridMatchInput,
+  type HybridMatchResult,
+  type HybridSemanticComponentScores,
+  type NemotronGatewayLike,
+} from './hybridEngine.js';
+export {
   buildEvidenceCatalog,
   measurePacketBytes,
   toPromptCatalogItem,
@@ -74,7 +87,10 @@ export {
   type VerifiedSemanticStatement,
   type VerifiedSkillEvidenceSignal,
 } from './semanticTypes.js';
-export { verifySemanticOutput } from './semanticVerifier.js';
+export {
+  inspectSemanticCatalogEligibility,
+  verifySemanticOutput,
+} from './semanticVerifier.js';
 export {
   DETERMINISTIC_COMPONENT_WEIGHTS,
   DETERMINISTIC_SCORING_VERSION,

@@ -105,6 +105,29 @@ function isWeaknessOppAllowed(entry: OpportunityEvidenceEntry): boolean {
   );
 }
 
+/**
+ * Inspects whether either semantic alignment component has eligible evidence on both
+ * the admitted profile and opportunity sides before dispatching a gateway request.
+ */
+export function inspectSemanticCatalogEligibility(catalog: GroundedEvidenceCatalog): {
+  projectExperienceEligible: boolean;
+  domainResearchEligible: boolean;
+  anyEligible: boolean;
+} {
+  const projectExperienceEligible =
+    catalog.profileEntries.some(isProjectExperienceProfileAllowed) &&
+    catalog.opportunityEntries.some(isProjectExperienceOppAllowed);
+  const domainResearchEligible =
+    catalog.profileEntries.some(isDomainResearchProfileAllowed) &&
+    catalog.opportunityEntries.some(isDomainResearchOppAllowed);
+
+  return {
+    projectExperienceEligible,
+    domainResearchEligible,
+    anyEligible: projectExperienceEligible || domainResearchEligible,
+  };
+}
+
 function toProfileCitationRef(entry: ProfileEvidenceEntry): VerifiedCitationRef {
   return {
     id: entry.id,

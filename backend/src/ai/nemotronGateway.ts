@@ -148,7 +148,7 @@ interface ChatCompletionEnvelope {
 const RETRYABLE_5XX_STATUSES = new Set([500, 502, 503, 504]);
 
 const INVALID_MODEL_PATTERN =
-  /\bmodel\b.*(?:\bnot found\b|\bdoes not exist\b|\bunavailable\b|\bunknown model\b|\binvalid model\b|\bnot supported\b)/i;
+  /(?:\bmodel\b.*(?:\bnot found\b|\bdoes not exist\b|\bunavailable\b|\bnot supported\b)|\b(?:unknown|invalid)\s+model\b)/i;
 
 const UNSUPPORTED_PARAM_PATTERN =
   /(?:\bunsupported\b.*\b(?:parameter|field|option|reasoning_effort|response_format|json_schema|temperature|max_tokens|tools)\b|\b(?:reasoning_effort|response_format|json_schema|extra_forbidden|unrecognized field|unknown parameter)\b)/i;
@@ -507,22 +507,30 @@ async function readBoundedErrorBodySnippet(
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let totalBytes = 0;
+  let reachedEof = false;
 
   try {
     while (totalBytes < maxBytes) {
       const { done, value } = await reader.read();
-      if (done || !value) break;
+      if (done) {
+        reachedEof = true;
+        break;
+      }
+      if (!value) continue;
       const remaining = maxBytes - totalBytes;
       const slice = value.byteLength > remaining ? value.slice(0, remaining) : value;
       chunks.push(slice);
       totalBytes += slice.byteLength;
       if (value.byteLength > remaining) {
-        await reader.cancel().catch(() => undefined);
         break;
       }
     }
   } catch {
-    await reader.cancel().catch(() => undefined);
+    // Best-effort snippet collection; reader cancellation occurs in finally.
+  } finally {
+    if (!reachedEof) {
+      await reader.cancel().catch(() => undefined);
+    }
   }
 
   const combined = new Uint8Array(totalBytes);
