@@ -275,6 +275,7 @@ export function createInMemoryPrismaMock(): {
   getOpportunities: () => StoredOpportunityRecord[];
   getOpportunitySkills: () => StoredOpportunitySkillRecord[];
   getOpportunitySourceRecords: () => StoredOpportunitySourceRecord[];
+  getOpportunityMatches: () => StoredOpportunityMatchRecord[];
 } {
   let idSeq = 1;
   let lastRunCreatedAtMs = 0;
@@ -294,6 +295,12 @@ export function createInMemoryPrismaMock(): {
       code: string;
     };
     err.code = 'P2002';
+    return err;
+  };
+
+  const makeP2025 = (msg = 'Record to update not found.') => {
+    const err = new Error(msg) as Error & { code: string };
+    err.code = 'P2025';
     return err;
   };
 
@@ -1093,26 +1100,124 @@ export function createInMemoryPrismaMock(): {
     });
   };
 
+  const matchesScalarFilter = (value: unknown, filter: unknown): boolean => {
+    if (filter === undefined) return true;
+    if (filter === null || typeof filter !== 'object' || filter instanceof Date) {
+      return value === filter;
+    }
+    const obj = filter as {
+      in?: unknown[];
+      not?: unknown;
+      gte?: number | Date;
+      lte?: number | Date;
+      contains?: string;
+    };
+    if ('in' in obj && Array.isArray(obj.in)) {
+      if (!obj.in.includes(value)) return false;
+    }
+    if ('not' in obj) {
+      if (value === obj.not) return false;
+    }
+    if ('gte' in obj && obj.gte !== undefined) {
+      if (value === null || value === undefined || (value as number) < (obj.gte as number)) {
+        return false;
+      }
+    }
+    if ('lte' in obj && obj.lte !== undefined) {
+      if (value === null || value === undefined || (value as number) > (obj.lte as number)) {
+        return false;
+      }
+    }
+    if ('contains' in obj && typeof obj.contains === 'string') {
+      if (
+        typeof value !== 'string' ||
+        !value.toLowerCase().includes(obj.contains.toLowerCase())
+      ) {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  const matchesOpportunityMatchWhere = (
+    match: StoredOpportunityMatchRecord,
+    where?: Record<string, unknown>,
+  ): boolean => {
+    if (!where) return true;
+    if (where.id !== undefined && !matchesScalarFilter(match.id, where.id)) return false;
+    if (where.profileId !== undefined && !matchesScalarFilter(match.profileId, where.profileId)) {
+      return false;
+    }
+    if (
+      where.opportunityId !== undefined &&
+      !matchesScalarFilter(match.opportunityId, where.opportunityId)
+    ) {
+      return false;
+    }
+    if (
+      where.eligibilityStatus !== undefined &&
+      !matchesScalarFilter(match.eligibilityStatus, where.eligibilityStatus)
+    ) {
+      return false;
+    }
+    if (
+      where.confidence !== undefined &&
+      !matchesScalarFilter(match.confidence, where.confidence)
+    ) {
+      return false;
+    }
+    if (
+      where.overallScore !== undefined &&
+      !matchesScalarFilter(match.overallScore, where.overallScore)
+    ) {
+      return false;
+    }
+    if (where.profile && typeof where.profile === 'object') {
+      const profileWhere = where.profile as { userId?: string };
+      const ownerProfile = profiles.find((p) => p.id === match.profileId);
+      if (!ownerProfile) return false;
+      if (profileWhere.userId !== undefined && ownerProfile.userId !== profileWhere.userId) {
+        return false;
+      }
+    }
+    if (where.opportunity && typeof where.opportunity === 'object') {
+      const opp = opportunities.find((o) => o.id === match.opportunityId);
+      if (!opp || !matchesOpportunityWhere(opp, where.opportunity as Record<string, unknown>)) {
+        return false;
+      }
+    }
+    return true;
+  };
+
   const matchesOpportunityWhere = (
     opp: StoredOpportunityRecord,
     where?: Record<string, unknown>,
   ): boolean => {
     if (!where) return true;
-    if (where.id && opp.id !== where.id) return false;
-    if (where.category && opp.category !== where.category) return false;
-    if (where.countryCode && opp.countryCode !== where.countryCode) return false;
-    if (where.workMode && opp.workMode !== where.workMode) return false;
-    if (where.status && typeof where.status === 'string' && opp.status !== where.status) {
+    if (where.id !== undefined && !matchesScalarFilter(opp.id, where.id)) return false;
+    if (where.category !== undefined && !matchesScalarFilter(opp.category, where.category)) {
       return false;
     }
     if (
-      where.status &&
-      typeof where.status === 'object' &&
-      where.status !== null &&
-      'in' in where.status
+      where.countryCode !== undefined &&
+      !matchesScalarFilter(opp.countryCode, where.countryCode)
     ) {
-      const allowed = (where.status as { in: string[] }).in;
-      if (!allowed.includes(opp.status)) return false;
+      return false;
+    }
+    if (where.workMode !== undefined && !matchesScalarFilter(opp.workMode, where.workMode)) {
+      return false;
+    }
+    if (where.status !== undefined && !matchesScalarFilter(opp.status, where.status)) {
+      return false;
+    }
+    if (where.matches && typeof where.matches === 'object') {
+      const mFilter = where.matches as { some?: Record<string, unknown> };
+      if (mFilter.some) {
+        const hasMatch = opportunityMatches.some(
+          (m) => m.opportunityId === opp.id && matchesOpportunityMatchWhere(m, mFilter.some),
+        );
+        if (!hasMatch) return false;
+      }
     }
     if (
       where.applicationDeadline &&
@@ -1129,16 +1234,22 @@ export function createInMemoryPrismaMock(): {
       }
     }
     if (Array.isArray(where.OR)) {
-      const orMatched = (where.OR as Array<Record<string, { contains?: string }>>).some((clause) => {
-        if (clause.title?.contains) {
-          return opp.title.toLowerCase().includes(clause.title.contains.toLowerCase());
+      const orMatched = (where.OR as Array<Record<string, unknown>>).some((clause) => {
+        if (clause.title && typeof clause.title === 'object') {
+          const titleFilter = clause.title as { contains?: string };
+          if (titleFilter.contains) {
+            return opp.title.toLowerCase().includes(titleFilter.contains.toLowerCase());
+          }
         }
-        if (clause.organization?.contains) {
-          return (opp.organization ?? '')
-            .toLowerCase()
-            .includes(clause.organization.contains.toLowerCase());
+        if (clause.organization && typeof clause.organization === 'object') {
+          const orgFilter = clause.organization as { contains?: string };
+          if (orgFilter.contains) {
+            return (opp.organization ?? '')
+              .toLowerCase()
+              .includes(orgFilter.contains.toLowerCase());
+          }
         }
-        return false;
+        return matchesOpportunityWhere(opp, clause);
       });
       if (!orMatched) return false;
     }
@@ -1444,12 +1555,74 @@ export function createInMemoryPrismaMock(): {
     },
   };
 
+  const projectOpportunityMatch = (
+    match: StoredOpportunityMatchRecord,
+    args?: { include?: Record<string, unknown>; select?: Record<string, unknown> },
+  ): Record<string, unknown> => {
+    const base = structuredClone(match) as unknown as Record<string, unknown>;
+    if (args?.include?.opportunity) {
+      const opp = opportunities.find((o) => o.id === match.opportunityId);
+      base.opportunity = opp ? hydrateOpportunity(opp) : null;
+    }
+    if (args?.include?.profile) {
+      const prof = profiles.find((p) => p.id === match.profileId);
+      base.profile = prof ? cloneProfile(prof) : null;
+    }
+    if (args?.select) {
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(args.select)) {
+        if (v) {
+          if (k === 'opportunity') {
+            const opp = opportunities.find((o) => o.id === match.opportunityId);
+            out.opportunity = opp ? hydrateOpportunity(opp) : null;
+          } else if (k === 'profile') {
+            const prof = profiles.find((p) => p.id === match.profileId);
+            out.profile = prof ? cloneProfile(prof) : null;
+          } else if (k in base) {
+            out[k] = base[k];
+          }
+        }
+      }
+      return out;
+    }
+    return base;
+  };
+
+  const sortOpportunityMatches = (
+    rows: StoredOpportunityMatchRecord[],
+    orderBy?: Array<Record<string, 'asc' | 'desc'>> | Record<string, 'asc' | 'desc'>,
+  ): StoredOpportunityMatchRecord[] => {
+    const list = Array.isArray(orderBy) ? orderBy : orderBy ? [orderBy] : [];
+    if (list.length === 0) return rows;
+    return [...rows].sort((a, b) => {
+      for (const item of list) {
+        for (const [key, dir] of Object.entries(item)) {
+          const factor = dir === 'desc' ? -1 : 1;
+          const av = a[key as keyof StoredOpportunityMatchRecord];
+          const bv = b[key as keyof StoredOpportunityMatchRecord];
+          if (av instanceof Date && bv instanceof Date) {
+            if (av.getTime() !== bv.getTime()) {
+              return (av.getTime() - bv.getTime()) * factor;
+            }
+          } else if (typeof av === 'number' && typeof bv === 'number') {
+            if (av !== bv) return (av - bv) * factor;
+          } else if (String(av ?? '') !== String(bv ?? '')) {
+            return String(av ?? '').localeCompare(String(bv ?? '')) * factor;
+          }
+        }
+      }
+      return 0;
+    });
+  };
+
   const opportunityMatchDelegate = {
     async findUnique(args: {
       where: {
         id?: string;
         profileId_opportunityId?: { profileId: string; opportunityId: string };
       };
+      include?: Record<string, unknown>;
+      select?: Record<string, unknown>;
     }) {
       const match = opportunityMatches.find((m) =>
         args.where.id !== undefined
@@ -1459,9 +1632,34 @@ export function createInMemoryPrismaMock(): {
               m.opportunityId === args.where.profileId_opportunityId.opportunityId
             : false,
       );
-      return match ? structuredClone(match) : null;
+      return match ? projectOpportunityMatch(match, args) : null;
     },
-    async create(args: { data: Record<string, unknown> }) {
+    async findMany(args?: {
+      where?: Record<string, unknown>;
+      orderBy?: Array<Record<string, 'asc' | 'desc'>> | Record<string, 'asc' | 'desc'>;
+      skip?: number;
+      take?: number;
+      include?: Record<string, unknown>;
+      select?: Record<string, unknown>;
+    }) {
+      const filtered = sortOpportunityMatches(
+        opportunityMatches.filter((m) => matchesOpportunityMatchWhere(m, args?.where)),
+        args?.orderBy,
+      );
+      const skip = args?.skip ?? 0;
+      const take = args?.take ?? filtered.length;
+      return filtered
+        .slice(skip, skip + take)
+        .map((m) => projectOpportunityMatch(m, args));
+    },
+    async count(args?: { where?: Record<string, unknown> }) {
+      return opportunityMatches.filter((m) => matchesOpportunityMatchWhere(m, args?.where)).length;
+    },
+    async create(args: {
+      data: Record<string, unknown>;
+      include?: Record<string, unknown>;
+      select?: Record<string, unknown>;
+    }) {
       const profileId = String(args.data.profileId);
       const opportunityId = String(args.data.opportunityId);
       if (
@@ -1498,7 +1696,103 @@ export function createInMemoryPrismaMock(): {
         updatedAt: now,
       };
       opportunityMatches.push(record);
-      return structuredClone(record);
+      return projectOpportunityMatch(record, args);
+    },
+    async update(args: {
+      where: {
+        id?: string;
+        profileId_opportunityId?: { profileId: string; opportunityId: string };
+      };
+      data: Record<string, unknown>;
+      include?: Record<string, unknown>;
+      select?: Record<string, unknown>;
+    }) {
+      const target = opportunityMatches.find((m) =>
+        args.where.id !== undefined
+          ? m.id === args.where.id
+          : args.where.profileId_opportunityId
+            ? m.profileId === args.where.profileId_opportunityId.profileId &&
+              m.opportunityId === args.where.profileId_opportunityId.opportunityId
+            : false,
+      );
+      if (!target) {
+        throw makeP2025('OpportunityMatch record not found.');
+      }
+
+      const scalarFields = [
+        'eligibilityStatus',
+        'overallScore',
+        'confidence',
+        'evidenceCoverage',
+        'matchingSkills',
+        'missingSkills',
+        'strengths',
+        'weaknesses',
+        'explanation',
+        'scoringVersion',
+        'promptVersion',
+        'modelId',
+        'profileDigest',
+        'opportunityDigest',
+        'computedAt',
+      ] as const;
+
+      for (const field of scalarFields) {
+        if (field in args.data && args.data[field] !== undefined) {
+          (target as unknown as Record<string, unknown>)[field] = structuredClone(args.data[field]);
+        }
+      }
+      if ('eligibilityChecks' in args.data) {
+        target.eligibilityChecks = normalizeDbJson(args.data.eligibilityChecks);
+      }
+      if ('componentScores' in args.data) {
+        target.componentScores = normalizeDbJson(args.data.componentScores);
+      }
+      if ('verifiedEvidence' in args.data) {
+        target.verifiedEvidence = normalizeDbJson(args.data.verifiedEvidence);
+      }
+      target.updatedAt = new Date();
+      return projectOpportunityMatch(target, args);
+    },
+    async upsert(args: {
+      where: { profileId_opportunityId: { profileId: string; opportunityId: string } };
+      create: Record<string, unknown>;
+      update: Record<string, unknown>;
+      include?: Record<string, unknown>;
+      select?: Record<string, unknown>;
+    }) {
+      const existing = opportunityMatches.find(
+        (m) =>
+          m.profileId === args.where.profileId_opportunityId.profileId &&
+          m.opportunityId === args.where.profileId_opportunityId.opportunityId,
+      );
+      if (existing) {
+        return opportunityMatchDelegate.update({
+          where: { profileId_opportunityId: args.where.profileId_opportunityId },
+          data: args.update,
+          include: args.include,
+          select: args.select,
+        });
+      }
+      return opportunityMatchDelegate.create({
+        data: {
+          profileId: args.where.profileId_opportunityId.profileId,
+          opportunityId: args.where.profileId_opportunityId.opportunityId,
+          ...args.create,
+        },
+        include: args.include,
+        select: args.select,
+      });
+    },
+    async deleteMany(args?: { where?: Record<string, unknown> }) {
+      let count = 0;
+      for (let i = opportunityMatches.length - 1; i >= 0; i -= 1) {
+        if (matchesOpportunityMatchWhere(opportunityMatches[i]!, args?.where)) {
+          opportunityMatches.splice(i, 1);
+          count += 1;
+        }
+      }
+      return { count };
     },
   };
 
@@ -1576,5 +1870,6 @@ export function createInMemoryPrismaMock(): {
     getOpportunities: () => opportunities.map((o) => structuredClone(o)),
     getOpportunitySkills: () => opportunitySkills.map((s) => structuredClone(s)),
     getOpportunitySourceRecords: () => opportunitySourceRecords.map((sr) => structuredClone(sr)),
+    getOpportunityMatches: () => opportunityMatches.map((m) => structuredClone(m)),
   };
 }

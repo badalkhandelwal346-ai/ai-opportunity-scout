@@ -25,8 +25,10 @@ import { createErrorHandler, notFoundHandler } from './middleware/error.middlewa
 import { createRequestContextMiddleware } from './middleware/requestContext.middleware.js';
 import { createAuthRouter } from './routes/auth.routes.js';
 import { createIngestionAdminRouter } from './routes/ingestionAdmin.routes.js';
+import { createMatchRouter } from './routes/match.routes.js';
 import { createProfileRouter } from './routes/profile.routes.js';
 import type { AuthServiceLike } from './services/auth.service.js';
+import type { MatchServiceLike } from './services/match.service.js';
 import { serializeSafeError } from './utils/redaction.js';
 
 export interface CreateAppOptions {
@@ -41,6 +43,7 @@ export interface CreateAppOptions {
   ingestionObservabilityService?: IngestionObservabilityServiceLike;
   ingestionRunService?: IngestionRunServiceLike;
   ingestionOrchestrator?: SourceIngestionOrchestrator;
+  matchService?: MatchServiceLike;
   jwtSecret?: string;
   jwtExpiresIn?: string;
   cookieName?: string;
@@ -48,6 +51,8 @@ export interface CreateAppOptions {
   registerRateLimiter?: RequestHandler;
   loginRateLimiter?: RequestHandler;
   cvUploadRateLimiter?: RequestHandler;
+  matchRecomputeRateLimiter?: RequestHandler;
+  matchBatchRecomputeRateLimiter?: RequestHandler;
   adminRetryRateLimiter?: RequestHandler;
   shutdownCoordinator?: ShutdownCoordinator;
   logger?: StructuredLogger;
@@ -295,6 +300,19 @@ export function createApp(options: CreateAppOptions = {}): Express {
       retryRateLimiter: options.adminRetryRateLimiter,
       shutdownCoordinator: options.shutdownCoordinator,
       logger,
+    }),
+  );
+
+  app.use(
+    '/api/v1/matches',
+    createMatchRouter({
+      db: options.db,
+      matchService: options.matchService,
+      jwtSecret: options.jwtSecret,
+      cookieName: options.cookieName,
+      recomputeRateLimiter: options.matchRecomputeRateLimiter,
+      batchRecomputeRateLimiter: options.matchBatchRecomputeRateLimiter,
+      shutdownCoordinator: options.shutdownCoordinator,
     }),
   );
 
