@@ -32,9 +32,13 @@ model Profile {
   createdAt           DateTime                        @default(now())
   updatedAt           DateTime                        @updatedAt
 
-  preference          ProfilePreference?
-  opportunityMatches  OpportunityMatch[]
-  educations          Education[]
+  preference             ProfilePreference?
+  opportunityMatches     OpportunityMatch[]
+  matchFanoutRequests    MatchFanoutRequest[]
+  matchRecalculationJobs MatchRecalculationJob[]
+  suppressionResetEvents MatchSuppressionResetEvent[]
+  fallbackSuppressions   MatchFallbackSuppression[]
+  educations             Education[]
   skills              Skill[]
   projects            Project[]
   experiences         Experience[]
@@ -295,6 +299,56 @@ enum MatchConfidence {
   LOW
 }
 
+enum MatchAiEvaluationStatus {
+  EVALUATED
+  SKIPPED_INELIGIBLE
+  FALLBACK_DETERMINISTIC
+}
+
+enum MatchFanoutTargetType {
+  PROFILE
+  OPPORTUNITY
+}
+
+enum MatchFanoutStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum MatchRecalculationJobStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+enum MatchCancellationReason {
+  OBSOLETE_CANCELLED
+  MANUAL_CANCELLED
+  OPPORTUNITY_INELIGIBLE_CANCELLED
+}
+
+enum MatchSuppressionResetScope {
+  GLOBAL
+  PAIR
+  CONFIG
+}
+
+enum AiProviderCircuitState {
+  CLOSED
+  OPEN
+  HALF_OPEN
+}
+
+enum AiRequestPriorityClass {
+  INTERACTIVE
+  BACKGROUND
+}
+
 model SourceDefinition {
   id                  String                   @id @default(cuid())
   sourceKey           String                   @unique
@@ -378,9 +432,13 @@ model Opportunity {
   createdAt               DateTime                 @default(now())
   updatedAt               DateTime                 @updatedAt
 
-  skills                  OpportunitySkill[]
-  sourceRecords           OpportunitySourceRecord[]
-  matches                 OpportunityMatch[]
+  skills                 OpportunitySkill[]
+  sourceRecords          OpportunitySourceRecord[]
+  matches                OpportunityMatch[]
+  matchFanoutRequests    MatchFanoutRequest[]
+  matchRecalculationJobs MatchRecalculationJob[]
+  suppressionResetEvents MatchSuppressionResetEvent[]
+  fallbackSuppressions   MatchFallbackSuppression[]
 
   @@index([canonicalApplicationUrl])
   @@index([status, category])
@@ -447,14 +505,16 @@ model OpportunityMatch {
   weaknesses        String[]               @default([])
   explanation       String
   verifiedEvidence  Json
-  scoringVersion    String
-  promptVersion     String?
-  modelId           String?
-  profileDigest     String
-  opportunityDigest String
-  computedAt        DateTime               @default(now())
-  createdAt         DateTime               @default(now())
-  updatedAt         DateTime               @updatedAt
+  scoringVersion        String
+  promptVersion         String?
+  modelId               String?
+  matchingConfigVersion String                  @default("m4.2.3-hybrid-v1|m4.2.3-prompt-v1")
+  aiEvaluationStatus    MatchAiEvaluationStatus @default(EVALUATED)
+  profileDigest         String
+  opportunityDigest     String
+  computedAt            DateTime                @default(now())
+  createdAt             DateTime                @default(now())
+  updatedAt             DateTime                @updatedAt
 
   profile           Profile                @relation(fields: [profileId], references: [id], onDelete: Cascade)
   opportunity       Opportunity            @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
@@ -463,4 +523,162 @@ model OpportunityMatch {
   @@index([profileId, eligibilityStatus, overallScore])
   @@index([profileId, computedAt])
   @@index([opportunityId])
+  @@index([profileId, opportunityId, matchingConfigVersion, aiEvaluationStatus], map: "OpportunityMatch_pair_config_status_idx")
+}
+
+model MatchFanoutRequest {
+  id                    String                @id @default(cuid())
+  targetType            MatchFanoutTargetType
+  profileId             String?
+  opportunityId         String?
+  targetDigest          String
+  matchingConfigVersion String                @default("m4.2.3-hybrid-v1|m4.2.3-prompt-v1")
+  generation            BigInt                @default(1)
+  cursorId              String?
+  status                MatchFanoutStatus     @default(PENDING)
+  triggerReason         String
+  retryCount            Int                   @default(0)
+  workerId              String?
+  leaseToken            String?
+  leaseExpiresAt        DateTime?
+  availableAt           DateTime              @default(now())
+  errorCode             String?
+  errorSummary          String?
+  finishedAt            DateTime?
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
+
+  profile     Profile?     @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  opportunity Opportunity? @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+
+  @@index([status, availableAt])
+  @@index([profileId, status])
+  @@index([opportunityId, status])
+  @@index([status, leaseExpiresAt])
+}
+
+model MatchRecalculationJob {
+  id                        String                      @id @default(cuid())
+  profileId                 String
+  opportunityId             String
+  matchingConfigVersion     String                      @default("m4.2.3-hybrid-v1|m4.2.3-prompt-v1")
+  targetProfileDigest       String?
+  targetOpportunityDigest   String?
+  snapshotProfileDigest     String?
+  snapshotOpportunityDigest String?
+  baselineEpoch             BigInt?
+  triggerGeneration         BigInt                      @default(1)
+  priority                  Int                         @default(0)
+  status                    MatchRecalculationJobStatus @default(QUEUED)
+  outcomeCode               String?
+  failureCode               String?
+  errorSummary              String?
+  attemptCount              Int                         @default(0)
+  staleDeferralCount        Int                         @default(0)
+  cancelRequested           Boolean                     @default(false)
+  cancellationReason        MatchCancellationReason?
+  workerId                  String?
+  leaseToken                String?
+  lastHeartbeatAt           DateTime?
+  leaseExpiresAt            DateTime?
+  availableAt               DateTime                    @default(now())
+  startedAt                 DateTime?
+  finishedAt                DateTime?
+  createdAt                 DateTime                    @default(now())
+  updatedAt                 DateTime                    @updatedAt
+
+  profile     Profile     @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  opportunity Opportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+
+  @@index([status, priority, availableAt])
+  @@index([status, leaseExpiresAt])
+  @@index([profileId, opportunityId, status])
+}
+
+model MatchSuppressionState {
+  key          String   @id
+  currentEpoch BigInt   @default(0)
+  updatedAt    DateTime @updatedAt
+}
+
+model MatchSuppressionResetEvent {
+  id                          String                     @id @default(cuid())
+  scope                       MatchSuppressionResetScope
+  profileId                   String?
+  opportunityId               String?
+  targetProfileIdSnapshot     String?
+  targetOpportunityIdSnapshot String?
+  matchingConfigVersion       String?
+  epoch                       BigInt                     @unique
+  reason                      String
+  triggeredByUserId           String?
+  triggeredByEmailSnapshot  String?
+  createdAt                   DateTime                   @default(now())
+
+  profile     Profile?     @relation(fields: [profileId], references: [id], onDelete: SetNull)
+  opportunity Opportunity? @relation(fields: [opportunityId], references: [id], onDelete: SetNull)
+
+  @@index([scope, epoch])
+  @@index([profileId, opportunityId, epoch])
+  @@index([matchingConfigVersion, epoch])
+}
+
+model MatchFallbackSuppression {
+  id                    String   @id @default(cuid())
+  profileId             String
+  opportunityId         String
+  profileDigest         String
+  opportunityDigest     String
+  matchingConfigVersion String   @default("m4.2.3-hybrid-v1|m4.2.3-prompt-v1")
+  baselineEpoch         BigInt
+  observedCommitEpoch   BigInt
+  reasonCode            String
+  jobId                 String?
+  suppressUntil         DateTime
+  createdAt             DateTime @default(now())
+
+  profile     Profile     @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  opportunity Opportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+
+  @@index([profileId, opportunityId, profileDigest, opportunityDigest, matchingConfigVersion, suppressUntil], map: "MatchFallbackSuppression_pair_lookup_idx")
+  @@index([baselineEpoch])
+}
+
+model AiProviderBudgetState {
+  providerKey              String                 @id
+  circuitState             AiProviderCircuitState @default(CLOSED)
+  circuitEpoch             BigInt                 @default(1)
+  maxConcurrent            Int                    @default(4)
+  interactiveReservedSlice Int                    @default(1)
+  rpmLimit                 Int                    @default(40)
+  tpmLimit                 Int                    @default(120000)
+  windowStartedAt          DateTime               @default(now())
+  windowRequestCount       Int                    @default(0)
+  windowTokenCount         Int                    @default(0)
+  consecutiveFailures      Int                    @default(0)
+  consecutive429s          Int                    @default(0)
+  openUntil                DateTime?
+  halfOpenProbeInFlight    Boolean                @default(false)
+  halfOpenProbeLeaseId     String?
+  updatedAt                DateTime               @updatedAt
+
+  leases AiProviderRequestLease[]
+}
+
+model AiProviderRequestLease {
+  id              String                 @id @default(cuid())
+  providerKey     String
+  leaseToken      String                 @unique
+  priorityClass   AiRequestPriorityClass
+  circuitEpoch    BigInt
+  isHalfOpenProbe Boolean                @default(false)
+  estimatedTokens Int                    @default(0)
+  ownerId         String
+  expiresAt       DateTime
+  createdAt       DateTime               @default(now())
+
+  budgetState AiProviderBudgetState @relation(fields: [providerKey], references: [providerKey], onDelete: Cascade)
+
+  @@index([providerKey, expiresAt])
+  @@index([providerKey, priorityClass, expiresAt])
 }

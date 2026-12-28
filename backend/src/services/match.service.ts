@@ -1,4 +1,9 @@
 import { prisma } from '../config/prisma.js';
+import { defaultNemotronGateway } from '../ai/nemotronGateway.js';
+import {
+  createCoordinatedNemotronGateway,
+  type ProviderBudgetCoordinator,
+} from '../ai/providerBudgetCoordinator.js';
 import {
   defaultApiLogger,
   getCurrentRequestId,
@@ -13,6 +18,10 @@ import type {
   OpportunityStatus,
   OpportunityWorkMode,
 } from '../generated/prisma/enums.js';
+import {
+  DEFAULT_MATCHING_CONFIG_VERSION,
+  buildMatchingPairAdvisoryLock,
+} from '../matching/dbTransaction.js';
 import {
   DETERMINISTIC_SCORING_VERSION,
   HYBRID_SCORING_VERSION,
@@ -32,6 +41,13 @@ import {
   type VerifiedSemanticEvidenceLink,
 } from '../matching/index.js';
 import {
+  buildOpportunityMatchWritePayload,
+  isExistingMatchProtectedFromFallbackOverwrite,
+  lockMatchingPairParentsAndMatchInTx,
+  lockOpportunityMatchRowForUpdateInTx,
+  type PersistedMatchVerifiedEvidence,
+} from '../matching/matchPersistenceHelper.js';
+import {
   AppError,
   BadRequestError,
   ConflictError,
@@ -50,10 +66,7 @@ import {
   type RecomputeBatchMatchesBody,
   type RecomputeMatchBody,
 } from '../validators/match.validator.js';
-import {
-  acquireTransactionAdvisoryLocks,
-  deriveAdvisoryLockPair,
-} from './opportunity.service.js';
+import { acquireTransactionAdvisoryLocks } from './opportunity.service.js';
 import { PROFILE_INCLUDE } from './profile.service.js';
 
 const NEON_TRANSACTION_OPTIONS = {
@@ -91,14 +104,7 @@ export type MatchStaleReason =
   | 'MODEL_CHANGED'
   | 'AI_FALLBACK_PENDING';
 
-export interface PersistedMatchVerifiedEvidence {
-  version: 1;
-  deterministic: VerifiedMatchEvidenceItem[];
-  semanticLinks: VerifiedSemanticEvidenceLink[];
-  semanticEvaluation: VerifiedSemanticEvaluation | null;
-  aiEvaluationStatus: HybridAiEvaluationStatus;
-  aiFallback: HybridFallbackMetadata;
-}
+export type { PersistedMatchVerifiedEvidence };
 
 export interface MatchOpportunitySummaryDto {
   id: string;
@@ -196,6 +202,8 @@ export interface RecomputeDueMatchesResult {
 
 export interface MatchServiceOptions {
   gateway?: NemotronGatewayLike;
+  providerBudgetCoordinator?: ProviderBudgetCoordinator | null;
+  matchingConfigVersion?: string;
   model?: string;
   apiKey?: string;
   baseUrl?: string;
@@ -210,6 +218,8 @@ export interface MatchServiceOptions {
 export interface RecomputeMatchOptions extends Partial<RecomputeMatchBody> {
   signal?: AbortSignal;
   gateway?: NemotronGatewayLike;
+  providerBudgetCoordinator?: ProviderBudgetCoordinator | null;
+  matchingConfigVersion?: string;
   model?: string;
   apiKey?: string;
   baseUrl?: string;
@@ -220,6 +230,8 @@ export interface RecomputeMatchOptions extends Partial<RecomputeMatchBody> {
 export interface RecomputeBatchMatchesOptions extends Partial<RecomputeBatchMatchesBody> {
   signal?: AbortSignal;
   gateway?: NemotronGatewayLike;
+  providerBudgetCoordinator?: ProviderBudgetCoordinator | null;
+  matchingConfigVersion?: string;
   model?: string;
   apiKey?: string;
   baseUrl?: string;
@@ -306,32 +318,6 @@ function resolveEvaluationNow(
       ? explicitNow()
       : (explicitNow ?? (serviceNow ? serviceNow() : new Date()));
   return assertValidClock(candidate);
-}
-
-function toPrismaJsonValue(payload: unknown): Prisma.InputJsonValue {
-  return JSON.parse(JSON.stringify(payload)) as Prisma.InputJsonValue;
-}
-
-function toNullablePrismaJsonValue(
-  payload: unknown,
-): Prisma.InputJsonValue | typeof Prisma.DbNull {
-  if (payload === null || payload === undefined) {
-    return Prisma.DbNull;
-  }
-  return toPrismaJsonValue(payload);
-}
-
-function serializePersistedVerifiedEvidence(
-  result: HybridMatchResult,
-): PersistedMatchVerifiedEvidence {
-  return {
-    version: 1,
-    deterministic: result.verifiedEvidence,
-    semanticLinks: result.verifiedSemanticEvidence,
-    semanticEvaluation: result.semanticEvaluation,
-    aiEvaluationStatus: result.aiEvaluationStatus,
-    aiFallback: result.aiFallback,
-  };
 }
 
 function deserializePersistedVerifiedEvidence(
@@ -600,18 +586,30 @@ async function persistEvaluatedMatchTransaction(
     opportunityId: string;
     expectedProfileDigest: string;
     expectedOpportunityDigest: string;
+    matchingConfigVersion: string;
     result: HybridMatchResult;
     computedAt: Date;
   },
-): Promise<PersistedMatchWithOpportunity> {
-  const lockPairs = [
-    deriveAdvisoryLockPair(`opportunity-match:${input.profileId}\0${input.opportunityId}`),
-  ];
+): Promise<{
+  row: PersistedMatchWithOpportunity;
+  preservedExistingCurrent: boolean;
+}> {
+  const lockPairs = [buildMatchingPairAdvisoryLock(input.profileId, input.opportunityId)];
 
   for (let p2002Attempt = 0; p2002Attempt < 2; p2002Attempt += 1) {
     try {
       return await db.$transaction(async (tx) => {
+        // Shared M4.3 / J6 / J9 serialization contract:
+        // 1. Pair advisory lock -> 2. Profile FOR NO KEY UPDATE -> 3. Opportunity FOR NO KEY UPDATE
+        // -> 4. OpportunityMatch FOR UPDATE.
         await acquireTransactionAdvisoryLocks(tx, lockPairs);
+
+        const { dbNowMs } = await lockMatchingPairParentsAndMatchInTx(
+          tx,
+          input.profileId,
+          input.opportunityId,
+          input.computedAt,
+        );
 
         const [freshProfile, freshOpportunity] = await Promise.all([
           tx.profile.findUnique({
@@ -647,6 +645,54 @@ async function persistEvaluatedMatchTransaction(
           throw new MatchStaleInputConflictError();
         }
 
+        // Resolve idle QUEUED background jobs cleanly before locking OpportunityMatch (Tier 4 -> Tier 5)
+        // when committing an authoritative CURRENT evaluation; never touch RUNNING leases.
+        if (input.result.aiEvaluationStatus !== 'FALLBACK_DETERMINISTIC') {
+          await tx.$executeRaw`
+            UPDATE "MatchRecalculationJob"
+            SET
+              "status" = 'SUCCEEDED'::"MatchRecalculationJobStatus",
+              "outcomeCode" = 'COMPLETED_BY_CONCURRENT_CURRENT_MATCH',
+              "finishedAt" = clock_timestamp(),
+              "updatedAt" = clock_timestamp()
+            WHERE "profileId" = ${freshProfile.id}
+              AND "opportunityId" = ${freshOpportunity.id}
+              AND "status" = 'QUEUED'::"MatchRecalculationJobStatus"
+          `;
+        }
+
+        await lockOpportunityMatchRowForUpdateInTx(tx, freshProfile.id, freshOpportunity.id);
+
+        const existing = await tx.opportunityMatch.findUnique({
+          where: {
+            profileId_opportunityId: {
+              profileId: freshProfile.id,
+              opportunityId: freshOpportunity.id,
+            },
+          },
+          include: MATCH_INCLUDE,
+        });
+
+        // M4.4 shared non-overwrite invariant: interactive fallback must never overwrite an
+        // existing authoritative CURRENT hybrid or INELIGIBLE match for the locked inputs.
+        if (
+          existing &&
+          input.result.aiEvaluationStatus === 'FALLBACK_DETERMINISTIC' &&
+          isExistingMatchProtectedFromFallbackOverwrite({
+            existing,
+            freshProfileDigest,
+            freshOpportunityDigest,
+            matchingConfigVersion: input.matchingConfigVersion,
+            opportunityApplicationDeadline: freshOpportunity.applicationDeadline,
+            referenceClockMs: dbNowMs,
+          })
+        ) {
+          return {
+            row: existing,
+            preservedExistingCurrent: true,
+          };
+        }
+
         if (freshProfile.contentDigest !== freshProfileDigest) {
           await tx.profile.update({
             where: { id: freshProfile.id },
@@ -661,47 +707,24 @@ async function persistEvaluatedMatchTransaction(
           });
         }
 
-        const serializedEvidence = serializePersistedVerifiedEvidence(input.result);
-        const writePayload = {
-          eligibilityStatus: input.result.eligibilityStatus,
-          eligibilityChecks: toPrismaJsonValue(input.result.eligibilityChecks),
-          overallScore: input.result.overallScore,
-          componentScores: toNullablePrismaJsonValue(input.result.componentScores),
-          confidence: input.result.confidence,
-          evidenceCoverage: input.result.evidenceCoverage,
-          matchingSkills: [...input.result.matchingSkills],
-          missingSkills: [...input.result.missingSkills],
-          strengths: [...input.result.strengths],
-          weaknesses: [...input.result.weaknesses],
-          explanation: input.result.explanation,
-          verifiedEvidence: toPrismaJsonValue(serializedEvidence),
-          scoringVersion: input.result.scoringVersion,
-          promptVersion: input.result.promptVersion,
-          modelId: input.result.modelId,
+        const writePayload = buildOpportunityMatchWritePayload({
+          result: input.result,
           profileDigest: freshProfileDigest,
           opportunityDigest: freshOpportunityDigest,
+          matchingConfigVersion: input.matchingConfigVersion,
           computedAt: input.computedAt,
-        };
-
-        const existing = await tx.opportunityMatch.findUnique({
-          where: {
-            profileId_opportunityId: {
-              profileId: freshProfile.id,
-              opportunityId: freshOpportunity.id,
-            },
-          },
-          select: { id: true },
         });
 
         if (existing) {
-          return tx.opportunityMatch.update({
+          const updated = await tx.opportunityMatch.update({
             where: { id: existing.id },
             data: writePayload,
             include: MATCH_INCLUDE,
           });
+          return { row: updated, preservedExistingCurrent: false };
         }
 
-        return tx.opportunityMatch.create({
+        const created = await tx.opportunityMatch.create({
           data: {
             profileId: freshProfile.id,
             opportunityId: freshOpportunity.id,
@@ -709,6 +732,7 @@ async function persistEvaluatedMatchTransaction(
           },
           include: MATCH_INCLUDE,
         });
+        return { row: created, preservedExistingCurrent: false };
       }, NEON_TRANSACTION_OPTIONS);
     } catch (error) {
       if (isPrismaUniqueConstraintError(error) && p2002Attempt === 0) {
@@ -887,7 +911,24 @@ export async function recomputeUserMatchForOpportunity(
       DEFAULT_MAX_STALE_CONFLICT_RETRIES,
   );
   const effectiveModel = rawOptions.model ?? serviceOptions.model;
-  const effectiveGateway = rawOptions.gateway ?? serviceOptions.gateway;
+  const rawGateway = rawOptions.gateway ?? serviceOptions.gateway;
+  const effectiveCoordinator =
+    rawOptions.providerBudgetCoordinator !== undefined
+      ? rawOptions.providerBudgetCoordinator
+      : serviceOptions.providerBudgetCoordinator;
+  const effectiveGateway = effectiveCoordinator
+    ? createCoordinatedNemotronGateway({
+        coordinator: effectiveCoordinator,
+        baseGateway: rawGateway ?? defaultNemotronGateway,
+        priorityClass: 'INTERACTIVE',
+        ownerId: `interactive:${ownerId}`,
+        logger,
+      })
+    : rawGateway;
+  const matchingConfigVersion =
+    rawOptions.matchingConfigVersion ??
+    serviceOptions.matchingConfigVersion ??
+    DEFAULT_MATCHING_CONFIG_VERSION;
   const effectiveApiKey = rawOptions.apiKey ?? serviceOptions.apiKey;
   const effectiveBaseUrl = rawOptions.baseUrl ?? serviceOptions.baseUrl;
   const activeModelId = resolveConfiguredModelId(effectiveModel);
@@ -969,12 +1010,13 @@ export async function recomputeUserMatchForOpportunity(
         opportunityId: opportunity.id,
         expectedProfileDigest: snapshotProfileDigest,
         expectedOpportunityDigest: snapshotOpportunityDigest,
+        matchingConfigVersion,
         result,
         computedAt: evalNow,
       });
 
       const dto = toOpportunityMatchDto(
-        persisted,
+        persisted.row,
         snapshotProfileDigest,
         activeModelId,
         evalNow,
@@ -986,6 +1028,7 @@ export async function recomputeUserMatchForOpportunity(
         profileId: profile.id,
         opportunityId: opportunity.id,
         attempt: attempt + 1,
+        preservedExistingCurrent: persisted.preservedExistingCurrent,
         eligibilityStatus: dto.eligibilityStatus,
         overallScore: dto.overallScore,
         scoringVersion: dto.scoringVersion,
@@ -994,8 +1037,8 @@ export async function recomputeUserMatchForOpportunity(
       });
 
       return {
-        recomputed: true,
-        cacheHit: false,
+        recomputed: !persisted.preservedExistingCurrent,
+        cacheHit: persisted.preservedExistingCurrent,
         match: dto,
       };
     } catch (error) {
@@ -1217,6 +1260,8 @@ export async function recomputeDueMatchesForUser(
             aiFailureMode: parsed.aiFailureMode,
             signal,
             gateway: rawOptions.gateway,
+            providerBudgetCoordinator: rawOptions.providerBudgetCoordinator,
+            matchingConfigVersion: rawOptions.matchingConfigVersion,
             model: rawOptions.model,
             apiKey: rawOptions.apiKey,
             baseUrl: rawOptions.baseUrl,

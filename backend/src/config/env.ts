@@ -99,6 +99,22 @@ const envSchema = z.object({
     .min(5_000)
     .max(86_400_000)
     .default(900_000),
+  MATCHING_WORKER_ENABLED: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((val) => val === 'true'),
+  MATCHING_WORKER_POLL_INTERVAL_MS: z.coerce.number().int().min(500).max(86_400_000).default(10_000),
+  MATCHING_WORKER_FANOUT_CHUNK_SIZE: z.coerce.number().int().min(1).max(500).default(50),
+  MATCHING_WORKER_JOB_BATCH_LIMIT: z.coerce.number().int().min(1).max(100).default(10),
+  MATCHING_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(10).default(2),
+  MATCHING_WORKER_LEASE_DURATION_MS: z.coerce.number().int().min(1_000).max(3_600_000).default(90_000),
+  MATCHING_WORKER_HEARTBEAT_INTERVAL_MS: z.coerce.number().int().min(100).max(1_800_000).default(20_000),
+  MATCHING_WORKER_RECONCILE_INTERVAL_MS: z.coerce.number().int().min(1_000).max(86_400_000).default(300_000),
+  MATCHING_WORKER_RECONCILE_BATCH_LIMIT: z.coerce.number().int().min(1).max(500).default(50),
+  MATCHING_WORKER_SUPPRESSION_TTL_MS: z.coerce.number().int().min(1_000).max(604_800_000).default(21_600_000),
+  MATCHING_WORKER_MAX_STALE_DEFERRALS: z.coerce.number().int().min(1).max(50).default(5),
+  MATCHING_WORKER_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(20).default(3),
   SHUTDOWN_TIMEOUT_MS: z.coerce
     .number()
     .int()
@@ -125,6 +141,12 @@ const envSchema = z.object({
   {
     message: 'INGESTION_HEARTBEAT_INTERVAL_MS must be strictly less than INGESTION_LEASE_DURATION_MS',
     path: ['INGESTION_HEARTBEAT_INTERVAL_MS'],
+  },
+).refine(
+  (env) => env.MATCHING_WORKER_HEARTBEAT_INTERVAL_MS < env.MATCHING_WORKER_LEASE_DURATION_MS,
+  {
+    message: 'MATCHING_WORKER_HEARTBEAT_INTERVAL_MS must be strictly less than MATCHING_WORKER_LEASE_DURATION_MS',
+    path: ['MATCHING_WORKER_HEARTBEAT_INTERVAL_MS'],
   },
 ).superRefine((env, ctx) => {
   const isProduction = env.NODE_ENV === 'production';

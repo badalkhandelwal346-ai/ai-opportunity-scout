@@ -7,6 +7,7 @@ import type {
   ExtractedProfileInput,
   UpdateProfileInput,
 } from '../validators/profile.validator.js';
+import { enqueueProfileFanoutInTx } from './matchFanout.service.js';
 import {
   extractProfileFromCvText,
   type ExtractProfileOptions,
@@ -160,23 +161,32 @@ function assertUserId(userId: string): string {
 async function syncPersistedProfileDigestInTransaction(
   tx: Prisma.TransactionClient,
   persisted: Prisma.ProfileGetPayload<{ include: typeof PROFILE_INCLUDE }>,
+  triggerReason = 'PROFILE_UPDATED',
 ) {
   const nextDigest = computeProfileContentDigest(persisted);
   if (persisted.contentDigest === nextDigest) {
     return persisted;
   }
 
-  return tx.profile.update({
+  const updated = await tx.profile.update({
     where: { id: persisted.id },
     data: { contentDigest: nextDigest },
     include: PROFILE_INCLUDE,
   });
+
+  await enqueueProfileFanoutInTx(tx, {
+    profileId: updated.id,
+    targetDigest: nextDigest,
+    triggerReason,
+  });
+
+  return updated;
 }
 
 /**
  * Recomputes and updates `Profile.contentDigest` inside an active Prisma transaction using
- * the freshly persisted profile and matching-relevant relations (including `ProfilePreference`).
- * Future preference mutations must call this helper within the same transaction before commit.
+ * the freshly persisted profile and matching-relevant relations (including `ProfilePreference`),
+ * and enqueues/advances a coalesced `PROFILE`-targeted fanout request when the digest changes.
  */
 export async function syncProfileContentDigestInTransaction(
   tx: Prisma.TransactionClient,
@@ -199,7 +209,7 @@ export async function syncProfileContentDigestInTransaction(
     );
   }
 
-  return syncPersistedProfileDigestInTransaction(tx, persisted);
+  return syncPersistedProfileDigestInTransaction(tx, persisted, 'PROFILE_PREFERENCES_UPDATED');
 }
 
 export async function saveExtractedProfile(
@@ -277,7 +287,7 @@ export async function saveExtractedProfile(
         include: PROFILE_INCLUDE,
       });
 
-      return syncPersistedProfileDigestInTransaction(tx, updated);
+      return syncPersistedProfileDigestInTransaction(tx, updated, 'PROFILE_CV_EXTRACTED');
     }
 
     const created = await tx.profile.create({
@@ -304,7 +314,7 @@ export async function saveExtractedProfile(
       include: PROFILE_INCLUDE,
     });
 
-    return syncPersistedProfileDigestInTransaction(tx, created);
+    return syncPersistedProfileDigestInTransaction(tx, created, 'PROFILE_CREATED');
   }, NEON_TRANSACTION_OPTIONS);
 }
 

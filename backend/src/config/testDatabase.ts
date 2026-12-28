@@ -45,6 +45,7 @@ export interface ControlPlaneVerificationRequest {
   projectId: string;
   expectedProjectName: string;
   expectedBranchName: string;
+  expectedBranchId?: string;
   expectedEndpointId: string;
   devEndpointIds: readonly string[];
   timeoutMs?: number;
@@ -77,6 +78,9 @@ export interface VerifyTestDatabaseIdentityOptions {
   expectedDatabaseName?: string;
   expectedProjectName?: string;
   expectedBranchName?: string;
+  expectedProjectId?: string;
+  expectedBranchId?: string;
+  expectedEndpointId?: string;
   queryMetadata?: QueryTestDatabaseIdentityFn;
   verifyControlPlane?: VerifyNeonControlPlaneFn;
   neonFetchImpl?: NeonFetchLike;
@@ -155,6 +159,8 @@ const neonEndpointsResponseSchema = z
   .passthrough();
 
 const NEON_PROJECT_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{1,120}$/;
+export const NEON_BRANCH_ID_PATTERN = /^br-[a-z0-9-]+$/i;
+export const NEON_ENDPOINT_ID_PATTERN = /^ep-[a-z0-9-]+$/i;
 
 function redactSinglePostgresUrlToken(rawToken: string): string {
   const queryIdx = rawToken.indexOf('?');
@@ -460,23 +466,165 @@ function isIntegrationTestOptInEnabled(env: NodeJS.ProcessEnv): boolean {
   return env.INTEGRATION_TEST_DB_ENABLED?.trim().toLowerCase() === 'true';
 }
 
-function resolveNeonControlPlaneCredentials(env: NodeJS.ProcessEnv): {
+function resolveOptionalProjectNameExpectation(
+  env: NodeJS.ProcessEnv,
+  explicitName?: string,
+): string {
+  if (env.TEST_DB_EXPECTED_PROJECT_NAME !== undefined) {
+    const envTrimmed = env.TEST_DB_EXPECTED_PROJECT_NAME.trim();
+    if (!envTrimmed) {
+      throw new TestDatabaseConfigurationError(
+        'TEST_DB_EXPECTED_PROJECT_NAME must not be empty when set.',
+        'INVALID_TEST_DB_EXPECTED_PROJECT_NAME',
+      );
+    }
+    if (explicitName !== undefined && explicitName.trim() !== envTrimmed) {
+      throw new TestDatabaseVerificationError(
+        `Configured TEST_DB_EXPECTED_PROJECT_NAME ("${envTrimmed}") does not match expected project "${explicitName.trim()}".`,
+        'NEON_PROJECT_MISMATCH',
+      );
+    }
+    return envTrimmed;
+  }
+
+  return explicitName?.trim() || DEFAULT_EXPECTED_TEST_PROJECT_NAME;
+}
+
+function resolveOptionalBranchIdExpectation(
+  env: NodeJS.ProcessEnv,
+  explicitBranchId?: string,
+): string | undefined {
+  let envBranchId: string | undefined;
+  if (env.TEST_DB_EXPECTED_BRANCH_ID !== undefined) {
+    const trimmed = env.TEST_DB_EXPECTED_BRANCH_ID.trim();
+    if (!trimmed || !NEON_BRANCH_ID_PATTERN.test(trimmed)) {
+      throw new TestDatabaseConfigurationError(
+        'TEST_DB_EXPECTED_BRANCH_ID is invalid (expected br-[a-z0-9-]+).',
+        'INVALID_TEST_DB_EXPECTED_BRANCH_ID',
+      );
+    }
+    envBranchId = trimmed;
+  }
+
+  let optBranchId: string | undefined;
+  if (explicitBranchId !== undefined) {
+    const trimmed = explicitBranchId.trim();
+    if (!trimmed || !NEON_BRANCH_ID_PATTERN.test(trimmed)) {
+      throw new TestDatabaseConfigurationError(
+        'expectedBranchId is invalid (expected br-[a-z0-9-]+).',
+        'INVALID_TEST_DB_EXPECTED_BRANCH_ID',
+      );
+    }
+    optBranchId = trimmed;
+  }
+
+  if (envBranchId && optBranchId && envBranchId !== optBranchId) {
+    throw new TestDatabaseVerificationError(
+      `Configured TEST_DB_EXPECTED_BRANCH_ID ("${envBranchId}") does not match expected branch ID "${optBranchId}".`,
+      'TEST_DB_BRANCH_MISMATCH',
+    );
+  }
+
+  return optBranchId ?? envBranchId;
+}
+
+function resolveOptionalEndpointIdExpectation(
+  env: NodeJS.ProcessEnv,
+  explicitEndpointId?: string,
+): string | undefined {
+  let envEndpointId: string | undefined;
+  if (env.TEST_DB_EXPECTED_ENDPOINT_ID !== undefined) {
+    const trimmed = env.TEST_DB_EXPECTED_ENDPOINT_ID.trim().toLowerCase();
+    if (!trimmed || !NEON_ENDPOINT_ID_PATTERN.test(trimmed)) {
+      throw new TestDatabaseConfigurationError(
+        'TEST_DB_EXPECTED_ENDPOINT_ID is invalid (expected ep-[a-z0-9-]+).',
+        'INVALID_TEST_DB_EXPECTED_ENDPOINT_ID',
+      );
+    }
+    envEndpointId = trimmed;
+  }
+
+  let optEndpointId: string | undefined;
+  if (explicitEndpointId !== undefined) {
+    const trimmed = explicitEndpointId.trim().toLowerCase();
+    if (!trimmed || !NEON_ENDPOINT_ID_PATTERN.test(trimmed)) {
+      throw new TestDatabaseConfigurationError(
+        'expectedEndpointId is invalid (expected ep-[a-z0-9-]+).',
+        'INVALID_TEST_DB_EXPECTED_ENDPOINT_ID',
+      );
+    }
+    optEndpointId = trimmed;
+  }
+
+  if (envEndpointId && optEndpointId && envEndpointId !== optEndpointId) {
+    throw new TestDatabaseVerificationError(
+      `Configured TEST_DB_EXPECTED_ENDPOINT_ID ("${envEndpointId}") does not match expected endpoint ID "${optEndpointId}".`,
+      'TEST_DB_ENDPOINT_MISMATCH',
+    );
+  }
+
+  return optEndpointId ?? envEndpointId;
+}
+
+function resolveOptionalExpectedProjectId(
+  env: NodeJS.ProcessEnv,
+  explicitProjectId?: string,
+): string | undefined {
+  let envProjectId: string | undefined;
+  if (env.TEST_DB_NEON_PROJECT_ID !== undefined) {
+    const trimmed = env.TEST_DB_NEON_PROJECT_ID.trim();
+    if (!trimmed || !NEON_PROJECT_ID_PATTERN.test(trimmed)) {
+      throw new TestDatabaseConfigurationError(
+        'TEST_DB_NEON_PROJECT_ID format is invalid (expected [a-zA-Z0-9_-]).',
+        'INVALID_TEST_DB_NEON_PROJECT_ID',
+      );
+    }
+    envProjectId = trimmed;
+  }
+
+  let optProjectId: string | undefined;
+  if (explicitProjectId !== undefined) {
+    const trimmed = explicitProjectId.trim();
+    if (!trimmed || !NEON_PROJECT_ID_PATTERN.test(trimmed)) {
+      throw new TestDatabaseConfigurationError(
+        'expectedProjectId format is invalid (expected [a-zA-Z0-9_-]).',
+        'INVALID_TEST_DB_NEON_PROJECT_ID',
+      );
+    }
+    optProjectId = trimmed;
+  }
+
+  if (envProjectId && optProjectId && envProjectId !== optProjectId) {
+    throw new TestDatabaseVerificationError(
+      `Configured TEST_DB_NEON_PROJECT_ID ("${envProjectId}") does not match expected project ID "${optProjectId}".`,
+      'NEON_PROJECT_MISMATCH',
+    );
+  }
+
+  return optProjectId ?? envProjectId;
+}
+
+function resolveNeonControlPlaneCredentials(
+  env: NodeJS.ProcessEnv,
+  explicitProjectId?: string,
+): {
   apiKey: string;
   projectId: string;
 } {
   const apiKey = env.NEON_API_KEY?.trim() ?? '';
-  const projectId = env.NEON_PROJECT_ID?.trim() ?? '';
+  const testProjectId = resolveOptionalExpectedProjectId(env, explicitProjectId);
+  const projectId = testProjectId ?? env.NEON_PROJECT_ID?.trim() ?? '';
 
   if (!apiKey || /\s/.test(apiKey)) {
     throw new TestDatabaseVerificationError(
-      'Authoritative Neon branch/endpoint verification requires a valid NEON_API_KEY because PostgreSQL runtime identity metadata was unavailable.',
+      'Authoritative Neon branch/endpoint verification requires a valid NEON_API_KEY.',
       'NEON_CONTROL_PLANE_CONFIG_REQUIRED',
     );
   }
 
   if (!projectId || !NEON_PROJECT_ID_PATTERN.test(projectId)) {
     throw new TestDatabaseVerificationError(
-      'Authoritative Neon branch/endpoint verification requires a valid NEON_PROJECT_ID matching [a-zA-Z0-9_-].',
+      'Authoritative Neon branch/endpoint verification requires a valid TEST_DB_NEON_PROJECT_ID or NEON_PROJECT_ID matching [a-zA-Z0-9_-].',
       'NEON_CONTROL_PLANE_CONFIG_REQUIRED',
     );
   }
@@ -623,6 +771,12 @@ export async function defaultVerifyNeonControlPlaneIdentity(
   }
 
   const targetBranch = matchingBranches[0]!;
+  if (request.expectedBranchId && targetBranch.id !== request.expectedBranchId) {
+    throw new TestDatabaseVerificationError(
+      `Neon branch "${request.expectedBranchName}" resolved to "${targetBranch.id}", which does not match expected branch ID "${request.expectedBranchId}".`,
+      'TEST_DB_BRANCH_MISMATCH',
+    );
+  }
   const endpointsData = await fetchNeonApiJson(
     `${NEON_API_BASE_URL}/projects/${encodedProjectId}/branches/${encodeURIComponent(targetBranch.id)}/endpoints`,
     request.apiKey,
@@ -737,10 +891,18 @@ export async function verifyTestDatabaseIdentity(
   const env = options.env ?? process.env;
   const expectedDatabaseName =
     options.expectedDatabaseName ?? DEFAULT_EXPECTED_TEST_DB_NAME;
-  const expectedProjectName =
-    options.expectedProjectName ?? DEFAULT_EXPECTED_TEST_PROJECT_NAME;
+  const expectedProjectName = resolveOptionalProjectNameExpectation(
+    env,
+    options.expectedProjectName,
+  );
   const expectedBranchName =
     options.expectedBranchName ?? DEFAULT_EXPECTED_TEST_BRANCH_NAME;
+  const expectedProjectId = resolveOptionalExpectedProjectId(env, options.expectedProjectId);
+  const expectedBranchId = resolveOptionalBranchIdExpectation(env, options.expectedBranchId);
+  const expectedEndpointId = resolveOptionalEndpointIdExpectation(
+    env,
+    options.expectedEndpointId,
+  );
 
   if (!isIntegrationTestOptInEnabled(env)) {
     throw new TestDatabaseVerificationError(
@@ -750,6 +912,20 @@ export async function verifyTestDatabaseIdentity(
   }
 
   const config = resolveTestDatabaseConfig(env, { expectedDatabaseName });
+  if (expectedEndpointId) {
+    if (config.devEndpointIds.includes(expectedEndpointId)) {
+      throw new TestDatabaseVerificationError(
+        `Configured TEST_DB_EXPECTED_ENDPOINT_ID ("${expectedEndpointId}") matches development database; writes refused.`,
+        'TEST_DEV_ENDPOINT_COLLISION',
+      );
+    }
+    if (expectedEndpointId !== config.endpointId) {
+      throw new TestDatabaseVerificationError(
+        `Test database URLs target endpoint "${config.endpointId}", which does not match expected "${expectedEndpointId}".`,
+        'TEST_DB_ENDPOINT_MISMATCH',
+      );
+    }
+  }
   const queryMetadata = options.queryMetadata ?? defaultQueryPostgresIdentity;
 
   let metadata: PostgresIdentityMetadata;
@@ -798,8 +974,21 @@ export async function verifyTestDatabaseIdentity(
     );
   }
 
-  // Both runtime PG GUCs present and verified -> identity established directly by PostgreSQL session.
-  if (runtimeBranchName.length > 0 && runtimeEndpointId.length > 0) {
+  if (expectedBranchId && runtimeBranchId && runtimeBranchId !== expectedBranchId) {
+    throw new TestDatabaseVerificationError(
+      `Connected Neon branch ID "${runtimeBranchId}" does not match expected test branch ID "${expectedBranchId}".`,
+      'TEST_DB_BRANCH_MISMATCH',
+    );
+  }
+
+  // Both runtime PG GUCs present and no unverified project/branch ID expectations -> establish from PG GUCs.
+  const canTrustPostgresGucsOnly =
+    runtimeBranchName.length > 0 &&
+    runtimeEndpointId.length > 0 &&
+    !expectedProjectId &&
+    (!expectedBranchId || runtimeBranchId === expectedBranchId);
+
+  if (canTrustPostgresGucsOnly) {
     return {
       config,
       identity: {
@@ -818,8 +1007,8 @@ export async function verifyTestDatabaseIdentity(
     };
   }
 
-  // Either runtime branch or runtime endpoint identity is unavailable -> require authoritative Control Plane verification.
-  const { apiKey, projectId } = resolveNeonControlPlaneCredentials(env);
+  // Either runtime branch/endpoint metadata is unavailable or explicit project/branch ID verification is configured.
+  const { apiKey, projectId } = resolveNeonControlPlaneCredentials(env, expectedProjectId);
   const controlPlaneVerifier =
     options.verifyControlPlane ?? defaultVerifyNeonControlPlaneIdentity;
 
@@ -828,11 +1017,26 @@ export async function verifyTestDatabaseIdentity(
     projectId,
     expectedProjectName,
     expectedBranchName,
-    expectedEndpointId: config.endpointId,
+    expectedBranchId,
+    expectedEndpointId: expectedEndpointId ?? config.endpointId,
     devEndpointIds: config.devEndpointIds,
     timeoutMs: options.neonApiTimeoutMs,
     fetchImpl: options.neonFetchImpl,
   });
+
+  if (expectedBranchId && controlPlaneIdentity.branchId !== expectedBranchId) {
+    throw new TestDatabaseVerificationError(
+      `Neon Control Plane branch ID "${controlPlaneIdentity.branchId}" does not match expected branch ID "${expectedBranchId}".`,
+      'TEST_DB_BRANCH_MISMATCH',
+    );
+  }
+
+  if (expectedEndpointId && controlPlaneIdentity.endpointId !== expectedEndpointId) {
+    throw new TestDatabaseVerificationError(
+      `Neon Control Plane endpoint ID "${controlPlaneIdentity.endpointId}" does not match expected endpoint ID "${expectedEndpointId}".`,
+      'TEST_DB_ENDPOINT_MISMATCH',
+    );
+  }
 
   if (
     runtimeBranchId &&

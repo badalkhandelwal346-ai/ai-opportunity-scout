@@ -117,3 +117,38 @@ export type OpportunitySourceRecord = Prisma.OpportunitySourceRecordModel
  * 
  */
 export type OpportunityMatch = Prisma.OpportunityMatchModel
+/**
+ * Model MatchFanoutRequest
+ * 
+ */
+export type MatchFanoutRequest = Prisma.MatchFanoutRequestModel
+/**
+ * Model MatchRecalculationJob
+ * 
+ */
+export type MatchRecalculationJob = Prisma.MatchRecalculationJobModel
+/**
+ * Model MatchSuppressionState
+ * 
+ */
+export type MatchSuppressionState = Prisma.MatchSuppressionStateModel
+/**
+ * Model MatchSuppressionResetEvent
+ * 
+ */
+export type MatchSuppressionResetEvent = Prisma.MatchSuppressionResetEventModel
+/**
+ * Model MatchFallbackSuppression
+ * 
+ */
+export type MatchFallbackSuppression = Prisma.MatchFallbackSuppressionModel
+/**
+ * Model AiProviderBudgetState
+ * 
+ */
+export type AiProviderBudgetState = Prisma.AiProviderBudgetStateModel
+/**
+ * Model AiProviderRequestLease
+ * 
+ */
+export type AiProviderRequestLease = Prisma.AiProviderRequestLeaseModel

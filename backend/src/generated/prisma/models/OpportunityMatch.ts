@@ -48,6 +48,8 @@ export type OpportunityMatchMinAggregateOutputType = {
   scoringVersion: string | null
   promptVersion: string | null
   modelId: string | null
+  matchingConfigVersion: string | null
+  aiEvaluationStatus: $Enums.MatchAiEvaluationStatus | null
   profileDigest: string | null
   opportunityDigest: string | null
   computedAt: Date | null
@@ -67,6 +69,8 @@ export type OpportunityMatchMaxAggregateOutputType = {
   scoringVersion: string | null
   promptVersion: string | null
   modelId: string | null
+  matchingConfigVersion: string | null
+  aiEvaluationStatus: $Enums.MatchAiEvaluationStatus | null
   profileDigest: string | null
   opportunityDigest: string | null
   computedAt: Date | null
@@ -93,6 +97,8 @@ export type OpportunityMatchCountAggregateOutputType = {
   scoringVersion: number
   promptVersion: number
   modelId: number
+  matchingConfigVersion: number
+  aiEvaluationStatus: number
   profileDigest: number
   opportunityDigest: number
   computedAt: number
@@ -124,6 +130,8 @@ export type OpportunityMatchMinAggregateInputType = {
   scoringVersion?: true
   promptVersion?: true
   modelId?: true
+  matchingConfigVersion?: true
+  aiEvaluationStatus?: true
   profileDigest?: true
   opportunityDigest?: true
   computedAt?: true
@@ -143,6 +151,8 @@ export type OpportunityMatchMaxAggregateInputType = {
   scoringVersion?: true
   promptVersion?: true
   modelId?: true
+  matchingConfigVersion?: true
+  aiEvaluationStatus?: true
   profileDigest?: true
   opportunityDigest?: true
   computedAt?: true
@@ -169,6 +179,8 @@ export type OpportunityMatchCountAggregateInputType = {
   scoringVersion?: true
   promptVersion?: true
   modelId?: true
+  matchingConfigVersion?: true
+  aiEvaluationStatus?: true
   profileDigest?: true
   opportunityDigest?: true
   computedAt?: true
@@ -282,6 +294,8 @@ export type OpportunityMatchGroupByOutputType = {
   scoringVersion: string
   promptVersion: string | null
   modelId: string | null
+  matchingConfigVersion: string
+  aiEvaluationStatus: $Enums.MatchAiEvaluationStatus
   profileDigest: string
   opportunityDigest: string
   computedAt: Date
@@ -331,6 +345,8 @@ export type OpportunityMatchWhereInput = {
   scoringVersion?: Prisma.StringFilter<"OpportunityMatch"> | string
   promptVersion?: Prisma.StringNullableFilter<"OpportunityMatch"> | string | null
   modelId?: Prisma.StringNullableFilter<"OpportunityMatch"> | string | null
+  matchingConfigVersion?: Prisma.StringFilter<"OpportunityMatch"> | string
+  aiEvaluationStatus?: Prisma.EnumMatchAiEvaluationStatusFilter<"OpportunityMatch"> | $Enums.MatchAiEvaluationStatus
   profileDigest?: Prisma.StringFilter<"OpportunityMatch"> | string
   opportunityDigest?: Prisma.StringFilter<"OpportunityMatch"> | string
   computedAt?: Prisma.DateTimeFilter<"OpportunityMatch"> | Date | string
@@ -359,6 +375,8 @@ export type OpportunityMatchOrderByWithRelationInput = {
   scoringVersion?: Prisma.SortOrder
   promptVersion?: Prisma.SortOrderInput | Prisma.SortOrder
   modelId?: Prisma.SortOrderInput | Prisma.SortOrder
+  matchingConfigVersion?: Prisma.SortOrder
+  aiEvaluationStatus?: Prisma.SortOrder
   profileDigest?: Prisma.SortOrder
   opportunityDigest?: Prisma.SortOrder
   computedAt?: Prisma.SortOrder
@@ -391,6 +409,8 @@ export type OpportunityMatchWhereUniqueInput = Prisma.AtLeast<{
   scoringVersion?: Prisma.StringFilter<"OpportunityMatch"> | string
   promptVersion?: Prisma.StringNullableFilter<"OpportunityMatch"> | string | null
   modelId?: Prisma.StringNullableFilter<"OpportunityMatch"> | string | null
+  matchingConfigVersion?: Prisma.StringFilter<"OpportunityMatch"> | string
+  aiEvaluationStatus?: Prisma.EnumMatchAiEvaluationStatusFilter<"OpportunityMatch"> | $Enums.MatchAiEvaluationStatus
   profileDigest?: Prisma.StringFilter<"OpportunityMatch"> | string
   opportunityDigest?: Prisma.StringFilter<"OpportunityMatch"> | string
   computedAt?: Prisma.DateTimeFilter<"OpportunityMatch"> | Date | string
@@ -419,6 +439,8 @@ export type OpportunityMatchOrderByWithAggregationInput = {
   scoringVersion?: Prisma.SortOrder
   promptVersion?: Prisma.SortOrderInput | Prisma.SortOrder
   modelId?: Prisma.SortOrderInput | Prisma.SortOrder
+  matchingConfigVersion?: Prisma.SortOrder
+  aiEvaluationStatus?: Prisma.SortOrder
   profileDigest?: Prisma.SortOrder
   opportunityDigest?: Prisma.SortOrder
   computedAt?: Prisma.SortOrder
@@ -453,6 +475,8 @@ export type OpportunityMatchScalarWhereWithAggregatesInput = {
   scoringVersion?: Prisma.StringWithAggregatesFilter<"OpportunityMatch"> | string
   promptVersion?: Prisma.StringNullableWithAggregatesFilter<"OpportunityMatch"> | string | null
   modelId?: Prisma.StringNullableWithAggregatesFilter<"OpportunityMatch"> | string | null
+  matchingConfigVersion?: Prisma.StringWithAggregatesFilter<"OpportunityMatch"> | string
+  aiEvaluationStatus?: Prisma.EnumMatchAiEvaluationStatusWithAggregatesFilter<"OpportunityMatch"> | $Enums.MatchAiEvaluationStatus
   profileDigest?: Prisma.StringWithAggregatesFilter<"OpportunityMatch"> | string
   opportunityDigest?: Prisma.StringWithAggregatesFilter<"OpportunityMatch"> | string
   computedAt?: Prisma.DateTimeWithAggregatesFilter<"OpportunityMatch"> | Date | string
@@ -477,6 +501,8 @@ export type OpportunityMatchCreateInput = {
   scoringVersion: string
   promptVersion?: string | null
   modelId?: string | null
+  matchingConfigVersion?: string
+  aiEvaluationStatus?: $Enums.MatchAiEvaluationStatus
   profileDigest: string
   opportunityDigest: string
   computedAt?: Date | string
@@ -505,6 +531,8 @@ export type OpportunityMatchUncheckedCreateInput = {
   scoringVersion: string
   promptVersion?: string | null
   modelId?: string | null
+  matchingConfigVersion?: string
+  aiEvaluationStatus?: $Enums.MatchAiEvaluationStatus
   profileDigest: string
   opportunityDigest: string
   computedAt?: Date | string
@@ -529,6 +557,8 @@ export type OpportunityMatchUpdateInput = {
   scoringVersion?: Prisma.StringFieldUpdateOperationsInput | string
   promptVersion?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   modelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchingConfigVersion?: Prisma.StringFieldUpdateOperationsInput | string
+  aiEvaluationStatus?: Prisma.EnumMatchAiEvaluationStatusFieldUpdateOperationsInput | $Enums.MatchAiEvaluationStatus
   profileDigest?: Prisma.StringFieldUpdateOperationsInput | string
   opportunityDigest?: Prisma.StringFieldUpdateOperationsInput | string
   computedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -557,6 +587,8 @@ export type OpportunityMatchUncheckedUpdateInput = {
   scoringVersion?: Prisma.StringFieldUpdateOperationsInput | string
   promptVersion?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   modelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchingConfigVersion?: Prisma.StringFieldUpdateOperationsInput | string
+  aiEvaluationStatus?: Prisma.EnumMatchAiEvaluationStatusFieldUpdateOperationsInput | $Enums.MatchAiEvaluationStatus
   profileDigest?: Prisma.StringFieldUpdateOperationsInput | string
   opportunityDigest?: Prisma.StringFieldUpdateOperationsInput | string
   computedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -583,6 +615,8 @@ export type OpportunityMatchCreateManyInput = {
   scoringVersion: string
   promptVersion?: string | null
   modelId?: string | null
+  matchingConfigVersion?: string
+  aiEvaluationStatus?: $Enums.MatchAiEvaluationStatus
   profileDigest: string
   opportunityDigest: string
   computedAt?: Date | string
@@ -607,6 +641,8 @@ export type OpportunityMatchUpdateManyMutationInput = {
   scoringVersion?: Prisma.StringFieldUpdateOperationsInput | string
   promptVersion?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   modelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchingConfigVersion?: Prisma.StringFieldUpdateOperationsInput | string
+  aiEvaluationStatus?: Prisma.EnumMatchAiEvaluationStatusFieldUpdateOperationsInput | $Enums.MatchAiEvaluationStatus
   profileDigest?: Prisma.StringFieldUpdateOperationsInput | string
   opportunityDigest?: Prisma.StringFieldUpdateOperationsInput | string
   computedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -633,6 +669,8 @@ export type OpportunityMatchUncheckedUpdateManyInput = {
   scoringVersion?: Prisma.StringFieldUpdateOperationsInput | string
   promptVersion?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   modelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchingConfigVersion?: Prisma.StringFieldUpdateOperationsInput | string
+  aiEvaluationStatus?: Prisma.EnumMatchAiEvaluationStatusFieldUpdateOperationsInput | $Enums.MatchAiEvaluationStatus
   profileDigest?: Prisma.StringFieldUpdateOperationsInput | string
   opportunityDigest?: Prisma.StringFieldUpdateOperationsInput | string
   computedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -674,6 +712,8 @@ export type OpportunityMatchCountOrderByAggregateInput = {
   scoringVersion?: Prisma.SortOrder
   promptVersion?: Prisma.SortOrder
   modelId?: Prisma.SortOrder
+  matchingConfigVersion?: Prisma.SortOrder
+  aiEvaluationStatus?: Prisma.SortOrder
   profileDigest?: Prisma.SortOrder
   opportunityDigest?: Prisma.SortOrder
   computedAt?: Prisma.SortOrder
@@ -698,6 +738,8 @@ export type OpportunityMatchMaxOrderByAggregateInput = {
   scoringVersion?: Prisma.SortOrder
   promptVersion?: Prisma.SortOrder
   modelId?: Prisma.SortOrder
+  matchingConfigVersion?: Prisma.SortOrder
+  aiEvaluationStatus?: Prisma.SortOrder
   profileDigest?: Prisma.SortOrder
   opportunityDigest?: Prisma.SortOrder
   computedAt?: Prisma.SortOrder
@@ -717,6 +759,8 @@ export type OpportunityMatchMinOrderByAggregateInput = {
   scoringVersion?: Prisma.SortOrder
   promptVersion?: Prisma.SortOrder
   modelId?: Prisma.SortOrder
+  matchingConfigVersion?: Prisma.SortOrder
+  aiEvaluationStatus?: Prisma.SortOrder
   profileDigest?: Prisma.SortOrder
   opportunityDigest?: Prisma.SortOrder
   computedAt?: Prisma.SortOrder
@@ -865,6 +909,10 @@ export type OpportunityMatchUpdateweaknessesInput = {
   push?: string | string[]
 }
 
+export type EnumMatchAiEvaluationStatusFieldUpdateOperationsInput = {
+  set?: $Enums.MatchAiEvaluationStatus
+}
+
 export type OpportunityMatchCreateWithoutProfileInput = {
   id?: string
   eligibilityStatus: $Enums.MatchEligibilityStatus
@@ -882,6 +930,8 @@ export type OpportunityMatchCreateWithoutProfileInput = {
   scoringVersion: string
   promptVersion?: string | null
   modelId?: string | null
+  matchingConfigVersion?: string
+  aiEvaluationStatus?: $Enums.MatchAiEvaluationStatus
   profileDigest: string
   opportunityDigest: string
   computedAt?: Date | string
@@ -908,6 +958,8 @@ export type OpportunityMatchUncheckedCreateWithoutProfileInput = {
   scoringVersion: string
   promptVersion?: string | null
   modelId?: string | null
+  matchingConfigVersion?: string
+  aiEvaluationStatus?: $Enums.MatchAiEvaluationStatus
   profileDigest: string
   opportunityDigest: string
   computedAt?: Date | string
@@ -963,6 +1015,8 @@ export type OpportunityMatchScalarWhereInput = {
   scoringVersion?: Prisma.StringFilter<"OpportunityMatch"> | string
   promptVersion?: Prisma.StringNullableFilter<"OpportunityMatch"> | string | null
   modelId?: Prisma.StringNullableFilter<"OpportunityMatch"> | string | null
+  matchingConfigVersion?: Prisma.StringFilter<"OpportunityMatch"> | string
+  aiEvaluationStatus?: Prisma.EnumMatchAiEvaluationStatusFilter<"OpportunityMatch"> | $Enums.MatchAiEvaluationStatus
   profileDigest?: Prisma.StringFilter<"OpportunityMatch"> | string
   opportunityDigest?: Prisma.StringFilter<"OpportunityMatch"> | string
   computedAt?: Prisma.DateTimeFilter<"OpportunityMatch"> | Date | string
@@ -987,6 +1041,8 @@ export type OpportunityMatchCreateWithoutOpportunityInput = {
   scoringVersion: string
   promptVersion?: string | null
   modelId?: string | null
+  matchingConfigVersion?: string
+  aiEvaluationStatus?: $Enums.MatchAiEvaluationStatus
   profileDigest: string
   opportunityDigest: string
   computedAt?: Date | string
@@ -1013,6 +1069,8 @@ export type OpportunityMatchUncheckedCreateWithoutOpportunityInput = {
   scoringVersion: string
   promptVersion?: string | null
   modelId?: string | null
+  matchingConfigVersion?: string
+  aiEvaluationStatus?: $Enums.MatchAiEvaluationStatus
   profileDigest: string
   opportunityDigest: string
   computedAt?: Date | string
@@ -1064,6 +1122,8 @@ export type OpportunityMatchCreateManyProfileInput = {
   scoringVersion: string
   promptVersion?: string | null
   modelId?: string | null
+  matchingConfigVersion?: string
+  aiEvaluationStatus?: $Enums.MatchAiEvaluationStatus
   profileDigest: string
   opportunityDigest: string
   computedAt?: Date | string
@@ -1088,6 +1148,8 @@ export type OpportunityMatchUpdateWithoutProfileInput = {
   scoringVersion?: Prisma.StringFieldUpdateOperationsInput | string
   promptVersion?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   modelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchingConfigVersion?: Prisma.StringFieldUpdateOperationsInput | string
+  aiEvaluationStatus?: Prisma.EnumMatchAiEvaluationStatusFieldUpdateOperationsInput | $Enums.MatchAiEvaluationStatus
   profileDigest?: Prisma.StringFieldUpdateOperationsInput | string
   opportunityDigest?: Prisma.StringFieldUpdateOperationsInput | string
   computedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1114,6 +1176,8 @@ export type OpportunityMatchUncheckedUpdateWithoutProfileInput = {
   scoringVersion?: Prisma.StringFieldUpdateOperationsInput | string
   promptVersion?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   modelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchingConfigVersion?: Prisma.StringFieldUpdateOperationsInput | string
+  aiEvaluationStatus?: Prisma.EnumMatchAiEvaluationStatusFieldUpdateOperationsInput | $Enums.MatchAiEvaluationStatus
   profileDigest?: Prisma.StringFieldUpdateOperationsInput | string
   opportunityDigest?: Prisma.StringFieldUpdateOperationsInput | string
   computedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1139,6 +1203,8 @@ export type OpportunityMatchUncheckedUpdateManyWithoutProfileInput = {
   scoringVersion?: Prisma.StringFieldUpdateOperationsInput | string
   promptVersion?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   modelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchingConfigVersion?: Prisma.StringFieldUpdateOperationsInput | string
+  aiEvaluationStatus?: Prisma.EnumMatchAiEvaluationStatusFieldUpdateOperationsInput | $Enums.MatchAiEvaluationStatus
   profileDigest?: Prisma.StringFieldUpdateOperationsInput | string
   opportunityDigest?: Prisma.StringFieldUpdateOperationsInput | string
   computedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1164,6 +1230,8 @@ export type OpportunityMatchCreateManyOpportunityInput = {
   scoringVersion: string
   promptVersion?: string | null
   modelId?: string | null
+  matchingConfigVersion?: string
+  aiEvaluationStatus?: $Enums.MatchAiEvaluationStatus
   profileDigest: string
   opportunityDigest: string
   computedAt?: Date | string
@@ -1188,6 +1256,8 @@ export type OpportunityMatchUpdateWithoutOpportunityInput = {
   scoringVersion?: Prisma.StringFieldUpdateOperationsInput | string
   promptVersion?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   modelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchingConfigVersion?: Prisma.StringFieldUpdateOperationsInput | string
+  aiEvaluationStatus?: Prisma.EnumMatchAiEvaluationStatusFieldUpdateOperationsInput | $Enums.MatchAiEvaluationStatus
   profileDigest?: Prisma.StringFieldUpdateOperationsInput | string
   opportunityDigest?: Prisma.StringFieldUpdateOperationsInput | string
   computedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1214,6 +1284,8 @@ export type OpportunityMatchUncheckedUpdateWithoutOpportunityInput = {
   scoringVersion?: Prisma.StringFieldUpdateOperationsInput | string
   promptVersion?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   modelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchingConfigVersion?: Prisma.StringFieldUpdateOperationsInput | string
+  aiEvaluationStatus?: Prisma.EnumMatchAiEvaluationStatusFieldUpdateOperationsInput | $Enums.MatchAiEvaluationStatus
   profileDigest?: Prisma.StringFieldUpdateOperationsInput | string
   opportunityDigest?: Prisma.StringFieldUpdateOperationsInput | string
   computedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1239,6 +1311,8 @@ export type OpportunityMatchUncheckedUpdateManyWithoutOpportunityInput = {
   scoringVersion?: Prisma.StringFieldUpdateOperationsInput | string
   promptVersion?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   modelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchingConfigVersion?: Prisma.StringFieldUpdateOperationsInput | string
+  aiEvaluationStatus?: Prisma.EnumMatchAiEvaluationStatusFieldUpdateOperationsInput | $Enums.MatchAiEvaluationStatus
   profileDigest?: Prisma.StringFieldUpdateOperationsInput | string
   opportunityDigest?: Prisma.StringFieldUpdateOperationsInput | string
   computedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1267,6 +1341,8 @@ export type OpportunityMatchSelect<ExtArgs extends runtime.Types.Extensions.Inte
   scoringVersion?: boolean
   promptVersion?: boolean
   modelId?: boolean
+  matchingConfigVersion?: boolean
+  aiEvaluationStatus?: boolean
   profileDigest?: boolean
   opportunityDigest?: boolean
   computedAt?: boolean
@@ -1295,6 +1371,8 @@ export type OpportunityMatchSelectCreateManyAndReturn<ExtArgs extends runtime.Ty
   scoringVersion?: boolean
   promptVersion?: boolean
   modelId?: boolean
+  matchingConfigVersion?: boolean
+  aiEvaluationStatus?: boolean
   profileDigest?: boolean
   opportunityDigest?: boolean
   computedAt?: boolean
@@ -1323,6 +1401,8 @@ export type OpportunityMatchSelectUpdateManyAndReturn<ExtArgs extends runtime.Ty
   scoringVersion?: boolean
   promptVersion?: boolean
   modelId?: boolean
+  matchingConfigVersion?: boolean
+  aiEvaluationStatus?: boolean
   profileDigest?: boolean
   opportunityDigest?: boolean
   computedAt?: boolean
@@ -1351,6 +1431,8 @@ export type OpportunityMatchSelectScalar = {
   scoringVersion?: boolean
   promptVersion?: boolean
   modelId?: boolean
+  matchingConfigVersion?: boolean
+  aiEvaluationStatus?: boolean
   profileDigest?: boolean
   opportunityDigest?: boolean
   computedAt?: boolean
@@ -1358,7 +1440,7 @@ export type OpportunityMatchSelectScalar = {
   updatedAt?: boolean
 }
 
-export type OpportunityMatchOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "profileId" | "opportunityId" | "eligibilityStatus" | "eligibilityChecks" | "overallScore" | "componentScores" | "confidence" | "evidenceCoverage" | "matchingSkills" | "missingSkills" | "strengths" | "weaknesses" | "explanation" | "verifiedEvidence" | "scoringVersion" | "promptVersion" | "modelId" | "profileDigest" | "opportunityDigest" | "computedAt" | "createdAt" | "updatedAt", ExtArgs["result"]["opportunityMatch"]>
+export type OpportunityMatchOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "profileId" | "opportunityId" | "eligibilityStatus" | "eligibilityChecks" | "overallScore" | "componentScores" | "confidence" | "evidenceCoverage" | "matchingSkills" | "missingSkills" | "strengths" | "weaknesses" | "explanation" | "verifiedEvidence" | "scoringVersion" | "promptVersion" | "modelId" | "matchingConfigVersion" | "aiEvaluationStatus" | "profileDigest" | "opportunityDigest" | "computedAt" | "createdAt" | "updatedAt", ExtArgs["result"]["opportunityMatch"]>
 export type OpportunityMatchInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   profile?: boolean | Prisma.ProfileDefaultArgs<ExtArgs>
   opportunity?: boolean | Prisma.OpportunityDefaultArgs<ExtArgs>
@@ -1397,6 +1479,8 @@ export type $OpportunityMatchPayload<ExtArgs extends runtime.Types.Extensions.In
     scoringVersion: string
     promptVersion: string | null
     modelId: string | null
+    matchingConfigVersion: string
+    aiEvaluationStatus: $Enums.MatchAiEvaluationStatus
     profileDigest: string
     opportunityDigest: string
     computedAt: Date
@@ -1845,6 +1929,8 @@ export interface OpportunityMatchFieldRefs {
   readonly scoringVersion: Prisma.FieldRef<"OpportunityMatch", 'String'>
   readonly promptVersion: Prisma.FieldRef<"OpportunityMatch", 'String'>
   readonly modelId: Prisma.FieldRef<"OpportunityMatch", 'String'>
+  readonly matchingConfigVersion: Prisma.FieldRef<"OpportunityMatch", 'String'>
+  readonly aiEvaluationStatus: Prisma.FieldRef<"OpportunityMatch", 'MatchAiEvaluationStatus'>
   readonly profileDigest: Prisma.FieldRef<"OpportunityMatch", 'String'>
   readonly opportunityDigest: Prisma.FieldRef<"OpportunityMatch", 'String'>
   readonly computedAt: Prisma.FieldRef<"OpportunityMatch", 'DateTime'>

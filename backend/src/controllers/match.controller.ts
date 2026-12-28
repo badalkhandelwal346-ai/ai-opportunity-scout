@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import { ProviderBudgetCoordinator } from '../ai/providerBudgetCoordinator.js';
 import { prisma } from '../config/prisma.js';
 import type { ShutdownCoordinator } from '../config/shutdownCoordinator.js';
 import type { PrismaClient } from '../generated/prisma/client.js';
@@ -17,6 +18,7 @@ import type {
 export interface CreateMatchControllerOptions {
   db?: PrismaClient;
   matchService?: MatchServiceLike;
+  providerBudgetCoordinator?: ProviderBudgetCoordinator | null;
   shutdownCoordinator?: ShutdownCoordinator;
 }
 
@@ -29,8 +31,15 @@ function getAuthenticatedUserId(req: Request): string {
 }
 
 export function createMatchController(options: CreateMatchControllerOptions = {}) {
+  const db = options.db ?? prisma;
   const service =
-    options.matchService ?? createMatchService(options.db ?? prisma);
+    options.matchService ??
+    createMatchService(db, {
+      providerBudgetCoordinator:
+        options.providerBudgetCoordinator !== undefined
+          ? options.providerBudgetCoordinator
+          : new ProviderBudgetCoordinator(db),
+    });
   const shutdownCoordinator = options.shutdownCoordinator;
 
   return {

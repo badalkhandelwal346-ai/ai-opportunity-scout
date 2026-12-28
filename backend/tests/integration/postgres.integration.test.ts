@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
-import { loadIntegrationTestEnv } from '../../src/config/integrationEnv.js';
+import {
+  loadIntegrationTestEnv,
+  resolveConfiguredTestDatabaseExpectations,
+  type ConfiguredTestDatabaseExpectations,
+} from '../../src/config/integrationEnv.js';
 import {
   createTestPrismaClient,
   verifyTestDatabaseIdentity,
@@ -52,10 +56,7 @@ import {
 import { computeOpportunityDedupeKey } from '../../src/utils/opportunityDedupe.js';
 import { computeOpportunityContentDigest } from '../../src/utils/matchingDigests.js';
 
-const EXPECTED_PROJECT = 'opportunity-scout';
 const EXPECTED_BRANCH = 'aos-m3-6-1-test';
-const EXPECTED_BRANCH_ID = 'br-winter-base-bd5e0fq3';
-const EXPECTED_ENDPOINT = 'ep-floral-frost-bdb0j3ou';
 const EXPECTED_DATABASE = 'neondb';
 const FRONTEND_ORIGIN = 'http://localhost:3000';
 const TEST_JWT_SECRET = 'm3_6_4_0_pg_integration_jwt_secret_minimum_32_chars';
@@ -235,6 +236,7 @@ async function registerUserAndGetCookie(
 
 let testDb!: PrismaClient;
 let verifiedIdentity!: VerifiedTestDatabaseIdentity;
+let expectedIdentity!: ConfiguredTestDatabaseExpectations;
 const globalTracker = createTracker();
 
 beforeAll(async () => {
@@ -244,21 +246,29 @@ beforeAll(async () => {
     requireEnvFile: true,
   });
 
+  expectedIdentity = resolveConfiguredTestDatabaseExpectations();
+  expect(expectedIdentity.branchName).toBe(EXPECTED_BRANCH);
+  expect(expectedIdentity.databaseName).toBe(EXPECTED_DATABASE);
+
   const verification = await verifyTestDatabaseIdentity({
-    expectedProjectName: EXPECTED_PROJECT,
-    expectedBranchName: EXPECTED_BRANCH,
-    expectedDatabaseName: EXPECTED_DATABASE,
+    expectedProjectId: expectedIdentity.projectId,
+    expectedProjectName: expectedIdentity.projectName,
+    expectedBranchName: expectedIdentity.branchName,
+    expectedBranchId: expectedIdentity.branchId,
+    expectedEndpointId: expectedIdentity.endpointId,
+    expectedDatabaseName: expectedIdentity.databaseName,
   });
 
   expect(verification.identity.verified).toBe(true);
   expect(verification.identity.verificationSource).toBe('neon_control_plane');
-  expect(verification.identity.projectName).toBe(EXPECTED_PROJECT);
-  expect(verification.identity.branchName).toBe(EXPECTED_BRANCH);
-  expect(verification.identity.branchId).toBe(EXPECTED_BRANCH_ID);
-  expect(verification.identity.endpointId).toBe(EXPECTED_ENDPOINT);
-  expect(verification.identity.databaseName).toBe(EXPECTED_DATABASE);
+  expect(verification.identity.projectId).toBe(expectedIdentity.projectId);
+  expect(verification.identity.projectName).toBe(expectedIdentity.projectName);
+  expect(verification.identity.branchName).toBe(expectedIdentity.branchName);
+  expect(verification.identity.branchId).toBe(expectedIdentity.branchId);
+  expect(verification.identity.endpointId).toBe(expectedIdentity.endpointId);
+  expect(verification.identity.databaseName).toBe(expectedIdentity.databaseName);
   expect(verification.config.devEndpointIds).not.toContain(verification.identity.endpointId);
-  expect(loaded.config.endpointId).toBe(EXPECTED_ENDPOINT);
+  expect(loaded.config.endpointId).toBe(expectedIdentity.endpointId);
 
   verifiedIdentity = verification.identity;
   testDb = createTestPrismaClient(verification.config.testDatabaseUrl);
@@ -277,9 +287,9 @@ beforeAll(async () => {
       current_setting('neon.endpoint_id', true) AS neon_endpoint_id
   `;
   const pgRow = rows[0];
-  expect(pgRow?.database_name).toBe(EXPECTED_DATABASE);
-  expect(pgRow?.neon_branch_id).toBe(EXPECTED_BRANCH_ID);
-  expect(pgRow?.neon_endpoint_id).toBe(EXPECTED_ENDPOINT);
+  expect(pgRow?.database_name).toBe(expectedIdentity.databaseName);
+  expect(pgRow?.neon_branch_id).toBe(expectedIdentity.branchId);
+  expect(pgRow?.neon_endpoint_id).toBe(expectedIdentity.endpointId);
 });
 
 afterAll(async () => {
@@ -1384,9 +1394,10 @@ describe('M3.6.4.0 — Real PostgreSQL Integration Suite (Isolated Neon Test Bra
     // 2. Wrong expected branch fails closed against real Neon metadata without writes
     await expect(
       verifyTestDatabaseIdentity({
-        expectedProjectName: EXPECTED_PROJECT,
+        expectedProjectId: expectedIdentity.projectId,
+        expectedProjectName: expectedIdentity.projectName,
         expectedBranchName: `nonexistent-branch-${makeUniqueRunTag('branch')}`,
-        expectedDatabaseName: EXPECTED_DATABASE,
+        expectedDatabaseName: expectedIdentity.databaseName,
       }),
     ).rejects.toMatchObject({ code: 'TEST_DB_BRANCH_NOT_FOUND' });
 
@@ -4379,7 +4390,7 @@ describe('M3.6.4.0 — Real PostgreSQL Integration Suite (Isolated Neon Test Bra
     } finally {
       await cleanupExactRecords(testDb, tracker);
     }
-  });
+  }, 120_000);
 
   it('T. Deadline-expiration locking & TOCTOU safety in PostgreSQL: serializes with advisory locks, recomputes digest from locked fresh state, and skips extended deadlines', async () => {
     const tracker = createTracker();

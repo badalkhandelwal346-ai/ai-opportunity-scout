@@ -122,7 +122,7 @@ export interface NemotronCompletionResult {
   usage?: NemotronUsageStats;
 }
 
-interface NemotronErrorMetadata {
+export interface NemotronErrorMetadata {
   origin: NemotronErrorOrigin;
   failureCategory: NemotronFailureCategory;
   retryable: boolean;
@@ -153,10 +153,15 @@ const INVALID_MODEL_PATTERN =
 const UNSUPPORTED_PARAM_PATTERN =
   /(?:\bunsupported\b.*\b(?:parameter|field|option|reasoning_effort|response_format|json_schema|temperature|max_tokens|tools)\b|\b(?:reasoning_effort|response_format|json_schema|extra_forbidden|unrecognized field|unknown parameter)\b)/i;
 
-function attachNemotronMetadata<T extends AppError>(error: T, meta: NemotronErrorMetadata): T {
+export function attachNemotronErrorMetadata<T extends AppError>(
+  error: T,
+  meta: NemotronErrorMetadata,
+): T {
   Object.assign(error, meta);
   return error;
 }
+
+const attachNemotronMetadata = attachNemotronErrorMetadata;
 
 export function getNemotronErrorMetadata(error: unknown): NemotronErrorMetadata | null {
   if (!error || typeof error !== 'object') return null;

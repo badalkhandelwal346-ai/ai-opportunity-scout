@@ -3,7 +3,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import {
+  DEFAULT_EXPECTED_TEST_BRANCH_NAME,
   DEFAULT_EXPECTED_TEST_DB_NAME,
+  NEON_BRANCH_ID_PATTERN,
+  NEON_ENDPOINT_ID_PATTERN,
   redactDatabaseErrorText,
   resolveTestDatabaseConfig,
   runWithVerifiedTestDatabase,
@@ -70,16 +73,100 @@ function applyParsedEnvWithoutOverride(
   }
 }
 
+export interface ConfiguredTestDatabaseExpectations {
+  projectId: string;
+  projectName: string;
+  branchId: string;
+  branchName: string;
+  endpointId: string;
+  databaseName: string;
+}
+
+/**
+ * Resolves strict, fail-closed test database identity expectations from test-only environment
+ * variables without falling back to `NEON_PROJECT_ID` or hardcoded Neon resource IDs.
+ */
+export function resolveConfiguredTestDatabaseExpectations(
+  env: NodeJS.ProcessEnv = process.env,
+): ConfiguredTestDatabaseExpectations {
+  const projectId = env.TEST_DB_NEON_PROJECT_ID?.trim() ?? '';
+  if (!projectId) {
+    throw new TestDatabaseConfigurationError(
+      'TEST_DB_NEON_PROJECT_ID is required and must identify the isolated Neon test project.',
+      'MISSING_TEST_DB_NEON_PROJECT_ID',
+    );
+  }
+  if (!NEON_PROJECT_ID_PATTERN.test(projectId)) {
+    throw new TestDatabaseConfigurationError(
+      'TEST_DB_NEON_PROJECT_ID format is invalid (expected [a-zA-Z0-9_-]).',
+      'INVALID_TEST_DB_NEON_PROJECT_ID',
+    );
+  }
+
+  const projectName = env.TEST_DB_EXPECTED_PROJECT_NAME?.trim() ?? '';
+  if (!projectName) {
+    throw new TestDatabaseConfigurationError(
+      'TEST_DB_EXPECTED_PROJECT_NAME is required and must match the isolated Neon test project name.',
+      'MISSING_TEST_DB_EXPECTED_PROJECT_NAME',
+    );
+  }
+
+  const branchId = env.TEST_DB_EXPECTED_BRANCH_ID?.trim() ?? '';
+  if (!branchId) {
+    throw new TestDatabaseConfigurationError(
+      'TEST_DB_EXPECTED_BRANCH_ID is required and must match the isolated Neon test branch ID.',
+      'MISSING_TEST_DB_EXPECTED_BRANCH_ID',
+    );
+  }
+  if (!NEON_BRANCH_ID_PATTERN.test(branchId)) {
+    throw new TestDatabaseConfigurationError(
+      'TEST_DB_EXPECTED_BRANCH_ID format is invalid (expected br-[a-z0-9-]+).',
+      'INVALID_TEST_DB_EXPECTED_BRANCH_ID',
+    );
+  }
+
+  const endpointId = env.TEST_DB_EXPECTED_ENDPOINT_ID?.trim().toLowerCase() ?? '';
+  if (!endpointId) {
+    throw new TestDatabaseConfigurationError(
+      'TEST_DB_EXPECTED_ENDPOINT_ID is required and must match the isolated Neon test endpoint ID.',
+      'MISSING_TEST_DB_EXPECTED_ENDPOINT_ID',
+    );
+  }
+  if (!NEON_ENDPOINT_ID_PATTERN.test(endpointId)) {
+    throw new TestDatabaseConfigurationError(
+      'TEST_DB_EXPECTED_ENDPOINT_ID format is invalid (expected ep-[a-z0-9-]+).',
+      'INVALID_TEST_DB_EXPECTED_ENDPOINT_ID',
+    );
+  }
+
+  const branchName =
+    env.TEST_DB_EXPECTED_BRANCH_NAME?.trim() || DEFAULT_EXPECTED_TEST_BRANCH_NAME;
+  const databaseName =
+    env.TEST_DB_EXPECTED_DATABASE_NAME?.trim() || DEFAULT_EXPECTED_TEST_DB_NAME;
+
+  return {
+    projectId,
+    projectName,
+    branchId,
+    branchName,
+    endpointId,
+    databaseName,
+  };
+}
+
 function validateControlPlaneEnvVars(
   env: NodeJS.ProcessEnv,
   requireCredentials: boolean,
 ): { hasNeonApiKey: boolean; hasNeonProjectId: boolean } {
   const rawApiKey = env.NEON_API_KEY;
+  const rawTestProjectId = env.TEST_DB_NEON_PROJECT_ID;
   const rawProjectId = env.NEON_PROJECT_ID;
   const trimmedApiKey = rawApiKey?.trim() ?? '';
-  const trimmedProjectId = rawProjectId?.trim() ?? '';
+  const trimmedTestProjectId = rawTestProjectId?.trim() ?? '';
+  const trimmedDevProjectId = rawProjectId?.trim() ?? '';
+  const effectiveProjectId = trimmedTestProjectId || trimmedDevProjectId;
   const hasNeonApiKey = trimmedApiKey.length > 0;
-  const hasNeonProjectId = trimmedProjectId.length > 0;
+  const hasNeonProjectId = effectiveProjectId.length > 0;
 
   if (rawApiKey !== undefined && trimmedApiKey.length > 0 && /\s/.test(trimmedApiKey)) {
     throw new TestDatabaseConfigurationError(
@@ -88,10 +175,22 @@ function validateControlPlaneEnvVars(
     );
   }
 
+  if (rawTestProjectId !== undefined) {
+    if (
+      trimmedTestProjectId.length === 0 ||
+      !NEON_PROJECT_ID_PATTERN.test(trimmedTestProjectId)
+    ) {
+      throw new TestDatabaseConfigurationError(
+        'TEST_DB_NEON_PROJECT_ID format is invalid (expected [a-zA-Z0-9_-]).',
+        'INVALID_TEST_DB_NEON_PROJECT_ID',
+      );
+    }
+  }
+
   if (
     rawProjectId !== undefined &&
-    trimmedProjectId.length > 0 &&
-    !NEON_PROJECT_ID_PATTERN.test(trimmedProjectId)
+    trimmedDevProjectId.length > 0 &&
+    !NEON_PROJECT_ID_PATTERN.test(trimmedDevProjectId)
   ) {
     throw new TestDatabaseConfigurationError(
       'NEON_PROJECT_ID format is invalid (expected [a-zA-Z0-9_-]).',

@@ -70,7 +70,14 @@ export const ModelName = {
   Opportunity: 'Opportunity',
   OpportunitySkill: 'OpportunitySkill',
   OpportunitySourceRecord: 'OpportunitySourceRecord',
-  OpportunityMatch: 'OpportunityMatch'
+  OpportunityMatch: 'OpportunityMatch',
+  MatchFanoutRequest: 'MatchFanoutRequest',
+  MatchRecalculationJob: 'MatchRecalculationJob',
+  MatchSuppressionState: 'MatchSuppressionState',
+  MatchSuppressionResetEvent: 'MatchSuppressionResetEvent',
+  MatchFallbackSuppression: 'MatchFallbackSuppression',
+  AiProviderBudgetState: 'AiProviderBudgetState',
+  AiProviderRequestLease: 'AiProviderRequestLease'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -410,6 +417,8 @@ export const OpportunityMatchScalarFieldEnum = {
   scoringVersion: 'scoringVersion',
   promptVersion: 'promptVersion',
   modelId: 'modelId',
+  matchingConfigVersion: 'matchingConfigVersion',
+  aiEvaluationStatus: 'aiEvaluationStatus',
   profileDigest: 'profileDigest',
   opportunityDigest: 'opportunityDigest',
   computedAt: 'computedAt',
@@ -418,6 +427,149 @@ export const OpportunityMatchScalarFieldEnum = {
 } as const
 
 export type OpportunityMatchScalarFieldEnum = (typeof OpportunityMatchScalarFieldEnum)[keyof typeof OpportunityMatchScalarFieldEnum]
+
+
+export const MatchFanoutRequestScalarFieldEnum = {
+  id: 'id',
+  targetType: 'targetType',
+  profileId: 'profileId',
+  opportunityId: 'opportunityId',
+  targetDigest: 'targetDigest',
+  matchingConfigVersion: 'matchingConfigVersion',
+  generation: 'generation',
+  cursorId: 'cursorId',
+  status: 'status',
+  triggerReason: 'triggerReason',
+  retryCount: 'retryCount',
+  workerId: 'workerId',
+  leaseToken: 'leaseToken',
+  leaseExpiresAt: 'leaseExpiresAt',
+  availableAt: 'availableAt',
+  errorCode: 'errorCode',
+  errorSummary: 'errorSummary',
+  finishedAt: 'finishedAt',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type MatchFanoutRequestScalarFieldEnum = (typeof MatchFanoutRequestScalarFieldEnum)[keyof typeof MatchFanoutRequestScalarFieldEnum]
+
+
+export const MatchRecalculationJobScalarFieldEnum = {
+  id: 'id',
+  profileId: 'profileId',
+  opportunityId: 'opportunityId',
+  matchingConfigVersion: 'matchingConfigVersion',
+  targetProfileDigest: 'targetProfileDigest',
+  targetOpportunityDigest: 'targetOpportunityDigest',
+  snapshotProfileDigest: 'snapshotProfileDigest',
+  snapshotOpportunityDigest: 'snapshotOpportunityDigest',
+  baselineEpoch: 'baselineEpoch',
+  triggerGeneration: 'triggerGeneration',
+  priority: 'priority',
+  status: 'status',
+  outcomeCode: 'outcomeCode',
+  failureCode: 'failureCode',
+  errorSummary: 'errorSummary',
+  attemptCount: 'attemptCount',
+  staleDeferralCount: 'staleDeferralCount',
+  cancelRequested: 'cancelRequested',
+  cancellationReason: 'cancellationReason',
+  workerId: 'workerId',
+  leaseToken: 'leaseToken',
+  lastHeartbeatAt: 'lastHeartbeatAt',
+  leaseExpiresAt: 'leaseExpiresAt',
+  availableAt: 'availableAt',
+  startedAt: 'startedAt',
+  finishedAt: 'finishedAt',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type MatchRecalculationJobScalarFieldEnum = (typeof MatchRecalculationJobScalarFieldEnum)[keyof typeof MatchRecalculationJobScalarFieldEnum]
+
+
+export const MatchSuppressionStateScalarFieldEnum = {
+  key: 'key',
+  currentEpoch: 'currentEpoch',
+  updatedAt: 'updatedAt'
+} as const
+
+export type MatchSuppressionStateScalarFieldEnum = (typeof MatchSuppressionStateScalarFieldEnum)[keyof typeof MatchSuppressionStateScalarFieldEnum]
+
+
+export const MatchSuppressionResetEventScalarFieldEnum = {
+  id: 'id',
+  scope: 'scope',
+  profileId: 'profileId',
+  opportunityId: 'opportunityId',
+  targetProfileIdSnapshot: 'targetProfileIdSnapshot',
+  targetOpportunityIdSnapshot: 'targetOpportunityIdSnapshot',
+  matchingConfigVersion: 'matchingConfigVersion',
+  epoch: 'epoch',
+  reason: 'reason',
+  triggeredByUserId: 'triggeredByUserId',
+  triggeredByEmailSnapshot: 'triggeredByEmailSnapshot',
+  createdAt: 'createdAt'
+} as const
+
+export type MatchSuppressionResetEventScalarFieldEnum = (typeof MatchSuppressionResetEventScalarFieldEnum)[keyof typeof MatchSuppressionResetEventScalarFieldEnum]
+
+
+export const MatchFallbackSuppressionScalarFieldEnum = {
+  id: 'id',
+  profileId: 'profileId',
+  opportunityId: 'opportunityId',
+  profileDigest: 'profileDigest',
+  opportunityDigest: 'opportunityDigest',
+  matchingConfigVersion: 'matchingConfigVersion',
+  baselineEpoch: 'baselineEpoch',
+  observedCommitEpoch: 'observedCommitEpoch',
+  reasonCode: 'reasonCode',
+  jobId: 'jobId',
+  suppressUntil: 'suppressUntil',
+  createdAt: 'createdAt'
+} as const
+
+export type MatchFallbackSuppressionScalarFieldEnum = (typeof MatchFallbackSuppressionScalarFieldEnum)[keyof typeof MatchFallbackSuppressionScalarFieldEnum]
+
+
+export const AiProviderBudgetStateScalarFieldEnum = {
+  providerKey: 'providerKey',
+  circuitState: 'circuitState',
+  circuitEpoch: 'circuitEpoch',
+  maxConcurrent: 'maxConcurrent',
+  interactiveReservedSlice: 'interactiveReservedSlice',
+  rpmLimit: 'rpmLimit',
+  tpmLimit: 'tpmLimit',
+  windowStartedAt: 'windowStartedAt',
+  windowRequestCount: 'windowRequestCount',
+  windowTokenCount: 'windowTokenCount',
+  consecutiveFailures: 'consecutiveFailures',
+  consecutive429s: 'consecutive429s',
+  openUntil: 'openUntil',
+  halfOpenProbeInFlight: 'halfOpenProbeInFlight',
+  halfOpenProbeLeaseId: 'halfOpenProbeLeaseId',
+  updatedAt: 'updatedAt'
+} as const
+
+export type AiProviderBudgetStateScalarFieldEnum = (typeof AiProviderBudgetStateScalarFieldEnum)[keyof typeof AiProviderBudgetStateScalarFieldEnum]
+
+
+export const AiProviderRequestLeaseScalarFieldEnum = {
+  id: 'id',
+  providerKey: 'providerKey',
+  leaseToken: 'leaseToken',
+  priorityClass: 'priorityClass',
+  circuitEpoch: 'circuitEpoch',
+  isHalfOpenProbe: 'isHalfOpenProbe',
+  estimatedTokens: 'estimatedTokens',
+  ownerId: 'ownerId',
+  expiresAt: 'expiresAt',
+  createdAt: 'createdAt'
+} as const
+
+export type AiProviderRequestLeaseScalarFieldEnum = (typeof AiProviderRequestLeaseScalarFieldEnum)[keyof typeof AiProviderRequestLeaseScalarFieldEnum]
 
 
 export const SortOrder = {

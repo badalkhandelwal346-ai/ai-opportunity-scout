@@ -371,6 +371,10 @@ export type OpportunityWhereInput = {
   skills?: Prisma.OpportunitySkillListRelationFilter
   sourceRecords?: Prisma.OpportunitySourceRecordListRelationFilter
   matches?: Prisma.OpportunityMatchListRelationFilter
+  matchFanoutRequests?: Prisma.MatchFanoutRequestListRelationFilter
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobListRelationFilter
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventListRelationFilter
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionListRelationFilter
 }
 
 export type OpportunityOrderByWithRelationInput = {
@@ -402,6 +406,10 @@ export type OpportunityOrderByWithRelationInput = {
   skills?: Prisma.OpportunitySkillOrderByRelationAggregateInput
   sourceRecords?: Prisma.OpportunitySourceRecordOrderByRelationAggregateInput
   matches?: Prisma.OpportunityMatchOrderByRelationAggregateInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestOrderByRelationAggregateInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobOrderByRelationAggregateInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventOrderByRelationAggregateInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionOrderByRelationAggregateInput
 }
 
 export type OpportunityWhereUniqueInput = Prisma.AtLeast<{
@@ -436,6 +444,10 @@ export type OpportunityWhereUniqueInput = Prisma.AtLeast<{
   skills?: Prisma.OpportunitySkillListRelationFilter
   sourceRecords?: Prisma.OpportunitySourceRecordListRelationFilter
   matches?: Prisma.OpportunityMatchListRelationFilter
+  matchFanoutRequests?: Prisma.MatchFanoutRequestListRelationFilter
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobListRelationFilter
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventListRelationFilter
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionListRelationFilter
 }, "id" | "dedupeKey">
 
 export type OpportunityOrderByWithAggregationInput = {
@@ -531,6 +543,10 @@ export type OpportunityCreateInput = {
   skills?: Prisma.OpportunitySkillCreateNestedManyWithoutOpportunityInput
   sourceRecords?: Prisma.OpportunitySourceRecordCreateNestedManyWithoutOpportunityInput
   matches?: Prisma.OpportunityMatchCreateNestedManyWithoutOpportunityInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestCreateNestedManyWithoutOpportunityInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobCreateNestedManyWithoutOpportunityInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventCreateNestedManyWithoutOpportunityInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionCreateNestedManyWithoutOpportunityInput
 }
 
 export type OpportunityUncheckedCreateInput = {
@@ -562,6 +578,10 @@ export type OpportunityUncheckedCreateInput = {
   skills?: Prisma.OpportunitySkillUncheckedCreateNestedManyWithoutOpportunityInput
   sourceRecords?: Prisma.OpportunitySourceRecordUncheckedCreateNestedManyWithoutOpportunityInput
   matches?: Prisma.OpportunityMatchUncheckedCreateNestedManyWithoutOpportunityInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedCreateNestedManyWithoutOpportunityInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedCreateNestedManyWithoutOpportunityInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedCreateNestedManyWithoutOpportunityInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedCreateNestedManyWithoutOpportunityInput
 }
 
 export type OpportunityUpdateInput = {
@@ -593,6 +613,10 @@ export type OpportunityUpdateInput = {
   skills?: Prisma.OpportunitySkillUpdateManyWithoutOpportunityNestedInput
   sourceRecords?: Prisma.OpportunitySourceRecordUpdateManyWithoutOpportunityNestedInput
   matches?: Prisma.OpportunityMatchUpdateManyWithoutOpportunityNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUpdateManyWithoutOpportunityNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUpdateManyWithoutOpportunityNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUpdateManyWithoutOpportunityNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUpdateManyWithoutOpportunityNestedInput
 }
 
 export type OpportunityUncheckedUpdateInput = {
@@ -624,6 +648,10 @@ export type OpportunityUncheckedUpdateInput = {
   skills?: Prisma.OpportunitySkillUncheckedUpdateManyWithoutOpportunityNestedInput
   sourceRecords?: Prisma.OpportunitySourceRecordUncheckedUpdateManyWithoutOpportunityNestedInput
   matches?: Prisma.OpportunityMatchUncheckedUpdateManyWithoutOpportunityNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedUpdateManyWithoutOpportunityNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedUpdateManyWithoutOpportunityNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedUpdateManyWithoutOpportunityNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedUpdateManyWithoutOpportunityNestedInput
 }
 
 export type OpportunityCreateManyInput = {
@@ -811,6 +839,11 @@ export type OpportunityScalarRelationFilter = {
   isNot?: Prisma.OpportunityWhereInput
 }
 
+export type OpportunityNullableScalarRelationFilter = {
+  is?: Prisma.OpportunityWhereInput | null
+  isNot?: Prisma.OpportunityWhereInput | null
+}
+
 export type OpportunityCreatedegreeRequirementsInput = {
   set: string[]
 }
@@ -883,6 +916,66 @@ export type OpportunityUpdateOneRequiredWithoutMatchesNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.OpportunityUpdateToOneWithWhereWithoutMatchesInput, Prisma.OpportunityUpdateWithoutMatchesInput>, Prisma.OpportunityUncheckedUpdateWithoutMatchesInput>
 }
 
+export type OpportunityCreateNestedOneWithoutMatchFanoutRequestsInput = {
+  create?: Prisma.XOR<Prisma.OpportunityCreateWithoutMatchFanoutRequestsInput, Prisma.OpportunityUncheckedCreateWithoutMatchFanoutRequestsInput>
+  connectOrCreate?: Prisma.OpportunityCreateOrConnectWithoutMatchFanoutRequestsInput
+  connect?: Prisma.OpportunityWhereUniqueInput
+}
+
+export type OpportunityUpdateOneWithoutMatchFanoutRequestsNestedInput = {
+  create?: Prisma.XOR<Prisma.OpportunityCreateWithoutMatchFanoutRequestsInput, Prisma.OpportunityUncheckedCreateWithoutMatchFanoutRequestsInput>
+  connectOrCreate?: Prisma.OpportunityCreateOrConnectWithoutMatchFanoutRequestsInput
+  upsert?: Prisma.OpportunityUpsertWithoutMatchFanoutRequestsInput
+  disconnect?: Prisma.OpportunityWhereInput | boolean
+  delete?: Prisma.OpportunityWhereInput | boolean
+  connect?: Prisma.OpportunityWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.OpportunityUpdateToOneWithWhereWithoutMatchFanoutRequestsInput, Prisma.OpportunityUpdateWithoutMatchFanoutRequestsInput>, Prisma.OpportunityUncheckedUpdateWithoutMatchFanoutRequestsInput>
+}
+
+export type OpportunityCreateNestedOneWithoutMatchRecalculationJobsInput = {
+  create?: Prisma.XOR<Prisma.OpportunityCreateWithoutMatchRecalculationJobsInput, Prisma.OpportunityUncheckedCreateWithoutMatchRecalculationJobsInput>
+  connectOrCreate?: Prisma.OpportunityCreateOrConnectWithoutMatchRecalculationJobsInput
+  connect?: Prisma.OpportunityWhereUniqueInput
+}
+
+export type OpportunityUpdateOneRequiredWithoutMatchRecalculationJobsNestedInput = {
+  create?: Prisma.XOR<Prisma.OpportunityCreateWithoutMatchRecalculationJobsInput, Prisma.OpportunityUncheckedCreateWithoutMatchRecalculationJobsInput>
+  connectOrCreate?: Prisma.OpportunityCreateOrConnectWithoutMatchRecalculationJobsInput
+  upsert?: Prisma.OpportunityUpsertWithoutMatchRecalculationJobsInput
+  connect?: Prisma.OpportunityWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.OpportunityUpdateToOneWithWhereWithoutMatchRecalculationJobsInput, Prisma.OpportunityUpdateWithoutMatchRecalculationJobsInput>, Prisma.OpportunityUncheckedUpdateWithoutMatchRecalculationJobsInput>
+}
+
+export type OpportunityCreateNestedOneWithoutSuppressionResetEventsInput = {
+  create?: Prisma.XOR<Prisma.OpportunityCreateWithoutSuppressionResetEventsInput, Prisma.OpportunityUncheckedCreateWithoutSuppressionResetEventsInput>
+  connectOrCreate?: Prisma.OpportunityCreateOrConnectWithoutSuppressionResetEventsInput
+  connect?: Prisma.OpportunityWhereUniqueInput
+}
+
+export type OpportunityUpdateOneWithoutSuppressionResetEventsNestedInput = {
+  create?: Prisma.XOR<Prisma.OpportunityCreateWithoutSuppressionResetEventsInput, Prisma.OpportunityUncheckedCreateWithoutSuppressionResetEventsInput>
+  connectOrCreate?: Prisma.OpportunityCreateOrConnectWithoutSuppressionResetEventsInput
+  upsert?: Prisma.OpportunityUpsertWithoutSuppressionResetEventsInput
+  disconnect?: Prisma.OpportunityWhereInput | boolean
+  delete?: Prisma.OpportunityWhereInput | boolean
+  connect?: Prisma.OpportunityWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.OpportunityUpdateToOneWithWhereWithoutSuppressionResetEventsInput, Prisma.OpportunityUpdateWithoutSuppressionResetEventsInput>, Prisma.OpportunityUncheckedUpdateWithoutSuppressionResetEventsInput>
+}
+
+export type OpportunityCreateNestedOneWithoutFallbackSuppressionsInput = {
+  create?: Prisma.XOR<Prisma.OpportunityCreateWithoutFallbackSuppressionsInput, Prisma.OpportunityUncheckedCreateWithoutFallbackSuppressionsInput>
+  connectOrCreate?: Prisma.OpportunityCreateOrConnectWithoutFallbackSuppressionsInput
+  connect?: Prisma.OpportunityWhereUniqueInput
+}
+
+export type OpportunityUpdateOneRequiredWithoutFallbackSuppressionsNestedInput = {
+  create?: Prisma.XOR<Prisma.OpportunityCreateWithoutFallbackSuppressionsInput, Prisma.OpportunityUncheckedCreateWithoutFallbackSuppressionsInput>
+  connectOrCreate?: Prisma.OpportunityCreateOrConnectWithoutFallbackSuppressionsInput
+  upsert?: Prisma.OpportunityUpsertWithoutFallbackSuppressionsInput
+  connect?: Prisma.OpportunityWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.OpportunityUpdateToOneWithWhereWithoutFallbackSuppressionsInput, Prisma.OpportunityUpdateWithoutFallbackSuppressionsInput>, Prisma.OpportunityUncheckedUpdateWithoutFallbackSuppressionsInput>
+}
+
 export type OpportunityCreateWithoutSkillsInput = {
   id?: string
   dedupeKey: string
@@ -911,6 +1004,10 @@ export type OpportunityCreateWithoutSkillsInput = {
   updatedAt?: Date | string
   sourceRecords?: Prisma.OpportunitySourceRecordCreateNestedManyWithoutOpportunityInput
   matches?: Prisma.OpportunityMatchCreateNestedManyWithoutOpportunityInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestCreateNestedManyWithoutOpportunityInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobCreateNestedManyWithoutOpportunityInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventCreateNestedManyWithoutOpportunityInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionCreateNestedManyWithoutOpportunityInput
 }
 
 export type OpportunityUncheckedCreateWithoutSkillsInput = {
@@ -941,6 +1038,10 @@ export type OpportunityUncheckedCreateWithoutSkillsInput = {
   updatedAt?: Date | string
   sourceRecords?: Prisma.OpportunitySourceRecordUncheckedCreateNestedManyWithoutOpportunityInput
   matches?: Prisma.OpportunityMatchUncheckedCreateNestedManyWithoutOpportunityInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedCreateNestedManyWithoutOpportunityInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedCreateNestedManyWithoutOpportunityInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedCreateNestedManyWithoutOpportunityInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedCreateNestedManyWithoutOpportunityInput
 }
 
 export type OpportunityCreateOrConnectWithoutSkillsInput = {
@@ -987,6 +1088,10 @@ export type OpportunityUpdateWithoutSkillsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sourceRecords?: Prisma.OpportunitySourceRecordUpdateManyWithoutOpportunityNestedInput
   matches?: Prisma.OpportunityMatchUpdateManyWithoutOpportunityNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUpdateManyWithoutOpportunityNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUpdateManyWithoutOpportunityNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUpdateManyWithoutOpportunityNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUpdateManyWithoutOpportunityNestedInput
 }
 
 export type OpportunityUncheckedUpdateWithoutSkillsInput = {
@@ -1017,6 +1122,10 @@ export type OpportunityUncheckedUpdateWithoutSkillsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sourceRecords?: Prisma.OpportunitySourceRecordUncheckedUpdateManyWithoutOpportunityNestedInput
   matches?: Prisma.OpportunityMatchUncheckedUpdateManyWithoutOpportunityNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedUpdateManyWithoutOpportunityNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedUpdateManyWithoutOpportunityNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedUpdateManyWithoutOpportunityNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedUpdateManyWithoutOpportunityNestedInput
 }
 
 export type OpportunityCreateWithoutSourceRecordsInput = {
@@ -1047,6 +1156,10 @@ export type OpportunityCreateWithoutSourceRecordsInput = {
   updatedAt?: Date | string
   skills?: Prisma.OpportunitySkillCreateNestedManyWithoutOpportunityInput
   matches?: Prisma.OpportunityMatchCreateNestedManyWithoutOpportunityInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestCreateNestedManyWithoutOpportunityInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobCreateNestedManyWithoutOpportunityInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventCreateNestedManyWithoutOpportunityInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionCreateNestedManyWithoutOpportunityInput
 }
 
 export type OpportunityUncheckedCreateWithoutSourceRecordsInput = {
@@ -1077,6 +1190,10 @@ export type OpportunityUncheckedCreateWithoutSourceRecordsInput = {
   updatedAt?: Date | string
   skills?: Prisma.OpportunitySkillUncheckedCreateNestedManyWithoutOpportunityInput
   matches?: Prisma.OpportunityMatchUncheckedCreateNestedManyWithoutOpportunityInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedCreateNestedManyWithoutOpportunityInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedCreateNestedManyWithoutOpportunityInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedCreateNestedManyWithoutOpportunityInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedCreateNestedManyWithoutOpportunityInput
 }
 
 export type OpportunityCreateOrConnectWithoutSourceRecordsInput = {
@@ -1123,6 +1240,10 @@ export type OpportunityUpdateWithoutSourceRecordsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   skills?: Prisma.OpportunitySkillUpdateManyWithoutOpportunityNestedInput
   matches?: Prisma.OpportunityMatchUpdateManyWithoutOpportunityNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUpdateManyWithoutOpportunityNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUpdateManyWithoutOpportunityNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUpdateManyWithoutOpportunityNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUpdateManyWithoutOpportunityNestedInput
 }
 
 export type OpportunityUncheckedUpdateWithoutSourceRecordsInput = {
@@ -1153,6 +1274,10 @@ export type OpportunityUncheckedUpdateWithoutSourceRecordsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   skills?: Prisma.OpportunitySkillUncheckedUpdateManyWithoutOpportunityNestedInput
   matches?: Prisma.OpportunityMatchUncheckedUpdateManyWithoutOpportunityNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedUpdateManyWithoutOpportunityNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedUpdateManyWithoutOpportunityNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedUpdateManyWithoutOpportunityNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedUpdateManyWithoutOpportunityNestedInput
 }
 
 export type OpportunityCreateWithoutMatchesInput = {
@@ -1183,6 +1308,10 @@ export type OpportunityCreateWithoutMatchesInput = {
   updatedAt?: Date | string
   skills?: Prisma.OpportunitySkillCreateNestedManyWithoutOpportunityInput
   sourceRecords?: Prisma.OpportunitySourceRecordCreateNestedManyWithoutOpportunityInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestCreateNestedManyWithoutOpportunityInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobCreateNestedManyWithoutOpportunityInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventCreateNestedManyWithoutOpportunityInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionCreateNestedManyWithoutOpportunityInput
 }
 
 export type OpportunityUncheckedCreateWithoutMatchesInput = {
@@ -1213,6 +1342,10 @@ export type OpportunityUncheckedCreateWithoutMatchesInput = {
   updatedAt?: Date | string
   skills?: Prisma.OpportunitySkillUncheckedCreateNestedManyWithoutOpportunityInput
   sourceRecords?: Prisma.OpportunitySourceRecordUncheckedCreateNestedManyWithoutOpportunityInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedCreateNestedManyWithoutOpportunityInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedCreateNestedManyWithoutOpportunityInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedCreateNestedManyWithoutOpportunityInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedCreateNestedManyWithoutOpportunityInput
 }
 
 export type OpportunityCreateOrConnectWithoutMatchesInput = {
@@ -1259,6 +1392,10 @@ export type OpportunityUpdateWithoutMatchesInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   skills?: Prisma.OpportunitySkillUpdateManyWithoutOpportunityNestedInput
   sourceRecords?: Prisma.OpportunitySourceRecordUpdateManyWithoutOpportunityNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUpdateManyWithoutOpportunityNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUpdateManyWithoutOpportunityNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUpdateManyWithoutOpportunityNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUpdateManyWithoutOpportunityNestedInput
 }
 
 export type OpportunityUncheckedUpdateWithoutMatchesInput = {
@@ -1289,6 +1426,618 @@ export type OpportunityUncheckedUpdateWithoutMatchesInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   skills?: Prisma.OpportunitySkillUncheckedUpdateManyWithoutOpportunityNestedInput
   sourceRecords?: Prisma.OpportunitySourceRecordUncheckedUpdateManyWithoutOpportunityNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedUpdateManyWithoutOpportunityNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedUpdateManyWithoutOpportunityNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedUpdateManyWithoutOpportunityNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedUpdateManyWithoutOpportunityNestedInput
+}
+
+export type OpportunityCreateWithoutMatchFanoutRequestsInput = {
+  id?: string
+  dedupeKey: string
+  title: string
+  organization?: string | null
+  category?: $Enums.OpportunityCategory
+  description: string
+  applicationUrl: string
+  canonicalApplicationUrl: string
+  countryCode?: string
+  location?: string | null
+  workMode?: $Enums.OpportunityWorkMode
+  employmentType?: string | null
+  eligibilityCriteria?: string | null
+  degreeRequirements?: Prisma.OpportunityCreatedegreeRequirementsInput | string[]
+  graduationYears?: Prisma.OpportunityCreategraduationYearsInput | number[]
+  applicationDeadline?: Date | string | null
+  sourceDeadlineText?: string | null
+  publishedAt?: Date | string | null
+  firstDiscoveredAt?: Date | string
+  lastVerifiedAt?: Date | string | null
+  status?: $Enums.OpportunityStatus
+  statusReason?: string | null
+  contentDigest?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  skills?: Prisma.OpportunitySkillCreateNestedManyWithoutOpportunityInput
+  sourceRecords?: Prisma.OpportunitySourceRecordCreateNestedManyWithoutOpportunityInput
+  matches?: Prisma.OpportunityMatchCreateNestedManyWithoutOpportunityInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobCreateNestedManyWithoutOpportunityInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventCreateNestedManyWithoutOpportunityInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionCreateNestedManyWithoutOpportunityInput
+}
+
+export type OpportunityUncheckedCreateWithoutMatchFanoutRequestsInput = {
+  id?: string
+  dedupeKey: string
+  title: string
+  organization?: string | null
+  category?: $Enums.OpportunityCategory
+  description: string
+  applicationUrl: string
+  canonicalApplicationUrl: string
+  countryCode?: string
+  location?: string | null
+  workMode?: $Enums.OpportunityWorkMode
+  employmentType?: string | null
+  eligibilityCriteria?: string | null
+  degreeRequirements?: Prisma.OpportunityCreatedegreeRequirementsInput | string[]
+  graduationYears?: Prisma.OpportunityCreategraduationYearsInput | number[]
+  applicationDeadline?: Date | string | null
+  sourceDeadlineText?: string | null
+  publishedAt?: Date | string | null
+  firstDiscoveredAt?: Date | string
+  lastVerifiedAt?: Date | string | null
+  status?: $Enums.OpportunityStatus
+  statusReason?: string | null
+  contentDigest?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  skills?: Prisma.OpportunitySkillUncheckedCreateNestedManyWithoutOpportunityInput
+  sourceRecords?: Prisma.OpportunitySourceRecordUncheckedCreateNestedManyWithoutOpportunityInput
+  matches?: Prisma.OpportunityMatchUncheckedCreateNestedManyWithoutOpportunityInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedCreateNestedManyWithoutOpportunityInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedCreateNestedManyWithoutOpportunityInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedCreateNestedManyWithoutOpportunityInput
+}
+
+export type OpportunityCreateOrConnectWithoutMatchFanoutRequestsInput = {
+  where: Prisma.OpportunityWhereUniqueInput
+  create: Prisma.XOR<Prisma.OpportunityCreateWithoutMatchFanoutRequestsInput, Prisma.OpportunityUncheckedCreateWithoutMatchFanoutRequestsInput>
+}
+
+export type OpportunityUpsertWithoutMatchFanoutRequestsInput = {
+  update: Prisma.XOR<Prisma.OpportunityUpdateWithoutMatchFanoutRequestsInput, Prisma.OpportunityUncheckedUpdateWithoutMatchFanoutRequestsInput>
+  create: Prisma.XOR<Prisma.OpportunityCreateWithoutMatchFanoutRequestsInput, Prisma.OpportunityUncheckedCreateWithoutMatchFanoutRequestsInput>
+  where?: Prisma.OpportunityWhereInput
+}
+
+export type OpportunityUpdateToOneWithWhereWithoutMatchFanoutRequestsInput = {
+  where?: Prisma.OpportunityWhereInput
+  data: Prisma.XOR<Prisma.OpportunityUpdateWithoutMatchFanoutRequestsInput, Prisma.OpportunityUncheckedUpdateWithoutMatchFanoutRequestsInput>
+}
+
+export type OpportunityUpdateWithoutMatchFanoutRequestsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  dedupeKey?: Prisma.StringFieldUpdateOperationsInput | string
+  title?: Prisma.StringFieldUpdateOperationsInput | string
+  organization?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  category?: Prisma.EnumOpportunityCategoryFieldUpdateOperationsInput | $Enums.OpportunityCategory
+  description?: Prisma.StringFieldUpdateOperationsInput | string
+  applicationUrl?: Prisma.StringFieldUpdateOperationsInput | string
+  canonicalApplicationUrl?: Prisma.StringFieldUpdateOperationsInput | string
+  countryCode?: Prisma.StringFieldUpdateOperationsInput | string
+  location?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  workMode?: Prisma.EnumOpportunityWorkModeFieldUpdateOperationsInput | $Enums.OpportunityWorkMode
+  employmentType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  eligibilityCriteria?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  degreeRequirements?: Prisma.OpportunityUpdatedegreeRequirementsInput | string[]
+  graduationYears?: Prisma.OpportunityUpdategraduationYearsInput | number[]
+  applicationDeadline?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  sourceDeadlineText?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  publishedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  firstDiscoveredAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  lastVerifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  status?: Prisma.EnumOpportunityStatusFieldUpdateOperationsInput | $Enums.OpportunityStatus
+  statusReason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  contentDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  skills?: Prisma.OpportunitySkillUpdateManyWithoutOpportunityNestedInput
+  sourceRecords?: Prisma.OpportunitySourceRecordUpdateManyWithoutOpportunityNestedInput
+  matches?: Prisma.OpportunityMatchUpdateManyWithoutOpportunityNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUpdateManyWithoutOpportunityNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUpdateManyWithoutOpportunityNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUpdateManyWithoutOpportunityNestedInput
+}
+
+export type OpportunityUncheckedUpdateWithoutMatchFanoutRequestsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  dedupeKey?: Prisma.StringFieldUpdateOperationsInput | string
+  title?: Prisma.StringFieldUpdateOperationsInput | string
+  organization?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  category?: Prisma.EnumOpportunityCategoryFieldUpdateOperationsInput | $Enums.OpportunityCategory
+  description?: Prisma.StringFieldUpdateOperationsInput | string
+  applicationUrl?: Prisma.StringFieldUpdateOperationsInput | string
+  canonicalApplicationUrl?: Prisma.StringFieldUpdateOperationsInput | string
+  countryCode?: Prisma.StringFieldUpdateOperationsInput | string
+  location?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  workMode?: Prisma.EnumOpportunityWorkModeFieldUpdateOperationsInput | $Enums.OpportunityWorkMode
+  employmentType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  eligibilityCriteria?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  degreeRequirements?: Prisma.OpportunityUpdatedegreeRequirementsInput | string[]
+  graduationYears?: Prisma.OpportunityUpdategraduationYearsInput | number[]
+  applicationDeadline?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  sourceDeadlineText?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  publishedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  firstDiscoveredAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  lastVerifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  status?: Prisma.EnumOpportunityStatusFieldUpdateOperationsInput | $Enums.OpportunityStatus
+  statusReason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  contentDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  skills?: Prisma.OpportunitySkillUncheckedUpdateManyWithoutOpportunityNestedInput
+  sourceRecords?: Prisma.OpportunitySourceRecordUncheckedUpdateManyWithoutOpportunityNestedInput
+  matches?: Prisma.OpportunityMatchUncheckedUpdateManyWithoutOpportunityNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedUpdateManyWithoutOpportunityNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedUpdateManyWithoutOpportunityNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedUpdateManyWithoutOpportunityNestedInput
+}
+
+export type OpportunityCreateWithoutMatchRecalculationJobsInput = {
+  id?: string
+  dedupeKey: string
+  title: string
+  organization?: string | null
+  category?: $Enums.OpportunityCategory
+  description: string
+  applicationUrl: string
+  canonicalApplicationUrl: string
+  countryCode?: string
+  location?: string | null
+  workMode?: $Enums.OpportunityWorkMode
+  employmentType?: string | null
+  eligibilityCriteria?: string | null
+  degreeRequirements?: Prisma.OpportunityCreatedegreeRequirementsInput | string[]
+  graduationYears?: Prisma.OpportunityCreategraduationYearsInput | number[]
+  applicationDeadline?: Date | string | null
+  sourceDeadlineText?: string | null
+  publishedAt?: Date | string | null
+  firstDiscoveredAt?: Date | string
+  lastVerifiedAt?: Date | string | null
+  status?: $Enums.OpportunityStatus
+  statusReason?: string | null
+  contentDigest?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  skills?: Prisma.OpportunitySkillCreateNestedManyWithoutOpportunityInput
+  sourceRecords?: Prisma.OpportunitySourceRecordCreateNestedManyWithoutOpportunityInput
+  matches?: Prisma.OpportunityMatchCreateNestedManyWithoutOpportunityInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestCreateNestedManyWithoutOpportunityInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventCreateNestedManyWithoutOpportunityInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionCreateNestedManyWithoutOpportunityInput
+}
+
+export type OpportunityUncheckedCreateWithoutMatchRecalculationJobsInput = {
+  id?: string
+  dedupeKey: string
+  title: string
+  organization?: string | null
+  category?: $Enums.OpportunityCategory
+  description: string
+  applicationUrl: string
+  canonicalApplicationUrl: string
+  countryCode?: string
+  location?: string | null
+  workMode?: $Enums.OpportunityWorkMode
+  employmentType?: string | null
+  eligibilityCriteria?: string | null
+  degreeRequirements?: Prisma.OpportunityCreatedegreeRequirementsInput | string[]
+  graduationYears?: Prisma.OpportunityCreategraduationYearsInput | number[]
+  applicationDeadline?: Date | string | null
+  sourceDeadlineText?: string | null
+  publishedAt?: Date | string | null
+  firstDiscoveredAt?: Date | string
+  lastVerifiedAt?: Date | string | null
+  status?: $Enums.OpportunityStatus
+  statusReason?: string | null
+  contentDigest?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  skills?: Prisma.OpportunitySkillUncheckedCreateNestedManyWithoutOpportunityInput
+  sourceRecords?: Prisma.OpportunitySourceRecordUncheckedCreateNestedManyWithoutOpportunityInput
+  matches?: Prisma.OpportunityMatchUncheckedCreateNestedManyWithoutOpportunityInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedCreateNestedManyWithoutOpportunityInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedCreateNestedManyWithoutOpportunityInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedCreateNestedManyWithoutOpportunityInput
+}
+
+export type OpportunityCreateOrConnectWithoutMatchRecalculationJobsInput = {
+  where: Prisma.OpportunityWhereUniqueInput
+  create: Prisma.XOR<Prisma.OpportunityCreateWithoutMatchRecalculationJobsInput, Prisma.OpportunityUncheckedCreateWithoutMatchRecalculationJobsInput>
+}
+
+export type OpportunityUpsertWithoutMatchRecalculationJobsInput = {
+  update: Prisma.XOR<Prisma.OpportunityUpdateWithoutMatchRecalculationJobsInput, Prisma.OpportunityUncheckedUpdateWithoutMatchRecalculationJobsInput>
+  create: Prisma.XOR<Prisma.OpportunityCreateWithoutMatchRecalculationJobsInput, Prisma.OpportunityUncheckedCreateWithoutMatchRecalculationJobsInput>
+  where?: Prisma.OpportunityWhereInput
+}
+
+export type OpportunityUpdateToOneWithWhereWithoutMatchRecalculationJobsInput = {
+  where?: Prisma.OpportunityWhereInput
+  data: Prisma.XOR<Prisma.OpportunityUpdateWithoutMatchRecalculationJobsInput, Prisma.OpportunityUncheckedUpdateWithoutMatchRecalculationJobsInput>
+}
+
+export type OpportunityUpdateWithoutMatchRecalculationJobsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  dedupeKey?: Prisma.StringFieldUpdateOperationsInput | string
+  title?: Prisma.StringFieldUpdateOperationsInput | string
+  organization?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  category?: Prisma.EnumOpportunityCategoryFieldUpdateOperationsInput | $Enums.OpportunityCategory
+  description?: Prisma.StringFieldUpdateOperationsInput | string
+  applicationUrl?: Prisma.StringFieldUpdateOperationsInput | string
+  canonicalApplicationUrl?: Prisma.StringFieldUpdateOperationsInput | string
+  countryCode?: Prisma.StringFieldUpdateOperationsInput | string
+  location?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  workMode?: Prisma.EnumOpportunityWorkModeFieldUpdateOperationsInput | $Enums.OpportunityWorkMode
+  employmentType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  eligibilityCriteria?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  degreeRequirements?: Prisma.OpportunityUpdatedegreeRequirementsInput | string[]
+  graduationYears?: Prisma.OpportunityUpdategraduationYearsInput | number[]
+  applicationDeadline?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  sourceDeadlineText?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  publishedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  firstDiscoveredAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  lastVerifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  status?: Prisma.EnumOpportunityStatusFieldUpdateOperationsInput | $Enums.OpportunityStatus
+  statusReason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  contentDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  skills?: Prisma.OpportunitySkillUpdateManyWithoutOpportunityNestedInput
+  sourceRecords?: Prisma.OpportunitySourceRecordUpdateManyWithoutOpportunityNestedInput
+  matches?: Prisma.OpportunityMatchUpdateManyWithoutOpportunityNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUpdateManyWithoutOpportunityNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUpdateManyWithoutOpportunityNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUpdateManyWithoutOpportunityNestedInput
+}
+
+export type OpportunityUncheckedUpdateWithoutMatchRecalculationJobsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  dedupeKey?: Prisma.StringFieldUpdateOperationsInput | string
+  title?: Prisma.StringFieldUpdateOperationsInput | string
+  organization?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  category?: Prisma.EnumOpportunityCategoryFieldUpdateOperationsInput | $Enums.OpportunityCategory
+  description?: Prisma.StringFieldUpdateOperationsInput | string
+  applicationUrl?: Prisma.StringFieldUpdateOperationsInput | string
+  canonicalApplicationUrl?: Prisma.StringFieldUpdateOperationsInput | string
+  countryCode?: Prisma.StringFieldUpdateOperationsInput | string
+  location?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  workMode?: Prisma.EnumOpportunityWorkModeFieldUpdateOperationsInput | $Enums.OpportunityWorkMode
+  employmentType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  eligibilityCriteria?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  degreeRequirements?: Prisma.OpportunityUpdatedegreeRequirementsInput | string[]
+  graduationYears?: Prisma.OpportunityUpdategraduationYearsInput | number[]
+  applicationDeadline?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  sourceDeadlineText?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  publishedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  firstDiscoveredAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  lastVerifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  status?: Prisma.EnumOpportunityStatusFieldUpdateOperationsInput | $Enums.OpportunityStatus
+  statusReason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  contentDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  skills?: Prisma.OpportunitySkillUncheckedUpdateManyWithoutOpportunityNestedInput
+  sourceRecords?: Prisma.OpportunitySourceRecordUncheckedUpdateManyWithoutOpportunityNestedInput
+  matches?: Prisma.OpportunityMatchUncheckedUpdateManyWithoutOpportunityNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedUpdateManyWithoutOpportunityNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedUpdateManyWithoutOpportunityNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedUpdateManyWithoutOpportunityNestedInput
+}
+
+export type OpportunityCreateWithoutSuppressionResetEventsInput = {
+  id?: string
+  dedupeKey: string
+  title: string
+  organization?: string | null
+  category?: $Enums.OpportunityCategory
+  description: string
+  applicationUrl: string
+  canonicalApplicationUrl: string
+  countryCode?: string
+  location?: string | null
+  workMode?: $Enums.OpportunityWorkMode
+  employmentType?: string | null
+  eligibilityCriteria?: string | null
+  degreeRequirements?: Prisma.OpportunityCreatedegreeRequirementsInput | string[]
+  graduationYears?: Prisma.OpportunityCreategraduationYearsInput | number[]
+  applicationDeadline?: Date | string | null
+  sourceDeadlineText?: string | null
+  publishedAt?: Date | string | null
+  firstDiscoveredAt?: Date | string
+  lastVerifiedAt?: Date | string | null
+  status?: $Enums.OpportunityStatus
+  statusReason?: string | null
+  contentDigest?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  skills?: Prisma.OpportunitySkillCreateNestedManyWithoutOpportunityInput
+  sourceRecords?: Prisma.OpportunitySourceRecordCreateNestedManyWithoutOpportunityInput
+  matches?: Prisma.OpportunityMatchCreateNestedManyWithoutOpportunityInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestCreateNestedManyWithoutOpportunityInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobCreateNestedManyWithoutOpportunityInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionCreateNestedManyWithoutOpportunityInput
+}
+
+export type OpportunityUncheckedCreateWithoutSuppressionResetEventsInput = {
+  id?: string
+  dedupeKey: string
+  title: string
+  organization?: string | null
+  category?: $Enums.OpportunityCategory
+  description: string
+  applicationUrl: string
+  canonicalApplicationUrl: string
+  countryCode?: string
+  location?: string | null
+  workMode?: $Enums.OpportunityWorkMode
+  employmentType?: string | null
+  eligibilityCriteria?: string | null
+  degreeRequirements?: Prisma.OpportunityCreatedegreeRequirementsInput | string[]
+  graduationYears?: Prisma.OpportunityCreategraduationYearsInput | number[]
+  applicationDeadline?: Date | string | null
+  sourceDeadlineText?: string | null
+  publishedAt?: Date | string | null
+  firstDiscoveredAt?: Date | string
+  lastVerifiedAt?: Date | string | null
+  status?: $Enums.OpportunityStatus
+  statusReason?: string | null
+  contentDigest?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  skills?: Prisma.OpportunitySkillUncheckedCreateNestedManyWithoutOpportunityInput
+  sourceRecords?: Prisma.OpportunitySourceRecordUncheckedCreateNestedManyWithoutOpportunityInput
+  matches?: Prisma.OpportunityMatchUncheckedCreateNestedManyWithoutOpportunityInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedCreateNestedManyWithoutOpportunityInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedCreateNestedManyWithoutOpportunityInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedCreateNestedManyWithoutOpportunityInput
+}
+
+export type OpportunityCreateOrConnectWithoutSuppressionResetEventsInput = {
+  where: Prisma.OpportunityWhereUniqueInput
+  create: Prisma.XOR<Prisma.OpportunityCreateWithoutSuppressionResetEventsInput, Prisma.OpportunityUncheckedCreateWithoutSuppressionResetEventsInput>
+}
+
+export type OpportunityUpsertWithoutSuppressionResetEventsInput = {
+  update: Prisma.XOR<Prisma.OpportunityUpdateWithoutSuppressionResetEventsInput, Prisma.OpportunityUncheckedUpdateWithoutSuppressionResetEventsInput>
+  create: Prisma.XOR<Prisma.OpportunityCreateWithoutSuppressionResetEventsInput, Prisma.OpportunityUncheckedCreateWithoutSuppressionResetEventsInput>
+  where?: Prisma.OpportunityWhereInput
+}
+
+export type OpportunityUpdateToOneWithWhereWithoutSuppressionResetEventsInput = {
+  where?: Prisma.OpportunityWhereInput
+  data: Prisma.XOR<Prisma.OpportunityUpdateWithoutSuppressionResetEventsInput, Prisma.OpportunityUncheckedUpdateWithoutSuppressionResetEventsInput>
+}
+
+export type OpportunityUpdateWithoutSuppressionResetEventsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  dedupeKey?: Prisma.StringFieldUpdateOperationsInput | string
+  title?: Prisma.StringFieldUpdateOperationsInput | string
+  organization?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  category?: Prisma.EnumOpportunityCategoryFieldUpdateOperationsInput | $Enums.OpportunityCategory
+  description?: Prisma.StringFieldUpdateOperationsInput | string
+  applicationUrl?: Prisma.StringFieldUpdateOperationsInput | string
+  canonicalApplicationUrl?: Prisma.StringFieldUpdateOperationsInput | string
+  countryCode?: Prisma.StringFieldUpdateOperationsInput | string
+  location?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  workMode?: Prisma.EnumOpportunityWorkModeFieldUpdateOperationsInput | $Enums.OpportunityWorkMode
+  employmentType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  eligibilityCriteria?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  degreeRequirements?: Prisma.OpportunityUpdatedegreeRequirementsInput | string[]
+  graduationYears?: Prisma.OpportunityUpdategraduationYearsInput | number[]
+  applicationDeadline?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  sourceDeadlineText?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  publishedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  firstDiscoveredAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  lastVerifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  status?: Prisma.EnumOpportunityStatusFieldUpdateOperationsInput | $Enums.OpportunityStatus
+  statusReason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  contentDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  skills?: Prisma.OpportunitySkillUpdateManyWithoutOpportunityNestedInput
+  sourceRecords?: Prisma.OpportunitySourceRecordUpdateManyWithoutOpportunityNestedInput
+  matches?: Prisma.OpportunityMatchUpdateManyWithoutOpportunityNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUpdateManyWithoutOpportunityNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUpdateManyWithoutOpportunityNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUpdateManyWithoutOpportunityNestedInput
+}
+
+export type OpportunityUncheckedUpdateWithoutSuppressionResetEventsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  dedupeKey?: Prisma.StringFieldUpdateOperationsInput | string
+  title?: Prisma.StringFieldUpdateOperationsInput | string
+  organization?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  category?: Prisma.EnumOpportunityCategoryFieldUpdateOperationsInput | $Enums.OpportunityCategory
+  description?: Prisma.StringFieldUpdateOperationsInput | string
+  applicationUrl?: Prisma.StringFieldUpdateOperationsInput | string
+  canonicalApplicationUrl?: Prisma.StringFieldUpdateOperationsInput | string
+  countryCode?: Prisma.StringFieldUpdateOperationsInput | string
+  location?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  workMode?: Prisma.EnumOpportunityWorkModeFieldUpdateOperationsInput | $Enums.OpportunityWorkMode
+  employmentType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  eligibilityCriteria?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  degreeRequirements?: Prisma.OpportunityUpdatedegreeRequirementsInput | string[]
+  graduationYears?: Prisma.OpportunityUpdategraduationYearsInput | number[]
+  applicationDeadline?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  sourceDeadlineText?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  publishedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  firstDiscoveredAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  lastVerifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  status?: Prisma.EnumOpportunityStatusFieldUpdateOperationsInput | $Enums.OpportunityStatus
+  statusReason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  contentDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  skills?: Prisma.OpportunitySkillUncheckedUpdateManyWithoutOpportunityNestedInput
+  sourceRecords?: Prisma.OpportunitySourceRecordUncheckedUpdateManyWithoutOpportunityNestedInput
+  matches?: Prisma.OpportunityMatchUncheckedUpdateManyWithoutOpportunityNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedUpdateManyWithoutOpportunityNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedUpdateManyWithoutOpportunityNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedUpdateManyWithoutOpportunityNestedInput
+}
+
+export type OpportunityCreateWithoutFallbackSuppressionsInput = {
+  id?: string
+  dedupeKey: string
+  title: string
+  organization?: string | null
+  category?: $Enums.OpportunityCategory
+  description: string
+  applicationUrl: string
+  canonicalApplicationUrl: string
+  countryCode?: string
+  location?: string | null
+  workMode?: $Enums.OpportunityWorkMode
+  employmentType?: string | null
+  eligibilityCriteria?: string | null
+  degreeRequirements?: Prisma.OpportunityCreatedegreeRequirementsInput | string[]
+  graduationYears?: Prisma.OpportunityCreategraduationYearsInput | number[]
+  applicationDeadline?: Date | string | null
+  sourceDeadlineText?: string | null
+  publishedAt?: Date | string | null
+  firstDiscoveredAt?: Date | string
+  lastVerifiedAt?: Date | string | null
+  status?: $Enums.OpportunityStatus
+  statusReason?: string | null
+  contentDigest?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  skills?: Prisma.OpportunitySkillCreateNestedManyWithoutOpportunityInput
+  sourceRecords?: Prisma.OpportunitySourceRecordCreateNestedManyWithoutOpportunityInput
+  matches?: Prisma.OpportunityMatchCreateNestedManyWithoutOpportunityInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestCreateNestedManyWithoutOpportunityInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobCreateNestedManyWithoutOpportunityInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventCreateNestedManyWithoutOpportunityInput
+}
+
+export type OpportunityUncheckedCreateWithoutFallbackSuppressionsInput = {
+  id?: string
+  dedupeKey: string
+  title: string
+  organization?: string | null
+  category?: $Enums.OpportunityCategory
+  description: string
+  applicationUrl: string
+  canonicalApplicationUrl: string
+  countryCode?: string
+  location?: string | null
+  workMode?: $Enums.OpportunityWorkMode
+  employmentType?: string | null
+  eligibilityCriteria?: string | null
+  degreeRequirements?: Prisma.OpportunityCreatedegreeRequirementsInput | string[]
+  graduationYears?: Prisma.OpportunityCreategraduationYearsInput | number[]
+  applicationDeadline?: Date | string | null
+  sourceDeadlineText?: string | null
+  publishedAt?: Date | string | null
+  firstDiscoveredAt?: Date | string
+  lastVerifiedAt?: Date | string | null
+  status?: $Enums.OpportunityStatus
+  statusReason?: string | null
+  contentDigest?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  skills?: Prisma.OpportunitySkillUncheckedCreateNestedManyWithoutOpportunityInput
+  sourceRecords?: Prisma.OpportunitySourceRecordUncheckedCreateNestedManyWithoutOpportunityInput
+  matches?: Prisma.OpportunityMatchUncheckedCreateNestedManyWithoutOpportunityInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedCreateNestedManyWithoutOpportunityInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedCreateNestedManyWithoutOpportunityInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedCreateNestedManyWithoutOpportunityInput
+}
+
+export type OpportunityCreateOrConnectWithoutFallbackSuppressionsInput = {
+  where: Prisma.OpportunityWhereUniqueInput
+  create: Prisma.XOR<Prisma.OpportunityCreateWithoutFallbackSuppressionsInput, Prisma.OpportunityUncheckedCreateWithoutFallbackSuppressionsInput>
+}
+
+export type OpportunityUpsertWithoutFallbackSuppressionsInput = {
+  update: Prisma.XOR<Prisma.OpportunityUpdateWithoutFallbackSuppressionsInput, Prisma.OpportunityUncheckedUpdateWithoutFallbackSuppressionsInput>
+  create: Prisma.XOR<Prisma.OpportunityCreateWithoutFallbackSuppressionsInput, Prisma.OpportunityUncheckedCreateWithoutFallbackSuppressionsInput>
+  where?: Prisma.OpportunityWhereInput
+}
+
+export type OpportunityUpdateToOneWithWhereWithoutFallbackSuppressionsInput = {
+  where?: Prisma.OpportunityWhereInput
+  data: Prisma.XOR<Prisma.OpportunityUpdateWithoutFallbackSuppressionsInput, Prisma.OpportunityUncheckedUpdateWithoutFallbackSuppressionsInput>
+}
+
+export type OpportunityUpdateWithoutFallbackSuppressionsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  dedupeKey?: Prisma.StringFieldUpdateOperationsInput | string
+  title?: Prisma.StringFieldUpdateOperationsInput | string
+  organization?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  category?: Prisma.EnumOpportunityCategoryFieldUpdateOperationsInput | $Enums.OpportunityCategory
+  description?: Prisma.StringFieldUpdateOperationsInput | string
+  applicationUrl?: Prisma.StringFieldUpdateOperationsInput | string
+  canonicalApplicationUrl?: Prisma.StringFieldUpdateOperationsInput | string
+  countryCode?: Prisma.StringFieldUpdateOperationsInput | string
+  location?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  workMode?: Prisma.EnumOpportunityWorkModeFieldUpdateOperationsInput | $Enums.OpportunityWorkMode
+  employmentType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  eligibilityCriteria?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  degreeRequirements?: Prisma.OpportunityUpdatedegreeRequirementsInput | string[]
+  graduationYears?: Prisma.OpportunityUpdategraduationYearsInput | number[]
+  applicationDeadline?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  sourceDeadlineText?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  publishedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  firstDiscoveredAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  lastVerifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  status?: Prisma.EnumOpportunityStatusFieldUpdateOperationsInput | $Enums.OpportunityStatus
+  statusReason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  contentDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  skills?: Prisma.OpportunitySkillUpdateManyWithoutOpportunityNestedInput
+  sourceRecords?: Prisma.OpportunitySourceRecordUpdateManyWithoutOpportunityNestedInput
+  matches?: Prisma.OpportunityMatchUpdateManyWithoutOpportunityNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUpdateManyWithoutOpportunityNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUpdateManyWithoutOpportunityNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUpdateManyWithoutOpportunityNestedInput
+}
+
+export type OpportunityUncheckedUpdateWithoutFallbackSuppressionsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  dedupeKey?: Prisma.StringFieldUpdateOperationsInput | string
+  title?: Prisma.StringFieldUpdateOperationsInput | string
+  organization?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  category?: Prisma.EnumOpportunityCategoryFieldUpdateOperationsInput | $Enums.OpportunityCategory
+  description?: Prisma.StringFieldUpdateOperationsInput | string
+  applicationUrl?: Prisma.StringFieldUpdateOperationsInput | string
+  canonicalApplicationUrl?: Prisma.StringFieldUpdateOperationsInput | string
+  countryCode?: Prisma.StringFieldUpdateOperationsInput | string
+  location?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  workMode?: Prisma.EnumOpportunityWorkModeFieldUpdateOperationsInput | $Enums.OpportunityWorkMode
+  employmentType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  eligibilityCriteria?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  degreeRequirements?: Prisma.OpportunityUpdatedegreeRequirementsInput | string[]
+  graduationYears?: Prisma.OpportunityUpdategraduationYearsInput | number[]
+  applicationDeadline?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  sourceDeadlineText?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  publishedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  firstDiscoveredAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  lastVerifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  status?: Prisma.EnumOpportunityStatusFieldUpdateOperationsInput | $Enums.OpportunityStatus
+  statusReason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  contentDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  skills?: Prisma.OpportunitySkillUncheckedUpdateManyWithoutOpportunityNestedInput
+  sourceRecords?: Prisma.OpportunitySourceRecordUncheckedUpdateManyWithoutOpportunityNestedInput
+  matches?: Prisma.OpportunityMatchUncheckedUpdateManyWithoutOpportunityNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedUpdateManyWithoutOpportunityNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedUpdateManyWithoutOpportunityNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedUpdateManyWithoutOpportunityNestedInput
 }
 
 
@@ -1300,12 +2049,20 @@ export type OpportunityCountOutputType = {
   skills: number
   sourceRecords: number
   matches: number
+  matchFanoutRequests: number
+  matchRecalculationJobs: number
+  suppressionResetEvents: number
+  fallbackSuppressions: number
 }
 
 export type OpportunityCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   skills?: boolean | OpportunityCountOutputTypeCountSkillsArgs
   sourceRecords?: boolean | OpportunityCountOutputTypeCountSourceRecordsArgs
   matches?: boolean | OpportunityCountOutputTypeCountMatchesArgs
+  matchFanoutRequests?: boolean | OpportunityCountOutputTypeCountMatchFanoutRequestsArgs
+  matchRecalculationJobs?: boolean | OpportunityCountOutputTypeCountMatchRecalculationJobsArgs
+  suppressionResetEvents?: boolean | OpportunityCountOutputTypeCountSuppressionResetEventsArgs
+  fallbackSuppressions?: boolean | OpportunityCountOutputTypeCountFallbackSuppressionsArgs
 }
 
 /**
@@ -1339,6 +2096,34 @@ export type OpportunityCountOutputTypeCountMatchesArgs<ExtArgs extends runtime.T
   where?: Prisma.OpportunityMatchWhereInput
 }
 
+/**
+ * OpportunityCountOutputType without action
+ */
+export type OpportunityCountOutputTypeCountMatchFanoutRequestsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.MatchFanoutRequestWhereInput
+}
+
+/**
+ * OpportunityCountOutputType without action
+ */
+export type OpportunityCountOutputTypeCountMatchRecalculationJobsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.MatchRecalculationJobWhereInput
+}
+
+/**
+ * OpportunityCountOutputType without action
+ */
+export type OpportunityCountOutputTypeCountSuppressionResetEventsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.MatchSuppressionResetEventWhereInput
+}
+
+/**
+ * OpportunityCountOutputType without action
+ */
+export type OpportunityCountOutputTypeCountFallbackSuppressionsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.MatchFallbackSuppressionWhereInput
+}
+
 
 export type OpportunitySelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
@@ -1369,6 +2154,10 @@ export type OpportunitySelect<ExtArgs extends runtime.Types.Extensions.InternalA
   skills?: boolean | Prisma.Opportunity$skillsArgs<ExtArgs>
   sourceRecords?: boolean | Prisma.Opportunity$sourceRecordsArgs<ExtArgs>
   matches?: boolean | Prisma.Opportunity$matchesArgs<ExtArgs>
+  matchFanoutRequests?: boolean | Prisma.Opportunity$matchFanoutRequestsArgs<ExtArgs>
+  matchRecalculationJobs?: boolean | Prisma.Opportunity$matchRecalculationJobsArgs<ExtArgs>
+  suppressionResetEvents?: boolean | Prisma.Opportunity$suppressionResetEventsArgs<ExtArgs>
+  fallbackSuppressions?: boolean | Prisma.Opportunity$fallbackSuppressionsArgs<ExtArgs>
   _count?: boolean | Prisma.OpportunityCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["opportunity"]>
 
@@ -1461,6 +2250,10 @@ export type OpportunityInclude<ExtArgs extends runtime.Types.Extensions.Internal
   skills?: boolean | Prisma.Opportunity$skillsArgs<ExtArgs>
   sourceRecords?: boolean | Prisma.Opportunity$sourceRecordsArgs<ExtArgs>
   matches?: boolean | Prisma.Opportunity$matchesArgs<ExtArgs>
+  matchFanoutRequests?: boolean | Prisma.Opportunity$matchFanoutRequestsArgs<ExtArgs>
+  matchRecalculationJobs?: boolean | Prisma.Opportunity$matchRecalculationJobsArgs<ExtArgs>
+  suppressionResetEvents?: boolean | Prisma.Opportunity$suppressionResetEventsArgs<ExtArgs>
+  fallbackSuppressions?: boolean | Prisma.Opportunity$fallbackSuppressionsArgs<ExtArgs>
   _count?: boolean | Prisma.OpportunityCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type OpportunityIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {}
@@ -1472,6 +2265,10 @@ export type $OpportunityPayload<ExtArgs extends runtime.Types.Extensions.Interna
     skills: Prisma.$OpportunitySkillPayload<ExtArgs>[]
     sourceRecords: Prisma.$OpportunitySourceRecordPayload<ExtArgs>[]
     matches: Prisma.$OpportunityMatchPayload<ExtArgs>[]
+    matchFanoutRequests: Prisma.$MatchFanoutRequestPayload<ExtArgs>[]
+    matchRecalculationJobs: Prisma.$MatchRecalculationJobPayload<ExtArgs>[]
+    suppressionResetEvents: Prisma.$MatchSuppressionResetEventPayload<ExtArgs>[]
+    fallbackSuppressions: Prisma.$MatchFallbackSuppressionPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -1896,6 +2693,10 @@ export interface Prisma__OpportunityClient<T, Null = never, ExtArgs extends runt
   skills<T extends Prisma.Opportunity$skillsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Opportunity$skillsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$OpportunitySkillPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   sourceRecords<T extends Prisma.Opportunity$sourceRecordsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Opportunity$sourceRecordsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$OpportunitySourceRecordPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   matches<T extends Prisma.Opportunity$matchesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Opportunity$matchesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$OpportunityMatchPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  matchFanoutRequests<T extends Prisma.Opportunity$matchFanoutRequestsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Opportunity$matchFanoutRequestsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$MatchFanoutRequestPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  matchRecalculationJobs<T extends Prisma.Opportunity$matchRecalculationJobsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Opportunity$matchRecalculationJobsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$MatchRecalculationJobPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  suppressionResetEvents<T extends Prisma.Opportunity$suppressionResetEventsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Opportunity$suppressionResetEventsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$MatchSuppressionResetEventPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  fallbackSuppressions<T extends Prisma.Opportunity$fallbackSuppressionsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Opportunity$fallbackSuppressionsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$MatchFallbackSuppressionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -2412,6 +3213,102 @@ export type Opportunity$matchesArgs<ExtArgs extends runtime.Types.Extensions.Int
   take?: number
   skip?: number
   distinct?: Prisma.OpportunityMatchScalarFieldEnum | Prisma.OpportunityMatchScalarFieldEnum[]
+}
+
+/**
+ * Opportunity.matchFanoutRequests
+ */
+export type Opportunity$matchFanoutRequestsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the MatchFanoutRequest
+   */
+  select?: Prisma.MatchFanoutRequestSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the MatchFanoutRequest
+   */
+  omit?: Prisma.MatchFanoutRequestOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.MatchFanoutRequestInclude<ExtArgs> | null
+  where?: Prisma.MatchFanoutRequestWhereInput
+  orderBy?: Prisma.MatchFanoutRequestOrderByWithRelationInput | Prisma.MatchFanoutRequestOrderByWithRelationInput[]
+  cursor?: Prisma.MatchFanoutRequestWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.MatchFanoutRequestScalarFieldEnum | Prisma.MatchFanoutRequestScalarFieldEnum[]
+}
+
+/**
+ * Opportunity.matchRecalculationJobs
+ */
+export type Opportunity$matchRecalculationJobsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the MatchRecalculationJob
+   */
+  select?: Prisma.MatchRecalculationJobSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the MatchRecalculationJob
+   */
+  omit?: Prisma.MatchRecalculationJobOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.MatchRecalculationJobInclude<ExtArgs> | null
+  where?: Prisma.MatchRecalculationJobWhereInput
+  orderBy?: Prisma.MatchRecalculationJobOrderByWithRelationInput | Prisma.MatchRecalculationJobOrderByWithRelationInput[]
+  cursor?: Prisma.MatchRecalculationJobWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.MatchRecalculationJobScalarFieldEnum | Prisma.MatchRecalculationJobScalarFieldEnum[]
+}
+
+/**
+ * Opportunity.suppressionResetEvents
+ */
+export type Opportunity$suppressionResetEventsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the MatchSuppressionResetEvent
+   */
+  select?: Prisma.MatchSuppressionResetEventSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the MatchSuppressionResetEvent
+   */
+  omit?: Prisma.MatchSuppressionResetEventOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.MatchSuppressionResetEventInclude<ExtArgs> | null
+  where?: Prisma.MatchSuppressionResetEventWhereInput
+  orderBy?: Prisma.MatchSuppressionResetEventOrderByWithRelationInput | Prisma.MatchSuppressionResetEventOrderByWithRelationInput[]
+  cursor?: Prisma.MatchSuppressionResetEventWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.MatchSuppressionResetEventScalarFieldEnum | Prisma.MatchSuppressionResetEventScalarFieldEnum[]
+}
+
+/**
+ * Opportunity.fallbackSuppressions
+ */
+export type Opportunity$fallbackSuppressionsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the MatchFallbackSuppression
+   */
+  select?: Prisma.MatchFallbackSuppressionSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the MatchFallbackSuppression
+   */
+  omit?: Prisma.MatchFallbackSuppressionOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.MatchFallbackSuppressionInclude<ExtArgs> | null
+  where?: Prisma.MatchFallbackSuppressionWhereInput
+  orderBy?: Prisma.MatchFallbackSuppressionOrderByWithRelationInput | Prisma.MatchFallbackSuppressionOrderByWithRelationInput[]
+  cursor?: Prisma.MatchFallbackSuppressionWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.MatchFallbackSuppressionScalarFieldEnum | Prisma.MatchFallbackSuppressionScalarFieldEnum[]
 }
 
 /**

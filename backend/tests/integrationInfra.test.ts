@@ -7,6 +7,7 @@ import {
   DEFAULT_INTEGRATION_ENV_FILE_PATH,
   formatIntegrationEnvValidationSummary,
   loadIntegrationTestEnv,
+  resolveConfiguredTestDatabaseExpectations,
   runWithIntegrationTestDatabase,
 } from '../src/config/integrationEnv.js';
 import {
@@ -546,5 +547,47 @@ describe('M3.6.1 — Isolated Neon Integration Test Infrastructure', () => {
         globalWithPrisma.prisma = previousGlobalPrisma;
       }
     }
+  });
+
+  it('resolveConfiguredTestDatabaseExpectations fails closed unless all 4 test identity vars are set and valid', () => {
+    expect(() =>
+      resolveConfiguredTestDatabaseExpectations({
+        NEON_PROJECT_ID: MOCK_NEON_PROJECT_ID,
+      }),
+    ).toThrowError(TestDatabaseConfigurationError);
+
+    expect(() =>
+      resolveConfiguredTestDatabaseExpectations({
+        TEST_DB_NEON_PROJECT_ID: 'proj-test-dedicated-1',
+        TEST_DB_EXPECTED_PROJECT_NAME: 'opportunity-scout-test',
+        TEST_DB_EXPECTED_BRANCH_ID: '',
+        TEST_DB_EXPECTED_ENDPOINT_ID: 'ep-test-mock-002',
+      }),
+    ).toThrowError(TestDatabaseConfigurationError);
+
+    expect(() =>
+      resolveConfiguredTestDatabaseExpectations({
+        TEST_DB_NEON_PROJECT_ID: 'proj-test-dedicated-1',
+        TEST_DB_EXPECTED_PROJECT_NAME: 'opportunity-scout-test',
+        TEST_DB_EXPECTED_BRANCH_ID: 'br-test-dedicated-1',
+        TEST_DB_EXPECTED_ENDPOINT_ID: 'not-ep',
+      }),
+    ).toThrowError(TestDatabaseConfigurationError);
+
+    const parsed = resolveConfiguredTestDatabaseExpectations({
+      TEST_DB_NEON_PROJECT_ID: 'proj-test-dedicated-1',
+      TEST_DB_EXPECTED_PROJECT_NAME: 'opportunity-scout-test',
+      TEST_DB_EXPECTED_BRANCH_ID: 'br-test-dedicated-1',
+      TEST_DB_EXPECTED_ENDPOINT_ID: 'EP-TEST-MOCK-002',
+    });
+
+    expect(parsed).toEqual({
+      projectId: 'proj-test-dedicated-1',
+      projectName: 'opportunity-scout-test',
+      branchId: 'br-test-dedicated-1',
+      branchName: 'aos-m3-6-1-test',
+      endpointId: 'ep-test-mock-002',
+      databaseName: 'neondb',
+    });
   });
 });

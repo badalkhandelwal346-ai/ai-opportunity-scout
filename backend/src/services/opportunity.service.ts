@@ -25,6 +25,7 @@ import {
   type ListOpportunitiesQuery,
   type NormalizedOpportunityInput,
 } from '../validators/opportunity.validator.js';
+import { enqueueOpportunityFanoutInTx } from './matchFanout.service.js';
 
 const NEON_TRANSACTION_OPTIONS = {
   maxWait: 15000,
@@ -163,17 +164,26 @@ function toPrismaJsonValue(
 async function syncOpportunityDigestInTransaction(
   tx: Prisma.TransactionClient,
   persisted: Prisma.OpportunityGetPayload<{ include: typeof OPPORTUNITY_INCLUDE }>,
+  triggerReason = 'OPPORTUNITY_UPDATED',
 ) {
   const nextDigest = computeOpportunityContentDigest(persisted);
   if (persisted.contentDigest === nextDigest) {
     return persisted;
   }
 
-  return tx.opportunity.update({
+  const updated = await tx.opportunity.update({
     where: { id: persisted.id },
     data: { contentDigest: nextDigest },
     include: OPPORTUNITY_INCLUDE,
   });
+
+  await enqueueOpportunityFanoutInTx(tx, {
+    opportunityId: updated.id,
+    targetDigest: nextDigest,
+    triggerReason,
+  });
+
+  return updated;
 }
 
 export async function createOrUpdateSourceDefinition(
@@ -549,7 +559,7 @@ export async function upsertOpportunityFromSource(
       include: OPPORTUNITY_INCLUDE,
     });
 
-    const finalized = await syncOpportunityDigestInTransaction(tx, created);
+    const finalized = await syncOpportunityDigestInTransaction(tx, created, 'OPPORTUNITY_CREATED');
 
     return {
       action: 'created',
@@ -919,6 +929,14 @@ export async function expirePassedDeadlines(
           contentDigest: nextDigest,
         },
       });
+
+      if (res.count > 0 && fresh.contentDigest !== nextDigest) {
+        await enqueueOpportunityFanoutInTx(tx, {
+          opportunityId: fresh.id,
+          targetDigest: nextDigest,
+          triggerReason: 'OPPORTUNITY_EXPIRED',
+        });
+      }
 
       return res.count;
     }, NEON_TRANSACTION_OPTIONS);

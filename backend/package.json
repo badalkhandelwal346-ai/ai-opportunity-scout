@@ -9,6 +9,8 @@
     "start": "node dist/server.js",
     "worker:dev": "tsx watch src/worker.ts",
     "worker:start": "node dist/worker.js",
+    "matching-worker:dev": "tsx watch src/matchingWorker.ts",
+    "matching-worker:start": "node dist/matchingWorker.js",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint src tests scripts",
     "test": "vitest run",

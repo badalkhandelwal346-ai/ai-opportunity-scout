@@ -416,7 +416,14 @@ export const ModelName = {
   Opportunity: 'Opportunity',
   OpportunitySkill: 'OpportunitySkill',
   OpportunitySourceRecord: 'OpportunitySourceRecord',
-  OpportunityMatch: 'OpportunityMatch'
+  OpportunityMatch: 'OpportunityMatch',
+  MatchFanoutRequest: 'MatchFanoutRequest',
+  MatchRecalculationJob: 'MatchRecalculationJob',
+  MatchSuppressionState: 'MatchSuppressionState',
+  MatchSuppressionResetEvent: 'MatchSuppressionResetEvent',
+  MatchFallbackSuppression: 'MatchFallbackSuppression',
+  AiProviderBudgetState: 'AiProviderBudgetState',
+  AiProviderRequestLease: 'AiProviderRequestLease'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -432,7 +439,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "user" | "profile" | "profilePreference" | "profileLink" | "education" | "skill" | "project" | "experience" | "achievement" | "interest" | "researchWork" | "leadershipRole" | "extracurricularActivity" | "competitiveProgrammingProfile" | "sourceDefinition" | "ingestionRun" | "opportunity" | "opportunitySkill" | "opportunitySourceRecord" | "opportunityMatch"
+    modelProps: "user" | "profile" | "profilePreference" | "profileLink" | "education" | "skill" | "project" | "experience" | "achievement" | "interest" | "researchWork" | "leadershipRole" | "extracurricularActivity" | "competitiveProgrammingProfile" | "sourceDefinition" | "ingestionRun" | "opportunity" | "opportunitySkill" | "opportunitySourceRecord" | "opportunityMatch" | "matchFanoutRequest" | "matchRecalculationJob" | "matchSuppressionState" | "matchSuppressionResetEvent" | "matchFallbackSuppression" | "aiProviderBudgetState" | "aiProviderRequestLease"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -1916,6 +1923,524 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    MatchFanoutRequest: {
+      payload: Prisma.$MatchFanoutRequestPayload<ExtArgs>
+      fields: Prisma.MatchFanoutRequestFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.MatchFanoutRequestFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchFanoutRequestPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.MatchFanoutRequestFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchFanoutRequestPayload>
+        }
+        findFirst: {
+          args: Prisma.MatchFanoutRequestFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchFanoutRequestPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.MatchFanoutRequestFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchFanoutRequestPayload>
+        }
+        findMany: {
+          args: Prisma.MatchFanoutRequestFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchFanoutRequestPayload>[]
+        }
+        create: {
+          args: Prisma.MatchFanoutRequestCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchFanoutRequestPayload>
+        }
+        createMany: {
+          args: Prisma.MatchFanoutRequestCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.MatchFanoutRequestCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchFanoutRequestPayload>[]
+        }
+        delete: {
+          args: Prisma.MatchFanoutRequestDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchFanoutRequestPayload>
+        }
+        update: {
+          args: Prisma.MatchFanoutRequestUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchFanoutRequestPayload>
+        }
+        deleteMany: {
+          args: Prisma.MatchFanoutRequestDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.MatchFanoutRequestUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.MatchFanoutRequestUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchFanoutRequestPayload>[]
+        }
+        upsert: {
+          args: Prisma.MatchFanoutRequestUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchFanoutRequestPayload>
+        }
+        aggregate: {
+          args: Prisma.MatchFanoutRequestAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateMatchFanoutRequest>
+        }
+        groupBy: {
+          args: Prisma.MatchFanoutRequestGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.MatchFanoutRequestGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.MatchFanoutRequestCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.MatchFanoutRequestCountAggregateOutputType> | number
+        }
+      }
+    }
+    MatchRecalculationJob: {
+      payload: Prisma.$MatchRecalculationJobPayload<ExtArgs>
+      fields: Prisma.MatchRecalculationJobFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.MatchRecalculationJobFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchRecalculationJobPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.MatchRecalculationJobFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchRecalculationJobPayload>
+        }
+        findFirst: {
+          args: Prisma.MatchRecalculationJobFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchRecalculationJobPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.MatchRecalculationJobFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchRecalculationJobPayload>
+        }
+        findMany: {
+          args: Prisma.MatchRecalculationJobFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchRecalculationJobPayload>[]
+        }
+        create: {
+          args: Prisma.MatchRecalculationJobCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchRecalculationJobPayload>
+        }
+        createMany: {
+          args: Prisma.MatchRecalculationJobCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.MatchRecalculationJobCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchRecalculationJobPayload>[]
+        }
+        delete: {
+          args: Prisma.MatchRecalculationJobDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchRecalculationJobPayload>
+        }
+        update: {
+          args: Prisma.MatchRecalculationJobUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchRecalculationJobPayload>
+        }
+        deleteMany: {
+          args: Prisma.MatchRecalculationJobDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.MatchRecalculationJobUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.MatchRecalculationJobUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchRecalculationJobPayload>[]
+        }
+        upsert: {
+          args: Prisma.MatchRecalculationJobUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchRecalculationJobPayload>
+        }
+        aggregate: {
+          args: Prisma.MatchRecalculationJobAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateMatchRecalculationJob>
+        }
+        groupBy: {
+          args: Prisma.MatchRecalculationJobGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.MatchRecalculationJobGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.MatchRecalculationJobCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.MatchRecalculationJobCountAggregateOutputType> | number
+        }
+      }
+    }
+    MatchSuppressionState: {
+      payload: Prisma.$MatchSuppressionStatePayload<ExtArgs>
+      fields: Prisma.MatchSuppressionStateFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.MatchSuppressionStateFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchSuppressionStatePayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.MatchSuppressionStateFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchSuppressionStatePayload>
+        }
+        findFirst: {
+          args: Prisma.MatchSuppressionStateFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchSuppressionStatePayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.MatchSuppressionStateFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchSuppressionStatePayload>
+        }
+        findMany: {
+          args: Prisma.MatchSuppressionStateFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchSuppressionStatePayload>[]
+        }
+        create: {
+          args: Prisma.MatchSuppressionStateCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchSuppressionStatePayload>
+        }
+        createMany: {
+          args: Prisma.MatchSuppressionStateCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.MatchSuppressionStateCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchSuppressionStatePayload>[]
+        }
+        delete: {
+          args: Prisma.MatchSuppressionStateDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchSuppressionStatePayload>
+        }
+        update: {
+          args: Prisma.MatchSuppressionStateUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchSuppressionStatePayload>
+        }
+        deleteMany: {
+          args: Prisma.MatchSuppressionStateDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.MatchSuppressionStateUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.MatchSuppressionStateUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchSuppressionStatePayload>[]
+        }
+        upsert: {
+          args: Prisma.MatchSuppressionStateUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchSuppressionStatePayload>
+        }
+        aggregate: {
+          args: Prisma.MatchSuppressionStateAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateMatchSuppressionState>
+        }
+        groupBy: {
+          args: Prisma.MatchSuppressionStateGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.MatchSuppressionStateGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.MatchSuppressionStateCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.MatchSuppressionStateCountAggregateOutputType> | number
+        }
+      }
+    }
+    MatchSuppressionResetEvent: {
+      payload: Prisma.$MatchSuppressionResetEventPayload<ExtArgs>
+      fields: Prisma.MatchSuppressionResetEventFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.MatchSuppressionResetEventFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchSuppressionResetEventPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.MatchSuppressionResetEventFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchSuppressionResetEventPayload>
+        }
+        findFirst: {
+          args: Prisma.MatchSuppressionResetEventFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchSuppressionResetEventPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.MatchSuppressionResetEventFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchSuppressionResetEventPayload>
+        }
+        findMany: {
+          args: Prisma.MatchSuppressionResetEventFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchSuppressionResetEventPayload>[]
+        }
+        create: {
+          args: Prisma.MatchSuppressionResetEventCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchSuppressionResetEventPayload>
+        }
+        createMany: {
+          args: Prisma.MatchSuppressionResetEventCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.MatchSuppressionResetEventCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchSuppressionResetEventPayload>[]
+        }
+        delete: {
+          args: Prisma.MatchSuppressionResetEventDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchSuppressionResetEventPayload>
+        }
+        update: {
+          args: Prisma.MatchSuppressionResetEventUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchSuppressionResetEventPayload>
+        }
+        deleteMany: {
+          args: Prisma.MatchSuppressionResetEventDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.MatchSuppressionResetEventUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.MatchSuppressionResetEventUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchSuppressionResetEventPayload>[]
+        }
+        upsert: {
+          args: Prisma.MatchSuppressionResetEventUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchSuppressionResetEventPayload>
+        }
+        aggregate: {
+          args: Prisma.MatchSuppressionResetEventAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateMatchSuppressionResetEvent>
+        }
+        groupBy: {
+          args: Prisma.MatchSuppressionResetEventGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.MatchSuppressionResetEventGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.MatchSuppressionResetEventCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.MatchSuppressionResetEventCountAggregateOutputType> | number
+        }
+      }
+    }
+    MatchFallbackSuppression: {
+      payload: Prisma.$MatchFallbackSuppressionPayload<ExtArgs>
+      fields: Prisma.MatchFallbackSuppressionFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.MatchFallbackSuppressionFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchFallbackSuppressionPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.MatchFallbackSuppressionFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchFallbackSuppressionPayload>
+        }
+        findFirst: {
+          args: Prisma.MatchFallbackSuppressionFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchFallbackSuppressionPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.MatchFallbackSuppressionFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchFallbackSuppressionPayload>
+        }
+        findMany: {
+          args: Prisma.MatchFallbackSuppressionFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchFallbackSuppressionPayload>[]
+        }
+        create: {
+          args: Prisma.MatchFallbackSuppressionCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchFallbackSuppressionPayload>
+        }
+        createMany: {
+          args: Prisma.MatchFallbackSuppressionCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.MatchFallbackSuppressionCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchFallbackSuppressionPayload>[]
+        }
+        delete: {
+          args: Prisma.MatchFallbackSuppressionDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchFallbackSuppressionPayload>
+        }
+        update: {
+          args: Prisma.MatchFallbackSuppressionUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchFallbackSuppressionPayload>
+        }
+        deleteMany: {
+          args: Prisma.MatchFallbackSuppressionDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.MatchFallbackSuppressionUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.MatchFallbackSuppressionUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchFallbackSuppressionPayload>[]
+        }
+        upsert: {
+          args: Prisma.MatchFallbackSuppressionUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MatchFallbackSuppressionPayload>
+        }
+        aggregate: {
+          args: Prisma.MatchFallbackSuppressionAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateMatchFallbackSuppression>
+        }
+        groupBy: {
+          args: Prisma.MatchFallbackSuppressionGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.MatchFallbackSuppressionGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.MatchFallbackSuppressionCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.MatchFallbackSuppressionCountAggregateOutputType> | number
+        }
+      }
+    }
+    AiProviderBudgetState: {
+      payload: Prisma.$AiProviderBudgetStatePayload<ExtArgs>
+      fields: Prisma.AiProviderBudgetStateFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.AiProviderBudgetStateFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AiProviderBudgetStatePayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.AiProviderBudgetStateFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AiProviderBudgetStatePayload>
+        }
+        findFirst: {
+          args: Prisma.AiProviderBudgetStateFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AiProviderBudgetStatePayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.AiProviderBudgetStateFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AiProviderBudgetStatePayload>
+        }
+        findMany: {
+          args: Prisma.AiProviderBudgetStateFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AiProviderBudgetStatePayload>[]
+        }
+        create: {
+          args: Prisma.AiProviderBudgetStateCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AiProviderBudgetStatePayload>
+        }
+        createMany: {
+          args: Prisma.AiProviderBudgetStateCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.AiProviderBudgetStateCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AiProviderBudgetStatePayload>[]
+        }
+        delete: {
+          args: Prisma.AiProviderBudgetStateDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AiProviderBudgetStatePayload>
+        }
+        update: {
+          args: Prisma.AiProviderBudgetStateUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AiProviderBudgetStatePayload>
+        }
+        deleteMany: {
+          args: Prisma.AiProviderBudgetStateDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.AiProviderBudgetStateUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.AiProviderBudgetStateUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AiProviderBudgetStatePayload>[]
+        }
+        upsert: {
+          args: Prisma.AiProviderBudgetStateUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AiProviderBudgetStatePayload>
+        }
+        aggregate: {
+          args: Prisma.AiProviderBudgetStateAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateAiProviderBudgetState>
+        }
+        groupBy: {
+          args: Prisma.AiProviderBudgetStateGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AiProviderBudgetStateGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.AiProviderBudgetStateCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AiProviderBudgetStateCountAggregateOutputType> | number
+        }
+      }
+    }
+    AiProviderRequestLease: {
+      payload: Prisma.$AiProviderRequestLeasePayload<ExtArgs>
+      fields: Prisma.AiProviderRequestLeaseFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.AiProviderRequestLeaseFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AiProviderRequestLeasePayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.AiProviderRequestLeaseFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AiProviderRequestLeasePayload>
+        }
+        findFirst: {
+          args: Prisma.AiProviderRequestLeaseFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AiProviderRequestLeasePayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.AiProviderRequestLeaseFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AiProviderRequestLeasePayload>
+        }
+        findMany: {
+          args: Prisma.AiProviderRequestLeaseFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AiProviderRequestLeasePayload>[]
+        }
+        create: {
+          args: Prisma.AiProviderRequestLeaseCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AiProviderRequestLeasePayload>
+        }
+        createMany: {
+          args: Prisma.AiProviderRequestLeaseCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.AiProviderRequestLeaseCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AiProviderRequestLeasePayload>[]
+        }
+        delete: {
+          args: Prisma.AiProviderRequestLeaseDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AiProviderRequestLeasePayload>
+        }
+        update: {
+          args: Prisma.AiProviderRequestLeaseUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AiProviderRequestLeasePayload>
+        }
+        deleteMany: {
+          args: Prisma.AiProviderRequestLeaseDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.AiProviderRequestLeaseUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.AiProviderRequestLeaseUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AiProviderRequestLeasePayload>[]
+        }
+        upsert: {
+          args: Prisma.AiProviderRequestLeaseUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AiProviderRequestLeasePayload>
+        }
+        aggregate: {
+          args: Prisma.AiProviderRequestLeaseAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateAiProviderRequestLease>
+        }
+        groupBy: {
+          args: Prisma.AiProviderRequestLeaseGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AiProviderRequestLeaseGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.AiProviderRequestLeaseCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AiProviderRequestLeaseCountAggregateOutputType> | number
+        }
+      }
+    }
   }
 } & {
   other: {
@@ -2276,6 +2801,8 @@ export const OpportunityMatchScalarFieldEnum = {
   scoringVersion: 'scoringVersion',
   promptVersion: 'promptVersion',
   modelId: 'modelId',
+  matchingConfigVersion: 'matchingConfigVersion',
+  aiEvaluationStatus: 'aiEvaluationStatus',
   profileDigest: 'profileDigest',
   opportunityDigest: 'opportunityDigest',
   computedAt: 'computedAt',
@@ -2284,6 +2811,149 @@ export const OpportunityMatchScalarFieldEnum = {
 } as const
 
 export type OpportunityMatchScalarFieldEnum = (typeof OpportunityMatchScalarFieldEnum)[keyof typeof OpportunityMatchScalarFieldEnum]
+
+
+export const MatchFanoutRequestScalarFieldEnum = {
+  id: 'id',
+  targetType: 'targetType',
+  profileId: 'profileId',
+  opportunityId: 'opportunityId',
+  targetDigest: 'targetDigest',
+  matchingConfigVersion: 'matchingConfigVersion',
+  generation: 'generation',
+  cursorId: 'cursorId',
+  status: 'status',
+  triggerReason: 'triggerReason',
+  retryCount: 'retryCount',
+  workerId: 'workerId',
+  leaseToken: 'leaseToken',
+  leaseExpiresAt: 'leaseExpiresAt',
+  availableAt: 'availableAt',
+  errorCode: 'errorCode',
+  errorSummary: 'errorSummary',
+  finishedAt: 'finishedAt',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type MatchFanoutRequestScalarFieldEnum = (typeof MatchFanoutRequestScalarFieldEnum)[keyof typeof MatchFanoutRequestScalarFieldEnum]
+
+
+export const MatchRecalculationJobScalarFieldEnum = {
+  id: 'id',
+  profileId: 'profileId',
+  opportunityId: 'opportunityId',
+  matchingConfigVersion: 'matchingConfigVersion',
+  targetProfileDigest: 'targetProfileDigest',
+  targetOpportunityDigest: 'targetOpportunityDigest',
+  snapshotProfileDigest: 'snapshotProfileDigest',
+  snapshotOpportunityDigest: 'snapshotOpportunityDigest',
+  baselineEpoch: 'baselineEpoch',
+  triggerGeneration: 'triggerGeneration',
+  priority: 'priority',
+  status: 'status',
+  outcomeCode: 'outcomeCode',
+  failureCode: 'failureCode',
+  errorSummary: 'errorSummary',
+  attemptCount: 'attemptCount',
+  staleDeferralCount: 'staleDeferralCount',
+  cancelRequested: 'cancelRequested',
+  cancellationReason: 'cancellationReason',
+  workerId: 'workerId',
+  leaseToken: 'leaseToken',
+  lastHeartbeatAt: 'lastHeartbeatAt',
+  leaseExpiresAt: 'leaseExpiresAt',
+  availableAt: 'availableAt',
+  startedAt: 'startedAt',
+  finishedAt: 'finishedAt',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type MatchRecalculationJobScalarFieldEnum = (typeof MatchRecalculationJobScalarFieldEnum)[keyof typeof MatchRecalculationJobScalarFieldEnum]
+
+
+export const MatchSuppressionStateScalarFieldEnum = {
+  key: 'key',
+  currentEpoch: 'currentEpoch',
+  updatedAt: 'updatedAt'
+} as const
+
+export type MatchSuppressionStateScalarFieldEnum = (typeof MatchSuppressionStateScalarFieldEnum)[keyof typeof MatchSuppressionStateScalarFieldEnum]
+
+
+export const MatchSuppressionResetEventScalarFieldEnum = {
+  id: 'id',
+  scope: 'scope',
+  profileId: 'profileId',
+  opportunityId: 'opportunityId',
+  targetProfileIdSnapshot: 'targetProfileIdSnapshot',
+  targetOpportunityIdSnapshot: 'targetOpportunityIdSnapshot',
+  matchingConfigVersion: 'matchingConfigVersion',
+  epoch: 'epoch',
+  reason: 'reason',
+  triggeredByUserId: 'triggeredByUserId',
+  triggeredByEmailSnapshot: 'triggeredByEmailSnapshot',
+  createdAt: 'createdAt'
+} as const
+
+export type MatchSuppressionResetEventScalarFieldEnum = (typeof MatchSuppressionResetEventScalarFieldEnum)[keyof typeof MatchSuppressionResetEventScalarFieldEnum]
+
+
+export const MatchFallbackSuppressionScalarFieldEnum = {
+  id: 'id',
+  profileId: 'profileId',
+  opportunityId: 'opportunityId',
+  profileDigest: 'profileDigest',
+  opportunityDigest: 'opportunityDigest',
+  matchingConfigVersion: 'matchingConfigVersion',
+  baselineEpoch: 'baselineEpoch',
+  observedCommitEpoch: 'observedCommitEpoch',
+  reasonCode: 'reasonCode',
+  jobId: 'jobId',
+  suppressUntil: 'suppressUntil',
+  createdAt: 'createdAt'
+} as const
+
+export type MatchFallbackSuppressionScalarFieldEnum = (typeof MatchFallbackSuppressionScalarFieldEnum)[keyof typeof MatchFallbackSuppressionScalarFieldEnum]
+
+
+export const AiProviderBudgetStateScalarFieldEnum = {
+  providerKey: 'providerKey',
+  circuitState: 'circuitState',
+  circuitEpoch: 'circuitEpoch',
+  maxConcurrent: 'maxConcurrent',
+  interactiveReservedSlice: 'interactiveReservedSlice',
+  rpmLimit: 'rpmLimit',
+  tpmLimit: 'tpmLimit',
+  windowStartedAt: 'windowStartedAt',
+  windowRequestCount: 'windowRequestCount',
+  windowTokenCount: 'windowTokenCount',
+  consecutiveFailures: 'consecutiveFailures',
+  consecutive429s: 'consecutive429s',
+  openUntil: 'openUntil',
+  halfOpenProbeInFlight: 'halfOpenProbeInFlight',
+  halfOpenProbeLeaseId: 'halfOpenProbeLeaseId',
+  updatedAt: 'updatedAt'
+} as const
+
+export type AiProviderBudgetStateScalarFieldEnum = (typeof AiProviderBudgetStateScalarFieldEnum)[keyof typeof AiProviderBudgetStateScalarFieldEnum]
+
+
+export const AiProviderRequestLeaseScalarFieldEnum = {
+  id: 'id',
+  providerKey: 'providerKey',
+  leaseToken: 'leaseToken',
+  priorityClass: 'priorityClass',
+  circuitEpoch: 'circuitEpoch',
+  isHalfOpenProbe: 'isHalfOpenProbe',
+  estimatedTokens: 'estimatedTokens',
+  ownerId: 'ownerId',
+  expiresAt: 'expiresAt',
+  createdAt: 'createdAt'
+} as const
+
+export type AiProviderRequestLeaseScalarFieldEnum = (typeof AiProviderRequestLeaseScalarFieldEnum)[keyof typeof AiProviderRequestLeaseScalarFieldEnum]
 
 
 export const SortOrder = {
@@ -2542,6 +3212,132 @@ export type FloatFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, '
 export type ListFloatFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Float[]'>
     
 
+
+/**
+ * Reference to a field of type 'MatchAiEvaluationStatus'
+ */
+export type EnumMatchAiEvaluationStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'MatchAiEvaluationStatus'>
+    
+
+
+/**
+ * Reference to a field of type 'MatchAiEvaluationStatus[]'
+ */
+export type ListEnumMatchAiEvaluationStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'MatchAiEvaluationStatus[]'>
+    
+
+
+/**
+ * Reference to a field of type 'MatchFanoutTargetType'
+ */
+export type EnumMatchFanoutTargetTypeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'MatchFanoutTargetType'>
+    
+
+
+/**
+ * Reference to a field of type 'MatchFanoutTargetType[]'
+ */
+export type ListEnumMatchFanoutTargetTypeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'MatchFanoutTargetType[]'>
+    
+
+
+/**
+ * Reference to a field of type 'BigInt'
+ */
+export type BigIntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'BigInt'>
+    
+
+
+/**
+ * Reference to a field of type 'BigInt[]'
+ */
+export type ListBigIntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'BigInt[]'>
+    
+
+
+/**
+ * Reference to a field of type 'MatchFanoutStatus'
+ */
+export type EnumMatchFanoutStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'MatchFanoutStatus'>
+    
+
+
+/**
+ * Reference to a field of type 'MatchFanoutStatus[]'
+ */
+export type ListEnumMatchFanoutStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'MatchFanoutStatus[]'>
+    
+
+
+/**
+ * Reference to a field of type 'MatchRecalculationJobStatus'
+ */
+export type EnumMatchRecalculationJobStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'MatchRecalculationJobStatus'>
+    
+
+
+/**
+ * Reference to a field of type 'MatchRecalculationJobStatus[]'
+ */
+export type ListEnumMatchRecalculationJobStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'MatchRecalculationJobStatus[]'>
+    
+
+
+/**
+ * Reference to a field of type 'MatchCancellationReason'
+ */
+export type EnumMatchCancellationReasonFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'MatchCancellationReason'>
+    
+
+
+/**
+ * Reference to a field of type 'MatchCancellationReason[]'
+ */
+export type ListEnumMatchCancellationReasonFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'MatchCancellationReason[]'>
+    
+
+
+/**
+ * Reference to a field of type 'MatchSuppressionResetScope'
+ */
+export type EnumMatchSuppressionResetScopeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'MatchSuppressionResetScope'>
+    
+
+
+/**
+ * Reference to a field of type 'MatchSuppressionResetScope[]'
+ */
+export type ListEnumMatchSuppressionResetScopeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'MatchSuppressionResetScope[]'>
+    
+
+
+/**
+ * Reference to a field of type 'AiProviderCircuitState'
+ */
+export type EnumAiProviderCircuitStateFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'AiProviderCircuitState'>
+    
+
+
+/**
+ * Reference to a field of type 'AiProviderCircuitState[]'
+ */
+export type ListEnumAiProviderCircuitStateFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'AiProviderCircuitState[]'>
+    
+
+
+/**
+ * Reference to a field of type 'AiRequestPriorityClass'
+ */
+export type EnumAiRequestPriorityClassFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'AiRequestPriorityClass'>
+    
+
+
+/**
+ * Reference to a field of type 'AiRequestPriorityClass[]'
+ */
+export type ListEnumAiRequestPriorityClassFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'AiRequestPriorityClass[]'>
+    
+
 /**
  * Batch Payload for updateMany & deleteMany & createMany
  */
@@ -2713,6 +3509,13 @@ export type GlobalOmitConfig = {
   opportunitySkill?: Prisma.OpportunitySkillOmit
   opportunitySourceRecord?: Prisma.OpportunitySourceRecordOmit
   opportunityMatch?: Prisma.OpportunityMatchOmit
+  matchFanoutRequest?: Prisma.MatchFanoutRequestOmit
+  matchRecalculationJob?: Prisma.MatchRecalculationJobOmit
+  matchSuppressionState?: Prisma.MatchSuppressionStateOmit
+  matchSuppressionResetEvent?: Prisma.MatchSuppressionResetEventOmit
+  matchFallbackSuppression?: Prisma.MatchFallbackSuppressionOmit
+  aiProviderBudgetState?: Prisma.AiProviderBudgetStateOmit
+  aiProviderRequestLease?: Prisma.AiProviderRequestLeaseOmit
 }
 
 /* Types for Logging */

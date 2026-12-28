@@ -569,4 +569,125 @@ describe('M3.6.0 & M3.6.0.1 — Hardened Isolated Test Database Configuration & 
 
     expect(disconnectSpy).toHaveBeenCalledTimes(2);
   });
+
+  it('enforces configurable fail-closed TEST_DB_NEON_PROJECT_ID, TEST_DB_EXPECTED_PROJECT_NAME, TEST_DB_EXPECTED_BRANCH_ID, and TEST_DB_EXPECTED_ENDPOINT_ID', async () => {
+    const dedicatedTestProjectId = 'proj-dedicated-test-99';
+
+    // Rejects invalid branch ID format, invalid endpoint ID format, and empty project name
+    await expect(
+      verifyTestDatabaseIdentity({
+        env: makeEnv({ TEST_DB_EXPECTED_BRANCH_ID: 'not-a-branch-id' }),
+        queryMetadata: async () => ({ databaseName: 'neondb' }),
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_TEST_DB_EXPECTED_BRANCH_ID' });
+
+    await expect(
+      verifyTestDatabaseIdentity({
+        env: makeEnv({ TEST_DB_EXPECTED_ENDPOINT_ID: 'bad-endpoint' }),
+        queryMetadata: async () => ({ databaseName: 'neondb' }),
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_TEST_DB_EXPECTED_ENDPOINT_ID' });
+
+    await expect(
+      verifyTestDatabaseIdentity({
+        env: makeEnv({ TEST_DB_EXPECTED_PROJECT_NAME: '   ' }),
+        queryMetadata: async () => ({ databaseName: 'neondb' }),
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_TEST_DB_EXPECTED_PROJECT_NAME' });
+
+    // Rejects TEST_DB_EXPECTED_ENDPOINT_ID colliding with dev endpoint or differing from TEST_DATABASE_URL
+    await expect(
+      verifyTestDatabaseIdentity({
+        env: makeEnv({ TEST_DB_EXPECTED_ENDPOINT_ID: 'ep-dev-mock-001' }),
+        queryMetadata: async () => ({ databaseName: 'neondb' }),
+      }),
+    ).rejects.toMatchObject({ code: 'TEST_DEV_ENDPOINT_COLLISION' });
+
+    await expect(
+      verifyTestDatabaseIdentity({
+        env: makeEnv({ TEST_DB_EXPECTED_ENDPOINT_ID: 'ep-other-test-999' }),
+        queryMetadata: async () => ({ databaseName: 'neondb' }),
+      }),
+    ).rejects.toMatchObject({ code: 'TEST_DB_ENDPOINT_MISMATCH' });
+
+    // Verifies dedicated TEST_DB_NEON_PROJECT_ID (without using dev NEON_PROJECT_ID) and enforces branchId match
+    const customNeonFetch = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      expect(url).not.toContain(MOCK_NEON_PROJECT_ID);
+      if (url.endsWith(`/projects/${dedicatedTestProjectId}`)) {
+        return new Response(
+          JSON.stringify({
+            project: { id: dedicatedTestProjectId, name: 'opportunity-scout-test' },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes(`/projects/${dedicatedTestProjectId}/branches/br-test-new/endpoints`)) {
+        return new Response(
+          JSON.stringify({
+            endpoints: [
+              {
+                id: 'ep-test-mock-002',
+                project_id: dedicatedTestProjectId,
+                branch_id: 'br-test-new',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes(`/projects/${dedicatedTestProjectId}/branches`)) {
+        return new Response(
+          JSON.stringify({
+            branches: [
+              { id: 'br-test-new', project_id: dedicatedTestProjectId, name: 'aos-m3-6-1-test' },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ unexpectedUrl: url }), { status: 404 });
+    }) as unknown as NeonFetchLike;
+
+    // Fails closed if resolved Control Plane branchId does not match TEST_DB_EXPECTED_BRANCH_ID
+    await expect(
+      verifyTestDatabaseIdentity({
+        env: makeEnv({
+          TEST_DB_NEON_PROJECT_ID: dedicatedTestProjectId,
+          TEST_DB_EXPECTED_PROJECT_NAME: 'opportunity-scout-test',
+          TEST_DB_EXPECTED_BRANCH_ID: 'br-wrong-expected-id',
+          TEST_DB_EXPECTED_ENDPOINT_ID: 'ep-test-mock-002',
+        }),
+        queryMetadata: async () => ({
+          databaseName: 'neondb',
+          neonBranchName: 'aos-m3-6-1-test',
+          neonEndpointId: 'ep-test-mock-002',
+        }),
+        neonFetchImpl: customNeonFetch,
+      }),
+    ).rejects.toMatchObject({ code: 'TEST_DB_BRANCH_MISMATCH' });
+
+    // Succeeds only when dedicated project, project name, branch ID, branch name, and endpoint ID all match
+    const verified = await verifyTestDatabaseIdentity({
+      env: makeEnv({
+        TEST_DB_NEON_PROJECT_ID: dedicatedTestProjectId,
+        TEST_DB_EXPECTED_PROJECT_NAME: 'opportunity-scout-test',
+        TEST_DB_EXPECTED_BRANCH_ID: 'br-test-new',
+        TEST_DB_EXPECTED_ENDPOINT_ID: 'ep-test-mock-002',
+      }),
+      queryMetadata: async () => ({
+        databaseName: 'neondb',
+        neonBranchName: 'aos-m3-6-1-test',
+        neonBranchId: 'br-test-new',
+        neonEndpointId: 'ep-test-mock-002',
+      }),
+      neonFetchImpl: customNeonFetch,
+    });
+
+    expect(verified.identity.verificationSource).toBe('neon_control_plane');
+    expect(verified.identity.projectId).toBe(dedicatedTestProjectId);
+    expect(verified.identity.projectName).toBe('opportunity-scout-test');
+    expect(verified.identity.branchId).toBe('br-test-new');
+    expect(verified.identity.endpointId).toBe('ep-test-mock-002');
+  });
 });

@@ -885,8 +885,15 @@ describe('OpportunityService Persistence, Upsert, Isolation & Queries (M3.2)', (
       return origTx(async (tx) => {
         const wrappedTx = {
           ...tx,
-          $executeRaw: async () => {
-            trace.push('advisory_lock');
+          $executeRaw: async (strings?: TemplateStringsArray | string) => {
+            const sqlText = Array.isArray(strings) ? strings.join(' ') : String(strings ?? '');
+            if (sqlText.includes('pg_advisory_xact_lock')) {
+              trace.push('advisory_lock');
+            } else if (sqlText.includes('MatchFanoutRequest')) {
+              trace.push('fanout_enqueue');
+            } else {
+              trace.push('execute_raw');
+            }
             return 0;
           },
           opportunitySourceRecord: {

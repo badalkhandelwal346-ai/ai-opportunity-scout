@@ -233,6 +233,10 @@ export type ProfileWhereInput = {
   user?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   preference?: Prisma.XOR<Prisma.ProfilePreferenceNullableScalarRelationFilter, Prisma.ProfilePreferenceWhereInput> | null
   opportunityMatches?: Prisma.OpportunityMatchListRelationFilter
+  matchFanoutRequests?: Prisma.MatchFanoutRequestListRelationFilter
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobListRelationFilter
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventListRelationFilter
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionListRelationFilter
   educations?: Prisma.EducationListRelationFilter
   skills?: Prisma.SkillListRelationFilter
   projects?: Prisma.ProjectListRelationFilter
@@ -261,6 +265,10 @@ export type ProfileOrderByWithRelationInput = {
   user?: Prisma.UserOrderByWithRelationInput
   preference?: Prisma.ProfilePreferenceOrderByWithRelationInput
   opportunityMatches?: Prisma.OpportunityMatchOrderByRelationAggregateInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestOrderByRelationAggregateInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobOrderByRelationAggregateInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventOrderByRelationAggregateInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionOrderByRelationAggregateInput
   educations?: Prisma.EducationOrderByRelationAggregateInput
   skills?: Prisma.SkillOrderByRelationAggregateInput
   projects?: Prisma.ProjectOrderByRelationAggregateInput
@@ -292,6 +300,10 @@ export type ProfileWhereUniqueInput = Prisma.AtLeast<{
   user?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   preference?: Prisma.XOR<Prisma.ProfilePreferenceNullableScalarRelationFilter, Prisma.ProfilePreferenceWhereInput> | null
   opportunityMatches?: Prisma.OpportunityMatchListRelationFilter
+  matchFanoutRequests?: Prisma.MatchFanoutRequestListRelationFilter
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobListRelationFilter
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventListRelationFilter
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionListRelationFilter
   educations?: Prisma.EducationListRelationFilter
   skills?: Prisma.SkillListRelationFilter
   projects?: Prisma.ProjectListRelationFilter
@@ -353,6 +365,10 @@ export type ProfileCreateInput = {
   user: Prisma.UserCreateNestedOneWithoutProfileInput
   preference?: Prisma.ProfilePreferenceCreateNestedOneWithoutProfileInput
   opportunityMatches?: Prisma.OpportunityMatchCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionCreateNestedManyWithoutProfileInput
   educations?: Prisma.EducationCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectCreateNestedManyWithoutProfileInput
@@ -380,6 +396,10 @@ export type ProfileUncheckedCreateInput = {
   updatedAt?: Date | string
   preference?: Prisma.ProfilePreferenceUncheckedCreateNestedOneWithoutProfileInput
   opportunityMatches?: Prisma.OpportunityMatchUncheckedCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedCreateNestedManyWithoutProfileInput
   educations?: Prisma.EducationUncheckedCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillUncheckedCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectUncheckedCreateNestedManyWithoutProfileInput
@@ -407,6 +427,10 @@ export type ProfileUpdateInput = {
   user?: Prisma.UserUpdateOneRequiredWithoutProfileNestedInput
   preference?: Prisma.ProfilePreferenceUpdateOneWithoutProfileNestedInput
   opportunityMatches?: Prisma.OpportunityMatchUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUpdateManyWithoutProfileNestedInput
   educations?: Prisma.EducationUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUpdateManyWithoutProfileNestedInput
@@ -434,6 +458,10 @@ export type ProfileUncheckedUpdateInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   preference?: Prisma.ProfilePreferenceUncheckedUpdateOneWithoutProfileNestedInput
   opportunityMatches?: Prisma.OpportunityMatchUncheckedUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedUpdateManyWithoutProfileNestedInput
   educations?: Prisma.EducationUncheckedUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUncheckedUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUncheckedUpdateManyWithoutProfileNestedInput
@@ -754,6 +782,66 @@ export type ProfileUpdateOneRequiredWithoutOpportunityMatchesNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.ProfileUpdateToOneWithWhereWithoutOpportunityMatchesInput, Prisma.ProfileUpdateWithoutOpportunityMatchesInput>, Prisma.ProfileUncheckedUpdateWithoutOpportunityMatchesInput>
 }
 
+export type ProfileCreateNestedOneWithoutMatchFanoutRequestsInput = {
+  create?: Prisma.XOR<Prisma.ProfileCreateWithoutMatchFanoutRequestsInput, Prisma.ProfileUncheckedCreateWithoutMatchFanoutRequestsInput>
+  connectOrCreate?: Prisma.ProfileCreateOrConnectWithoutMatchFanoutRequestsInput
+  connect?: Prisma.ProfileWhereUniqueInput
+}
+
+export type ProfileUpdateOneWithoutMatchFanoutRequestsNestedInput = {
+  create?: Prisma.XOR<Prisma.ProfileCreateWithoutMatchFanoutRequestsInput, Prisma.ProfileUncheckedCreateWithoutMatchFanoutRequestsInput>
+  connectOrCreate?: Prisma.ProfileCreateOrConnectWithoutMatchFanoutRequestsInput
+  upsert?: Prisma.ProfileUpsertWithoutMatchFanoutRequestsInput
+  disconnect?: Prisma.ProfileWhereInput | boolean
+  delete?: Prisma.ProfileWhereInput | boolean
+  connect?: Prisma.ProfileWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.ProfileUpdateToOneWithWhereWithoutMatchFanoutRequestsInput, Prisma.ProfileUpdateWithoutMatchFanoutRequestsInput>, Prisma.ProfileUncheckedUpdateWithoutMatchFanoutRequestsInput>
+}
+
+export type ProfileCreateNestedOneWithoutMatchRecalculationJobsInput = {
+  create?: Prisma.XOR<Prisma.ProfileCreateWithoutMatchRecalculationJobsInput, Prisma.ProfileUncheckedCreateWithoutMatchRecalculationJobsInput>
+  connectOrCreate?: Prisma.ProfileCreateOrConnectWithoutMatchRecalculationJobsInput
+  connect?: Prisma.ProfileWhereUniqueInput
+}
+
+export type ProfileUpdateOneRequiredWithoutMatchRecalculationJobsNestedInput = {
+  create?: Prisma.XOR<Prisma.ProfileCreateWithoutMatchRecalculationJobsInput, Prisma.ProfileUncheckedCreateWithoutMatchRecalculationJobsInput>
+  connectOrCreate?: Prisma.ProfileCreateOrConnectWithoutMatchRecalculationJobsInput
+  upsert?: Prisma.ProfileUpsertWithoutMatchRecalculationJobsInput
+  connect?: Prisma.ProfileWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.ProfileUpdateToOneWithWhereWithoutMatchRecalculationJobsInput, Prisma.ProfileUpdateWithoutMatchRecalculationJobsInput>, Prisma.ProfileUncheckedUpdateWithoutMatchRecalculationJobsInput>
+}
+
+export type ProfileCreateNestedOneWithoutSuppressionResetEventsInput = {
+  create?: Prisma.XOR<Prisma.ProfileCreateWithoutSuppressionResetEventsInput, Prisma.ProfileUncheckedCreateWithoutSuppressionResetEventsInput>
+  connectOrCreate?: Prisma.ProfileCreateOrConnectWithoutSuppressionResetEventsInput
+  connect?: Prisma.ProfileWhereUniqueInput
+}
+
+export type ProfileUpdateOneWithoutSuppressionResetEventsNestedInput = {
+  create?: Prisma.XOR<Prisma.ProfileCreateWithoutSuppressionResetEventsInput, Prisma.ProfileUncheckedCreateWithoutSuppressionResetEventsInput>
+  connectOrCreate?: Prisma.ProfileCreateOrConnectWithoutSuppressionResetEventsInput
+  upsert?: Prisma.ProfileUpsertWithoutSuppressionResetEventsInput
+  disconnect?: Prisma.ProfileWhereInput | boolean
+  delete?: Prisma.ProfileWhereInput | boolean
+  connect?: Prisma.ProfileWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.ProfileUpdateToOneWithWhereWithoutSuppressionResetEventsInput, Prisma.ProfileUpdateWithoutSuppressionResetEventsInput>, Prisma.ProfileUncheckedUpdateWithoutSuppressionResetEventsInput>
+}
+
+export type ProfileCreateNestedOneWithoutFallbackSuppressionsInput = {
+  create?: Prisma.XOR<Prisma.ProfileCreateWithoutFallbackSuppressionsInput, Prisma.ProfileUncheckedCreateWithoutFallbackSuppressionsInput>
+  connectOrCreate?: Prisma.ProfileCreateOrConnectWithoutFallbackSuppressionsInput
+  connect?: Prisma.ProfileWhereUniqueInput
+}
+
+export type ProfileUpdateOneRequiredWithoutFallbackSuppressionsNestedInput = {
+  create?: Prisma.XOR<Prisma.ProfileCreateWithoutFallbackSuppressionsInput, Prisma.ProfileUncheckedCreateWithoutFallbackSuppressionsInput>
+  connectOrCreate?: Prisma.ProfileCreateOrConnectWithoutFallbackSuppressionsInput
+  upsert?: Prisma.ProfileUpsertWithoutFallbackSuppressionsInput
+  connect?: Prisma.ProfileWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.ProfileUpdateToOneWithWhereWithoutFallbackSuppressionsInput, Prisma.ProfileUpdateWithoutFallbackSuppressionsInput>, Prisma.ProfileUncheckedUpdateWithoutFallbackSuppressionsInput>
+}
+
 export type ProfileCreateWithoutUserInput = {
   id?: string
   fullName?: string | null
@@ -767,6 +855,10 @@ export type ProfileCreateWithoutUserInput = {
   updatedAt?: Date | string
   preference?: Prisma.ProfilePreferenceCreateNestedOneWithoutProfileInput
   opportunityMatches?: Prisma.OpportunityMatchCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionCreateNestedManyWithoutProfileInput
   educations?: Prisma.EducationCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectCreateNestedManyWithoutProfileInput
@@ -793,6 +885,10 @@ export type ProfileUncheckedCreateWithoutUserInput = {
   updatedAt?: Date | string
   preference?: Prisma.ProfilePreferenceUncheckedCreateNestedOneWithoutProfileInput
   opportunityMatches?: Prisma.OpportunityMatchUncheckedCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedCreateNestedManyWithoutProfileInput
   educations?: Prisma.EducationUncheckedCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillUncheckedCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectUncheckedCreateNestedManyWithoutProfileInput
@@ -835,6 +931,10 @@ export type ProfileUpdateWithoutUserInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   preference?: Prisma.ProfilePreferenceUpdateOneWithoutProfileNestedInput
   opportunityMatches?: Prisma.OpportunityMatchUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUpdateManyWithoutProfileNestedInput
   educations?: Prisma.EducationUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUpdateManyWithoutProfileNestedInput
@@ -861,6 +961,10 @@ export type ProfileUncheckedUpdateWithoutUserInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   preference?: Prisma.ProfilePreferenceUncheckedUpdateOneWithoutProfileNestedInput
   opportunityMatches?: Prisma.OpportunityMatchUncheckedUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedUpdateManyWithoutProfileNestedInput
   educations?: Prisma.EducationUncheckedUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUncheckedUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUncheckedUpdateManyWithoutProfileNestedInput
@@ -887,6 +991,10 @@ export type ProfileCreateWithoutPreferenceInput = {
   updatedAt?: Date | string
   user: Prisma.UserCreateNestedOneWithoutProfileInput
   opportunityMatches?: Prisma.OpportunityMatchCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionCreateNestedManyWithoutProfileInput
   educations?: Prisma.EducationCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectCreateNestedManyWithoutProfileInput
@@ -913,6 +1021,10 @@ export type ProfileUncheckedCreateWithoutPreferenceInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   opportunityMatches?: Prisma.OpportunityMatchUncheckedCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedCreateNestedManyWithoutProfileInput
   educations?: Prisma.EducationUncheckedCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillUncheckedCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectUncheckedCreateNestedManyWithoutProfileInput
@@ -955,6 +1067,10 @@ export type ProfileUpdateWithoutPreferenceInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   user?: Prisma.UserUpdateOneRequiredWithoutProfileNestedInput
   opportunityMatches?: Prisma.OpportunityMatchUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUpdateManyWithoutProfileNestedInput
   educations?: Prisma.EducationUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUpdateManyWithoutProfileNestedInput
@@ -981,6 +1097,10 @@ export type ProfileUncheckedUpdateWithoutPreferenceInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   opportunityMatches?: Prisma.OpportunityMatchUncheckedUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedUpdateManyWithoutProfileNestedInput
   educations?: Prisma.EducationUncheckedUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUncheckedUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUncheckedUpdateManyWithoutProfileNestedInput
@@ -1008,6 +1128,10 @@ export type ProfileCreateWithoutProfileLinksInput = {
   user: Prisma.UserCreateNestedOneWithoutProfileInput
   preference?: Prisma.ProfilePreferenceCreateNestedOneWithoutProfileInput
   opportunityMatches?: Prisma.OpportunityMatchCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionCreateNestedManyWithoutProfileInput
   educations?: Prisma.EducationCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectCreateNestedManyWithoutProfileInput
@@ -1034,6 +1158,10 @@ export type ProfileUncheckedCreateWithoutProfileLinksInput = {
   updatedAt?: Date | string
   preference?: Prisma.ProfilePreferenceUncheckedCreateNestedOneWithoutProfileInput
   opportunityMatches?: Prisma.OpportunityMatchUncheckedCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedCreateNestedManyWithoutProfileInput
   educations?: Prisma.EducationUncheckedCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillUncheckedCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectUncheckedCreateNestedManyWithoutProfileInput
@@ -1076,6 +1204,10 @@ export type ProfileUpdateWithoutProfileLinksInput = {
   user?: Prisma.UserUpdateOneRequiredWithoutProfileNestedInput
   preference?: Prisma.ProfilePreferenceUpdateOneWithoutProfileNestedInput
   opportunityMatches?: Prisma.OpportunityMatchUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUpdateManyWithoutProfileNestedInput
   educations?: Prisma.EducationUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUpdateManyWithoutProfileNestedInput
@@ -1102,6 +1234,10 @@ export type ProfileUncheckedUpdateWithoutProfileLinksInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   preference?: Prisma.ProfilePreferenceUncheckedUpdateOneWithoutProfileNestedInput
   opportunityMatches?: Prisma.OpportunityMatchUncheckedUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedUpdateManyWithoutProfileNestedInput
   educations?: Prisma.EducationUncheckedUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUncheckedUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUncheckedUpdateManyWithoutProfileNestedInput
@@ -1128,6 +1264,10 @@ export type ProfileCreateWithoutEducationsInput = {
   user: Prisma.UserCreateNestedOneWithoutProfileInput
   preference?: Prisma.ProfilePreferenceCreateNestedOneWithoutProfileInput
   opportunityMatches?: Prisma.OpportunityMatchCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectCreateNestedManyWithoutProfileInput
   experiences?: Prisma.ExperienceCreateNestedManyWithoutProfileInput
@@ -1154,6 +1294,10 @@ export type ProfileUncheckedCreateWithoutEducationsInput = {
   updatedAt?: Date | string
   preference?: Prisma.ProfilePreferenceUncheckedCreateNestedOneWithoutProfileInput
   opportunityMatches?: Prisma.OpportunityMatchUncheckedCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillUncheckedCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectUncheckedCreateNestedManyWithoutProfileInput
   experiences?: Prisma.ExperienceUncheckedCreateNestedManyWithoutProfileInput
@@ -1196,6 +1340,10 @@ export type ProfileUpdateWithoutEducationsInput = {
   user?: Prisma.UserUpdateOneRequiredWithoutProfileNestedInput
   preference?: Prisma.ProfilePreferenceUpdateOneWithoutProfileNestedInput
   opportunityMatches?: Prisma.OpportunityMatchUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUpdateManyWithoutProfileNestedInput
   experiences?: Prisma.ExperienceUpdateManyWithoutProfileNestedInput
@@ -1222,6 +1370,10 @@ export type ProfileUncheckedUpdateWithoutEducationsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   preference?: Prisma.ProfilePreferenceUncheckedUpdateOneWithoutProfileNestedInput
   opportunityMatches?: Prisma.OpportunityMatchUncheckedUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUncheckedUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUncheckedUpdateManyWithoutProfileNestedInput
   experiences?: Prisma.ExperienceUncheckedUpdateManyWithoutProfileNestedInput
@@ -1248,6 +1400,10 @@ export type ProfileCreateWithoutSkillsInput = {
   user: Prisma.UserCreateNestedOneWithoutProfileInput
   preference?: Prisma.ProfilePreferenceCreateNestedOneWithoutProfileInput
   opportunityMatches?: Prisma.OpportunityMatchCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionCreateNestedManyWithoutProfileInput
   educations?: Prisma.EducationCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectCreateNestedManyWithoutProfileInput
   experiences?: Prisma.ExperienceCreateNestedManyWithoutProfileInput
@@ -1274,6 +1430,10 @@ export type ProfileUncheckedCreateWithoutSkillsInput = {
   updatedAt?: Date | string
   preference?: Prisma.ProfilePreferenceUncheckedCreateNestedOneWithoutProfileInput
   opportunityMatches?: Prisma.OpportunityMatchUncheckedCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedCreateNestedManyWithoutProfileInput
   educations?: Prisma.EducationUncheckedCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectUncheckedCreateNestedManyWithoutProfileInput
   experiences?: Prisma.ExperienceUncheckedCreateNestedManyWithoutProfileInput
@@ -1316,6 +1476,10 @@ export type ProfileUpdateWithoutSkillsInput = {
   user?: Prisma.UserUpdateOneRequiredWithoutProfileNestedInput
   preference?: Prisma.ProfilePreferenceUpdateOneWithoutProfileNestedInput
   opportunityMatches?: Prisma.OpportunityMatchUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUpdateManyWithoutProfileNestedInput
   educations?: Prisma.EducationUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUpdateManyWithoutProfileNestedInput
   experiences?: Prisma.ExperienceUpdateManyWithoutProfileNestedInput
@@ -1342,6 +1506,10 @@ export type ProfileUncheckedUpdateWithoutSkillsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   preference?: Prisma.ProfilePreferenceUncheckedUpdateOneWithoutProfileNestedInput
   opportunityMatches?: Prisma.OpportunityMatchUncheckedUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedUpdateManyWithoutProfileNestedInput
   educations?: Prisma.EducationUncheckedUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUncheckedUpdateManyWithoutProfileNestedInput
   experiences?: Prisma.ExperienceUncheckedUpdateManyWithoutProfileNestedInput
@@ -1368,6 +1536,10 @@ export type ProfileCreateWithoutProjectsInput = {
   user: Prisma.UserCreateNestedOneWithoutProfileInput
   preference?: Prisma.ProfilePreferenceCreateNestedOneWithoutProfileInput
   opportunityMatches?: Prisma.OpportunityMatchCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionCreateNestedManyWithoutProfileInput
   educations?: Prisma.EducationCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillCreateNestedManyWithoutProfileInput
   experiences?: Prisma.ExperienceCreateNestedManyWithoutProfileInput
@@ -1394,6 +1566,10 @@ export type ProfileUncheckedCreateWithoutProjectsInput = {
   updatedAt?: Date | string
   preference?: Prisma.ProfilePreferenceUncheckedCreateNestedOneWithoutProfileInput
   opportunityMatches?: Prisma.OpportunityMatchUncheckedCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedCreateNestedManyWithoutProfileInput
   educations?: Prisma.EducationUncheckedCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillUncheckedCreateNestedManyWithoutProfileInput
   experiences?: Prisma.ExperienceUncheckedCreateNestedManyWithoutProfileInput
@@ -1436,6 +1612,10 @@ export type ProfileUpdateWithoutProjectsInput = {
   user?: Prisma.UserUpdateOneRequiredWithoutProfileNestedInput
   preference?: Prisma.ProfilePreferenceUpdateOneWithoutProfileNestedInput
   opportunityMatches?: Prisma.OpportunityMatchUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUpdateManyWithoutProfileNestedInput
   educations?: Prisma.EducationUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUpdateManyWithoutProfileNestedInput
   experiences?: Prisma.ExperienceUpdateManyWithoutProfileNestedInput
@@ -1462,6 +1642,10 @@ export type ProfileUncheckedUpdateWithoutProjectsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   preference?: Prisma.ProfilePreferenceUncheckedUpdateOneWithoutProfileNestedInput
   opportunityMatches?: Prisma.OpportunityMatchUncheckedUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedUpdateManyWithoutProfileNestedInput
   educations?: Prisma.EducationUncheckedUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUncheckedUpdateManyWithoutProfileNestedInput
   experiences?: Prisma.ExperienceUncheckedUpdateManyWithoutProfileNestedInput
@@ -1488,6 +1672,10 @@ export type ProfileCreateWithoutExperiencesInput = {
   user: Prisma.UserCreateNestedOneWithoutProfileInput
   preference?: Prisma.ProfilePreferenceCreateNestedOneWithoutProfileInput
   opportunityMatches?: Prisma.OpportunityMatchCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionCreateNestedManyWithoutProfileInput
   educations?: Prisma.EducationCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectCreateNestedManyWithoutProfileInput
@@ -1514,6 +1702,10 @@ export type ProfileUncheckedCreateWithoutExperiencesInput = {
   updatedAt?: Date | string
   preference?: Prisma.ProfilePreferenceUncheckedCreateNestedOneWithoutProfileInput
   opportunityMatches?: Prisma.OpportunityMatchUncheckedCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedCreateNestedManyWithoutProfileInput
   educations?: Prisma.EducationUncheckedCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillUncheckedCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectUncheckedCreateNestedManyWithoutProfileInput
@@ -1556,6 +1748,10 @@ export type ProfileUpdateWithoutExperiencesInput = {
   user?: Prisma.UserUpdateOneRequiredWithoutProfileNestedInput
   preference?: Prisma.ProfilePreferenceUpdateOneWithoutProfileNestedInput
   opportunityMatches?: Prisma.OpportunityMatchUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUpdateManyWithoutProfileNestedInput
   educations?: Prisma.EducationUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUpdateManyWithoutProfileNestedInput
@@ -1582,6 +1778,10 @@ export type ProfileUncheckedUpdateWithoutExperiencesInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   preference?: Prisma.ProfilePreferenceUncheckedUpdateOneWithoutProfileNestedInput
   opportunityMatches?: Prisma.OpportunityMatchUncheckedUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedUpdateManyWithoutProfileNestedInput
   educations?: Prisma.EducationUncheckedUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUncheckedUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUncheckedUpdateManyWithoutProfileNestedInput
@@ -1608,6 +1808,10 @@ export type ProfileCreateWithoutAchievementsInput = {
   user: Prisma.UserCreateNestedOneWithoutProfileInput
   preference?: Prisma.ProfilePreferenceCreateNestedOneWithoutProfileInput
   opportunityMatches?: Prisma.OpportunityMatchCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionCreateNestedManyWithoutProfileInput
   educations?: Prisma.EducationCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectCreateNestedManyWithoutProfileInput
@@ -1634,6 +1838,10 @@ export type ProfileUncheckedCreateWithoutAchievementsInput = {
   updatedAt?: Date | string
   preference?: Prisma.ProfilePreferenceUncheckedCreateNestedOneWithoutProfileInput
   opportunityMatches?: Prisma.OpportunityMatchUncheckedCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedCreateNestedManyWithoutProfileInput
   educations?: Prisma.EducationUncheckedCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillUncheckedCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectUncheckedCreateNestedManyWithoutProfileInput
@@ -1676,6 +1884,10 @@ export type ProfileUpdateWithoutAchievementsInput = {
   user?: Prisma.UserUpdateOneRequiredWithoutProfileNestedInput
   preference?: Prisma.ProfilePreferenceUpdateOneWithoutProfileNestedInput
   opportunityMatches?: Prisma.OpportunityMatchUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUpdateManyWithoutProfileNestedInput
   educations?: Prisma.EducationUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUpdateManyWithoutProfileNestedInput
@@ -1702,6 +1914,10 @@ export type ProfileUncheckedUpdateWithoutAchievementsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   preference?: Prisma.ProfilePreferenceUncheckedUpdateOneWithoutProfileNestedInput
   opportunityMatches?: Prisma.OpportunityMatchUncheckedUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedUpdateManyWithoutProfileNestedInput
   educations?: Prisma.EducationUncheckedUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUncheckedUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUncheckedUpdateManyWithoutProfileNestedInput
@@ -1728,6 +1944,10 @@ export type ProfileCreateWithoutInterestsInput = {
   user: Prisma.UserCreateNestedOneWithoutProfileInput
   preference?: Prisma.ProfilePreferenceCreateNestedOneWithoutProfileInput
   opportunityMatches?: Prisma.OpportunityMatchCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionCreateNestedManyWithoutProfileInput
   educations?: Prisma.EducationCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectCreateNestedManyWithoutProfileInput
@@ -1754,6 +1974,10 @@ export type ProfileUncheckedCreateWithoutInterestsInput = {
   updatedAt?: Date | string
   preference?: Prisma.ProfilePreferenceUncheckedCreateNestedOneWithoutProfileInput
   opportunityMatches?: Prisma.OpportunityMatchUncheckedCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedCreateNestedManyWithoutProfileInput
   educations?: Prisma.EducationUncheckedCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillUncheckedCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectUncheckedCreateNestedManyWithoutProfileInput
@@ -1796,6 +2020,10 @@ export type ProfileUpdateWithoutInterestsInput = {
   user?: Prisma.UserUpdateOneRequiredWithoutProfileNestedInput
   preference?: Prisma.ProfilePreferenceUpdateOneWithoutProfileNestedInput
   opportunityMatches?: Prisma.OpportunityMatchUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUpdateManyWithoutProfileNestedInput
   educations?: Prisma.EducationUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUpdateManyWithoutProfileNestedInput
@@ -1822,6 +2050,10 @@ export type ProfileUncheckedUpdateWithoutInterestsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   preference?: Prisma.ProfilePreferenceUncheckedUpdateOneWithoutProfileNestedInput
   opportunityMatches?: Prisma.OpportunityMatchUncheckedUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedUpdateManyWithoutProfileNestedInput
   educations?: Prisma.EducationUncheckedUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUncheckedUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUncheckedUpdateManyWithoutProfileNestedInput
@@ -1848,6 +2080,10 @@ export type ProfileCreateWithoutResearchWorksInput = {
   user: Prisma.UserCreateNestedOneWithoutProfileInput
   preference?: Prisma.ProfilePreferenceCreateNestedOneWithoutProfileInput
   opportunityMatches?: Prisma.OpportunityMatchCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionCreateNestedManyWithoutProfileInput
   educations?: Prisma.EducationCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectCreateNestedManyWithoutProfileInput
@@ -1874,6 +2110,10 @@ export type ProfileUncheckedCreateWithoutResearchWorksInput = {
   updatedAt?: Date | string
   preference?: Prisma.ProfilePreferenceUncheckedCreateNestedOneWithoutProfileInput
   opportunityMatches?: Prisma.OpportunityMatchUncheckedCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedCreateNestedManyWithoutProfileInput
   educations?: Prisma.EducationUncheckedCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillUncheckedCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectUncheckedCreateNestedManyWithoutProfileInput
@@ -1916,6 +2156,10 @@ export type ProfileUpdateWithoutResearchWorksInput = {
   user?: Prisma.UserUpdateOneRequiredWithoutProfileNestedInput
   preference?: Prisma.ProfilePreferenceUpdateOneWithoutProfileNestedInput
   opportunityMatches?: Prisma.OpportunityMatchUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUpdateManyWithoutProfileNestedInput
   educations?: Prisma.EducationUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUpdateManyWithoutProfileNestedInput
@@ -1942,6 +2186,10 @@ export type ProfileUncheckedUpdateWithoutResearchWorksInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   preference?: Prisma.ProfilePreferenceUncheckedUpdateOneWithoutProfileNestedInput
   opportunityMatches?: Prisma.OpportunityMatchUncheckedUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedUpdateManyWithoutProfileNestedInput
   educations?: Prisma.EducationUncheckedUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUncheckedUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUncheckedUpdateManyWithoutProfileNestedInput
@@ -1968,6 +2216,10 @@ export type ProfileCreateWithoutLeadershipRolesInput = {
   user: Prisma.UserCreateNestedOneWithoutProfileInput
   preference?: Prisma.ProfilePreferenceCreateNestedOneWithoutProfileInput
   opportunityMatches?: Prisma.OpportunityMatchCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionCreateNestedManyWithoutProfileInput
   educations?: Prisma.EducationCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectCreateNestedManyWithoutProfileInput
@@ -1994,6 +2246,10 @@ export type ProfileUncheckedCreateWithoutLeadershipRolesInput = {
   updatedAt?: Date | string
   preference?: Prisma.ProfilePreferenceUncheckedCreateNestedOneWithoutProfileInput
   opportunityMatches?: Prisma.OpportunityMatchUncheckedCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedCreateNestedManyWithoutProfileInput
   educations?: Prisma.EducationUncheckedCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillUncheckedCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectUncheckedCreateNestedManyWithoutProfileInput
@@ -2036,6 +2292,10 @@ export type ProfileUpdateWithoutLeadershipRolesInput = {
   user?: Prisma.UserUpdateOneRequiredWithoutProfileNestedInput
   preference?: Prisma.ProfilePreferenceUpdateOneWithoutProfileNestedInput
   opportunityMatches?: Prisma.OpportunityMatchUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUpdateManyWithoutProfileNestedInput
   educations?: Prisma.EducationUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUpdateManyWithoutProfileNestedInput
@@ -2062,6 +2322,10 @@ export type ProfileUncheckedUpdateWithoutLeadershipRolesInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   preference?: Prisma.ProfilePreferenceUncheckedUpdateOneWithoutProfileNestedInput
   opportunityMatches?: Prisma.OpportunityMatchUncheckedUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedUpdateManyWithoutProfileNestedInput
   educations?: Prisma.EducationUncheckedUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUncheckedUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUncheckedUpdateManyWithoutProfileNestedInput
@@ -2088,6 +2352,10 @@ export type ProfileCreateWithoutExtracurricularsInput = {
   user: Prisma.UserCreateNestedOneWithoutProfileInput
   preference?: Prisma.ProfilePreferenceCreateNestedOneWithoutProfileInput
   opportunityMatches?: Prisma.OpportunityMatchCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionCreateNestedManyWithoutProfileInput
   educations?: Prisma.EducationCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectCreateNestedManyWithoutProfileInput
@@ -2114,6 +2382,10 @@ export type ProfileUncheckedCreateWithoutExtracurricularsInput = {
   updatedAt?: Date | string
   preference?: Prisma.ProfilePreferenceUncheckedCreateNestedOneWithoutProfileInput
   opportunityMatches?: Prisma.OpportunityMatchUncheckedCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedCreateNestedManyWithoutProfileInput
   educations?: Prisma.EducationUncheckedCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillUncheckedCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectUncheckedCreateNestedManyWithoutProfileInput
@@ -2156,6 +2428,10 @@ export type ProfileUpdateWithoutExtracurricularsInput = {
   user?: Prisma.UserUpdateOneRequiredWithoutProfileNestedInput
   preference?: Prisma.ProfilePreferenceUpdateOneWithoutProfileNestedInput
   opportunityMatches?: Prisma.OpportunityMatchUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUpdateManyWithoutProfileNestedInput
   educations?: Prisma.EducationUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUpdateManyWithoutProfileNestedInput
@@ -2182,6 +2458,10 @@ export type ProfileUncheckedUpdateWithoutExtracurricularsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   preference?: Prisma.ProfilePreferenceUncheckedUpdateOneWithoutProfileNestedInput
   opportunityMatches?: Prisma.OpportunityMatchUncheckedUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedUpdateManyWithoutProfileNestedInput
   educations?: Prisma.EducationUncheckedUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUncheckedUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUncheckedUpdateManyWithoutProfileNestedInput
@@ -2208,6 +2488,10 @@ export type ProfileCreateWithoutCompetitiveProfilesInput = {
   user: Prisma.UserCreateNestedOneWithoutProfileInput
   preference?: Prisma.ProfilePreferenceCreateNestedOneWithoutProfileInput
   opportunityMatches?: Prisma.OpportunityMatchCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionCreateNestedManyWithoutProfileInput
   educations?: Prisma.EducationCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectCreateNestedManyWithoutProfileInput
@@ -2234,6 +2518,10 @@ export type ProfileUncheckedCreateWithoutCompetitiveProfilesInput = {
   updatedAt?: Date | string
   preference?: Prisma.ProfilePreferenceUncheckedCreateNestedOneWithoutProfileInput
   opportunityMatches?: Prisma.OpportunityMatchUncheckedCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedCreateNestedManyWithoutProfileInput
   educations?: Prisma.EducationUncheckedCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillUncheckedCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectUncheckedCreateNestedManyWithoutProfileInput
@@ -2276,6 +2564,10 @@ export type ProfileUpdateWithoutCompetitiveProfilesInput = {
   user?: Prisma.UserUpdateOneRequiredWithoutProfileNestedInput
   preference?: Prisma.ProfilePreferenceUpdateOneWithoutProfileNestedInput
   opportunityMatches?: Prisma.OpportunityMatchUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUpdateManyWithoutProfileNestedInput
   educations?: Prisma.EducationUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUpdateManyWithoutProfileNestedInput
@@ -2302,6 +2594,10 @@ export type ProfileUncheckedUpdateWithoutCompetitiveProfilesInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   preference?: Prisma.ProfilePreferenceUncheckedUpdateOneWithoutProfileNestedInput
   opportunityMatches?: Prisma.OpportunityMatchUncheckedUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedUpdateManyWithoutProfileNestedInput
   educations?: Prisma.EducationUncheckedUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUncheckedUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUncheckedUpdateManyWithoutProfileNestedInput
@@ -2327,6 +2623,10 @@ export type ProfileCreateWithoutOpportunityMatchesInput = {
   updatedAt?: Date | string
   user: Prisma.UserCreateNestedOneWithoutProfileInput
   preference?: Prisma.ProfilePreferenceCreateNestedOneWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionCreateNestedManyWithoutProfileInput
   educations?: Prisma.EducationCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectCreateNestedManyWithoutProfileInput
@@ -2353,6 +2653,10 @@ export type ProfileUncheckedCreateWithoutOpportunityMatchesInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   preference?: Prisma.ProfilePreferenceUncheckedCreateNestedOneWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedCreateNestedManyWithoutProfileInput
   educations?: Prisma.EducationUncheckedCreateNestedManyWithoutProfileInput
   skills?: Prisma.SkillUncheckedCreateNestedManyWithoutProfileInput
   projects?: Prisma.ProjectUncheckedCreateNestedManyWithoutProfileInput
@@ -2395,6 +2699,10 @@ export type ProfileUpdateWithoutOpportunityMatchesInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   user?: Prisma.UserUpdateOneRequiredWithoutProfileNestedInput
   preference?: Prisma.ProfilePreferenceUpdateOneWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUpdateManyWithoutProfileNestedInput
   educations?: Prisma.EducationUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUpdateManyWithoutProfileNestedInput
@@ -2421,6 +2729,554 @@ export type ProfileUncheckedUpdateWithoutOpportunityMatchesInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   preference?: Prisma.ProfilePreferenceUncheckedUpdateOneWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedUpdateManyWithoutProfileNestedInput
+  educations?: Prisma.EducationUncheckedUpdateManyWithoutProfileNestedInput
+  skills?: Prisma.SkillUncheckedUpdateManyWithoutProfileNestedInput
+  projects?: Prisma.ProjectUncheckedUpdateManyWithoutProfileNestedInput
+  experiences?: Prisma.ExperienceUncheckedUpdateManyWithoutProfileNestedInput
+  achievements?: Prisma.AchievementUncheckedUpdateManyWithoutProfileNestedInput
+  interests?: Prisma.InterestUncheckedUpdateManyWithoutProfileNestedInput
+  profileLinks?: Prisma.ProfileLinkUncheckedUpdateManyWithoutProfileNestedInput
+  researchWorks?: Prisma.ResearchWorkUncheckedUpdateManyWithoutProfileNestedInput
+  leadershipRoles?: Prisma.LeadershipRoleUncheckedUpdateManyWithoutProfileNestedInput
+  extracurriculars?: Prisma.ExtracurricularActivityUncheckedUpdateManyWithoutProfileNestedInput
+  competitiveProfiles?: Prisma.CompetitiveProgrammingProfileUncheckedUpdateManyWithoutProfileNestedInput
+}
+
+export type ProfileCreateWithoutMatchFanoutRequestsInput = {
+  id?: string
+  fullName?: string | null
+  email?: string | null
+  phone?: string | null
+  location?: string | null
+  headline?: string | null
+  summary?: string | null
+  contentDigest?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  user: Prisma.UserCreateNestedOneWithoutProfileInput
+  preference?: Prisma.ProfilePreferenceCreateNestedOneWithoutProfileInput
+  opportunityMatches?: Prisma.OpportunityMatchCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionCreateNestedManyWithoutProfileInput
+  educations?: Prisma.EducationCreateNestedManyWithoutProfileInput
+  skills?: Prisma.SkillCreateNestedManyWithoutProfileInput
+  projects?: Prisma.ProjectCreateNestedManyWithoutProfileInput
+  experiences?: Prisma.ExperienceCreateNestedManyWithoutProfileInput
+  achievements?: Prisma.AchievementCreateNestedManyWithoutProfileInput
+  interests?: Prisma.InterestCreateNestedManyWithoutProfileInput
+  profileLinks?: Prisma.ProfileLinkCreateNestedManyWithoutProfileInput
+  researchWorks?: Prisma.ResearchWorkCreateNestedManyWithoutProfileInput
+  leadershipRoles?: Prisma.LeadershipRoleCreateNestedManyWithoutProfileInput
+  extracurriculars?: Prisma.ExtracurricularActivityCreateNestedManyWithoutProfileInput
+  competitiveProfiles?: Prisma.CompetitiveProgrammingProfileCreateNestedManyWithoutProfileInput
+}
+
+export type ProfileUncheckedCreateWithoutMatchFanoutRequestsInput = {
+  id?: string
+  userId: string
+  fullName?: string | null
+  email?: string | null
+  phone?: string | null
+  location?: string | null
+  headline?: string | null
+  summary?: string | null
+  contentDigest?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  preference?: Prisma.ProfilePreferenceUncheckedCreateNestedOneWithoutProfileInput
+  opportunityMatches?: Prisma.OpportunityMatchUncheckedCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedCreateNestedManyWithoutProfileInput
+  educations?: Prisma.EducationUncheckedCreateNestedManyWithoutProfileInput
+  skills?: Prisma.SkillUncheckedCreateNestedManyWithoutProfileInput
+  projects?: Prisma.ProjectUncheckedCreateNestedManyWithoutProfileInput
+  experiences?: Prisma.ExperienceUncheckedCreateNestedManyWithoutProfileInput
+  achievements?: Prisma.AchievementUncheckedCreateNestedManyWithoutProfileInput
+  interests?: Prisma.InterestUncheckedCreateNestedManyWithoutProfileInput
+  profileLinks?: Prisma.ProfileLinkUncheckedCreateNestedManyWithoutProfileInput
+  researchWorks?: Prisma.ResearchWorkUncheckedCreateNestedManyWithoutProfileInput
+  leadershipRoles?: Prisma.LeadershipRoleUncheckedCreateNestedManyWithoutProfileInput
+  extracurriculars?: Prisma.ExtracurricularActivityUncheckedCreateNestedManyWithoutProfileInput
+  competitiveProfiles?: Prisma.CompetitiveProgrammingProfileUncheckedCreateNestedManyWithoutProfileInput
+}
+
+export type ProfileCreateOrConnectWithoutMatchFanoutRequestsInput = {
+  where: Prisma.ProfileWhereUniqueInput
+  create: Prisma.XOR<Prisma.ProfileCreateWithoutMatchFanoutRequestsInput, Prisma.ProfileUncheckedCreateWithoutMatchFanoutRequestsInput>
+}
+
+export type ProfileUpsertWithoutMatchFanoutRequestsInput = {
+  update: Prisma.XOR<Prisma.ProfileUpdateWithoutMatchFanoutRequestsInput, Prisma.ProfileUncheckedUpdateWithoutMatchFanoutRequestsInput>
+  create: Prisma.XOR<Prisma.ProfileCreateWithoutMatchFanoutRequestsInput, Prisma.ProfileUncheckedCreateWithoutMatchFanoutRequestsInput>
+  where?: Prisma.ProfileWhereInput
+}
+
+export type ProfileUpdateToOneWithWhereWithoutMatchFanoutRequestsInput = {
+  where?: Prisma.ProfileWhereInput
+  data: Prisma.XOR<Prisma.ProfileUpdateWithoutMatchFanoutRequestsInput, Prisma.ProfileUncheckedUpdateWithoutMatchFanoutRequestsInput>
+}
+
+export type ProfileUpdateWithoutMatchFanoutRequestsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  fullName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  location?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  headline?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  summary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  contentDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  user?: Prisma.UserUpdateOneRequiredWithoutProfileNestedInput
+  preference?: Prisma.ProfilePreferenceUpdateOneWithoutProfileNestedInput
+  opportunityMatches?: Prisma.OpportunityMatchUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUpdateManyWithoutProfileNestedInput
+  educations?: Prisma.EducationUpdateManyWithoutProfileNestedInput
+  skills?: Prisma.SkillUpdateManyWithoutProfileNestedInput
+  projects?: Prisma.ProjectUpdateManyWithoutProfileNestedInput
+  experiences?: Prisma.ExperienceUpdateManyWithoutProfileNestedInput
+  achievements?: Prisma.AchievementUpdateManyWithoutProfileNestedInput
+  interests?: Prisma.InterestUpdateManyWithoutProfileNestedInput
+  profileLinks?: Prisma.ProfileLinkUpdateManyWithoutProfileNestedInput
+  researchWorks?: Prisma.ResearchWorkUpdateManyWithoutProfileNestedInput
+  leadershipRoles?: Prisma.LeadershipRoleUpdateManyWithoutProfileNestedInput
+  extracurriculars?: Prisma.ExtracurricularActivityUpdateManyWithoutProfileNestedInput
+  competitiveProfiles?: Prisma.CompetitiveProgrammingProfileUpdateManyWithoutProfileNestedInput
+}
+
+export type ProfileUncheckedUpdateWithoutMatchFanoutRequestsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  userId?: Prisma.StringFieldUpdateOperationsInput | string
+  fullName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  location?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  headline?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  summary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  contentDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  preference?: Prisma.ProfilePreferenceUncheckedUpdateOneWithoutProfileNestedInput
+  opportunityMatches?: Prisma.OpportunityMatchUncheckedUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedUpdateManyWithoutProfileNestedInput
+  educations?: Prisma.EducationUncheckedUpdateManyWithoutProfileNestedInput
+  skills?: Prisma.SkillUncheckedUpdateManyWithoutProfileNestedInput
+  projects?: Prisma.ProjectUncheckedUpdateManyWithoutProfileNestedInput
+  experiences?: Prisma.ExperienceUncheckedUpdateManyWithoutProfileNestedInput
+  achievements?: Prisma.AchievementUncheckedUpdateManyWithoutProfileNestedInput
+  interests?: Prisma.InterestUncheckedUpdateManyWithoutProfileNestedInput
+  profileLinks?: Prisma.ProfileLinkUncheckedUpdateManyWithoutProfileNestedInput
+  researchWorks?: Prisma.ResearchWorkUncheckedUpdateManyWithoutProfileNestedInput
+  leadershipRoles?: Prisma.LeadershipRoleUncheckedUpdateManyWithoutProfileNestedInput
+  extracurriculars?: Prisma.ExtracurricularActivityUncheckedUpdateManyWithoutProfileNestedInput
+  competitiveProfiles?: Prisma.CompetitiveProgrammingProfileUncheckedUpdateManyWithoutProfileNestedInput
+}
+
+export type ProfileCreateWithoutMatchRecalculationJobsInput = {
+  id?: string
+  fullName?: string | null
+  email?: string | null
+  phone?: string | null
+  location?: string | null
+  headline?: string | null
+  summary?: string | null
+  contentDigest?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  user: Prisma.UserCreateNestedOneWithoutProfileInput
+  preference?: Prisma.ProfilePreferenceCreateNestedOneWithoutProfileInput
+  opportunityMatches?: Prisma.OpportunityMatchCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionCreateNestedManyWithoutProfileInput
+  educations?: Prisma.EducationCreateNestedManyWithoutProfileInput
+  skills?: Prisma.SkillCreateNestedManyWithoutProfileInput
+  projects?: Prisma.ProjectCreateNestedManyWithoutProfileInput
+  experiences?: Prisma.ExperienceCreateNestedManyWithoutProfileInput
+  achievements?: Prisma.AchievementCreateNestedManyWithoutProfileInput
+  interests?: Prisma.InterestCreateNestedManyWithoutProfileInput
+  profileLinks?: Prisma.ProfileLinkCreateNestedManyWithoutProfileInput
+  researchWorks?: Prisma.ResearchWorkCreateNestedManyWithoutProfileInput
+  leadershipRoles?: Prisma.LeadershipRoleCreateNestedManyWithoutProfileInput
+  extracurriculars?: Prisma.ExtracurricularActivityCreateNestedManyWithoutProfileInput
+  competitiveProfiles?: Prisma.CompetitiveProgrammingProfileCreateNestedManyWithoutProfileInput
+}
+
+export type ProfileUncheckedCreateWithoutMatchRecalculationJobsInput = {
+  id?: string
+  userId: string
+  fullName?: string | null
+  email?: string | null
+  phone?: string | null
+  location?: string | null
+  headline?: string | null
+  summary?: string | null
+  contentDigest?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  preference?: Prisma.ProfilePreferenceUncheckedCreateNestedOneWithoutProfileInput
+  opportunityMatches?: Prisma.OpportunityMatchUncheckedCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedCreateNestedManyWithoutProfileInput
+  educations?: Prisma.EducationUncheckedCreateNestedManyWithoutProfileInput
+  skills?: Prisma.SkillUncheckedCreateNestedManyWithoutProfileInput
+  projects?: Prisma.ProjectUncheckedCreateNestedManyWithoutProfileInput
+  experiences?: Prisma.ExperienceUncheckedCreateNestedManyWithoutProfileInput
+  achievements?: Prisma.AchievementUncheckedCreateNestedManyWithoutProfileInput
+  interests?: Prisma.InterestUncheckedCreateNestedManyWithoutProfileInput
+  profileLinks?: Prisma.ProfileLinkUncheckedCreateNestedManyWithoutProfileInput
+  researchWorks?: Prisma.ResearchWorkUncheckedCreateNestedManyWithoutProfileInput
+  leadershipRoles?: Prisma.LeadershipRoleUncheckedCreateNestedManyWithoutProfileInput
+  extracurriculars?: Prisma.ExtracurricularActivityUncheckedCreateNestedManyWithoutProfileInput
+  competitiveProfiles?: Prisma.CompetitiveProgrammingProfileUncheckedCreateNestedManyWithoutProfileInput
+}
+
+export type ProfileCreateOrConnectWithoutMatchRecalculationJobsInput = {
+  where: Prisma.ProfileWhereUniqueInput
+  create: Prisma.XOR<Prisma.ProfileCreateWithoutMatchRecalculationJobsInput, Prisma.ProfileUncheckedCreateWithoutMatchRecalculationJobsInput>
+}
+
+export type ProfileUpsertWithoutMatchRecalculationJobsInput = {
+  update: Prisma.XOR<Prisma.ProfileUpdateWithoutMatchRecalculationJobsInput, Prisma.ProfileUncheckedUpdateWithoutMatchRecalculationJobsInput>
+  create: Prisma.XOR<Prisma.ProfileCreateWithoutMatchRecalculationJobsInput, Prisma.ProfileUncheckedCreateWithoutMatchRecalculationJobsInput>
+  where?: Prisma.ProfileWhereInput
+}
+
+export type ProfileUpdateToOneWithWhereWithoutMatchRecalculationJobsInput = {
+  where?: Prisma.ProfileWhereInput
+  data: Prisma.XOR<Prisma.ProfileUpdateWithoutMatchRecalculationJobsInput, Prisma.ProfileUncheckedUpdateWithoutMatchRecalculationJobsInput>
+}
+
+export type ProfileUpdateWithoutMatchRecalculationJobsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  fullName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  location?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  headline?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  summary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  contentDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  user?: Prisma.UserUpdateOneRequiredWithoutProfileNestedInput
+  preference?: Prisma.ProfilePreferenceUpdateOneWithoutProfileNestedInput
+  opportunityMatches?: Prisma.OpportunityMatchUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUpdateManyWithoutProfileNestedInput
+  educations?: Prisma.EducationUpdateManyWithoutProfileNestedInput
+  skills?: Prisma.SkillUpdateManyWithoutProfileNestedInput
+  projects?: Prisma.ProjectUpdateManyWithoutProfileNestedInput
+  experiences?: Prisma.ExperienceUpdateManyWithoutProfileNestedInput
+  achievements?: Prisma.AchievementUpdateManyWithoutProfileNestedInput
+  interests?: Prisma.InterestUpdateManyWithoutProfileNestedInput
+  profileLinks?: Prisma.ProfileLinkUpdateManyWithoutProfileNestedInput
+  researchWorks?: Prisma.ResearchWorkUpdateManyWithoutProfileNestedInput
+  leadershipRoles?: Prisma.LeadershipRoleUpdateManyWithoutProfileNestedInput
+  extracurriculars?: Prisma.ExtracurricularActivityUpdateManyWithoutProfileNestedInput
+  competitiveProfiles?: Prisma.CompetitiveProgrammingProfileUpdateManyWithoutProfileNestedInput
+}
+
+export type ProfileUncheckedUpdateWithoutMatchRecalculationJobsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  userId?: Prisma.StringFieldUpdateOperationsInput | string
+  fullName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  location?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  headline?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  summary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  contentDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  preference?: Prisma.ProfilePreferenceUncheckedUpdateOneWithoutProfileNestedInput
+  opportunityMatches?: Prisma.OpportunityMatchUncheckedUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedUpdateManyWithoutProfileNestedInput
+  educations?: Prisma.EducationUncheckedUpdateManyWithoutProfileNestedInput
+  skills?: Prisma.SkillUncheckedUpdateManyWithoutProfileNestedInput
+  projects?: Prisma.ProjectUncheckedUpdateManyWithoutProfileNestedInput
+  experiences?: Prisma.ExperienceUncheckedUpdateManyWithoutProfileNestedInput
+  achievements?: Prisma.AchievementUncheckedUpdateManyWithoutProfileNestedInput
+  interests?: Prisma.InterestUncheckedUpdateManyWithoutProfileNestedInput
+  profileLinks?: Prisma.ProfileLinkUncheckedUpdateManyWithoutProfileNestedInput
+  researchWorks?: Prisma.ResearchWorkUncheckedUpdateManyWithoutProfileNestedInput
+  leadershipRoles?: Prisma.LeadershipRoleUncheckedUpdateManyWithoutProfileNestedInput
+  extracurriculars?: Prisma.ExtracurricularActivityUncheckedUpdateManyWithoutProfileNestedInput
+  competitiveProfiles?: Prisma.CompetitiveProgrammingProfileUncheckedUpdateManyWithoutProfileNestedInput
+}
+
+export type ProfileCreateWithoutSuppressionResetEventsInput = {
+  id?: string
+  fullName?: string | null
+  email?: string | null
+  phone?: string | null
+  location?: string | null
+  headline?: string | null
+  summary?: string | null
+  contentDigest?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  user: Prisma.UserCreateNestedOneWithoutProfileInput
+  preference?: Prisma.ProfilePreferenceCreateNestedOneWithoutProfileInput
+  opportunityMatches?: Prisma.OpportunityMatchCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionCreateNestedManyWithoutProfileInput
+  educations?: Prisma.EducationCreateNestedManyWithoutProfileInput
+  skills?: Prisma.SkillCreateNestedManyWithoutProfileInput
+  projects?: Prisma.ProjectCreateNestedManyWithoutProfileInput
+  experiences?: Prisma.ExperienceCreateNestedManyWithoutProfileInput
+  achievements?: Prisma.AchievementCreateNestedManyWithoutProfileInput
+  interests?: Prisma.InterestCreateNestedManyWithoutProfileInput
+  profileLinks?: Prisma.ProfileLinkCreateNestedManyWithoutProfileInput
+  researchWorks?: Prisma.ResearchWorkCreateNestedManyWithoutProfileInput
+  leadershipRoles?: Prisma.LeadershipRoleCreateNestedManyWithoutProfileInput
+  extracurriculars?: Prisma.ExtracurricularActivityCreateNestedManyWithoutProfileInput
+  competitiveProfiles?: Prisma.CompetitiveProgrammingProfileCreateNestedManyWithoutProfileInput
+}
+
+export type ProfileUncheckedCreateWithoutSuppressionResetEventsInput = {
+  id?: string
+  userId: string
+  fullName?: string | null
+  email?: string | null
+  phone?: string | null
+  location?: string | null
+  headline?: string | null
+  summary?: string | null
+  contentDigest?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  preference?: Prisma.ProfilePreferenceUncheckedCreateNestedOneWithoutProfileInput
+  opportunityMatches?: Prisma.OpportunityMatchUncheckedCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedCreateNestedManyWithoutProfileInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedCreateNestedManyWithoutProfileInput
+  educations?: Prisma.EducationUncheckedCreateNestedManyWithoutProfileInput
+  skills?: Prisma.SkillUncheckedCreateNestedManyWithoutProfileInput
+  projects?: Prisma.ProjectUncheckedCreateNestedManyWithoutProfileInput
+  experiences?: Prisma.ExperienceUncheckedCreateNestedManyWithoutProfileInput
+  achievements?: Prisma.AchievementUncheckedCreateNestedManyWithoutProfileInput
+  interests?: Prisma.InterestUncheckedCreateNestedManyWithoutProfileInput
+  profileLinks?: Prisma.ProfileLinkUncheckedCreateNestedManyWithoutProfileInput
+  researchWorks?: Prisma.ResearchWorkUncheckedCreateNestedManyWithoutProfileInput
+  leadershipRoles?: Prisma.LeadershipRoleUncheckedCreateNestedManyWithoutProfileInput
+  extracurriculars?: Prisma.ExtracurricularActivityUncheckedCreateNestedManyWithoutProfileInput
+  competitiveProfiles?: Prisma.CompetitiveProgrammingProfileUncheckedCreateNestedManyWithoutProfileInput
+}
+
+export type ProfileCreateOrConnectWithoutSuppressionResetEventsInput = {
+  where: Prisma.ProfileWhereUniqueInput
+  create: Prisma.XOR<Prisma.ProfileCreateWithoutSuppressionResetEventsInput, Prisma.ProfileUncheckedCreateWithoutSuppressionResetEventsInput>
+}
+
+export type ProfileUpsertWithoutSuppressionResetEventsInput = {
+  update: Prisma.XOR<Prisma.ProfileUpdateWithoutSuppressionResetEventsInput, Prisma.ProfileUncheckedUpdateWithoutSuppressionResetEventsInput>
+  create: Prisma.XOR<Prisma.ProfileCreateWithoutSuppressionResetEventsInput, Prisma.ProfileUncheckedCreateWithoutSuppressionResetEventsInput>
+  where?: Prisma.ProfileWhereInput
+}
+
+export type ProfileUpdateToOneWithWhereWithoutSuppressionResetEventsInput = {
+  where?: Prisma.ProfileWhereInput
+  data: Prisma.XOR<Prisma.ProfileUpdateWithoutSuppressionResetEventsInput, Prisma.ProfileUncheckedUpdateWithoutSuppressionResetEventsInput>
+}
+
+export type ProfileUpdateWithoutSuppressionResetEventsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  fullName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  location?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  headline?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  summary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  contentDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  user?: Prisma.UserUpdateOneRequiredWithoutProfileNestedInput
+  preference?: Prisma.ProfilePreferenceUpdateOneWithoutProfileNestedInput
+  opportunityMatches?: Prisma.OpportunityMatchUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUpdateManyWithoutProfileNestedInput
+  educations?: Prisma.EducationUpdateManyWithoutProfileNestedInput
+  skills?: Prisma.SkillUpdateManyWithoutProfileNestedInput
+  projects?: Prisma.ProjectUpdateManyWithoutProfileNestedInput
+  experiences?: Prisma.ExperienceUpdateManyWithoutProfileNestedInput
+  achievements?: Prisma.AchievementUpdateManyWithoutProfileNestedInput
+  interests?: Prisma.InterestUpdateManyWithoutProfileNestedInput
+  profileLinks?: Prisma.ProfileLinkUpdateManyWithoutProfileNestedInput
+  researchWorks?: Prisma.ResearchWorkUpdateManyWithoutProfileNestedInput
+  leadershipRoles?: Prisma.LeadershipRoleUpdateManyWithoutProfileNestedInput
+  extracurriculars?: Prisma.ExtracurricularActivityUpdateManyWithoutProfileNestedInput
+  competitiveProfiles?: Prisma.CompetitiveProgrammingProfileUpdateManyWithoutProfileNestedInput
+}
+
+export type ProfileUncheckedUpdateWithoutSuppressionResetEventsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  userId?: Prisma.StringFieldUpdateOperationsInput | string
+  fullName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  location?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  headline?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  summary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  contentDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  preference?: Prisma.ProfilePreferenceUncheckedUpdateOneWithoutProfileNestedInput
+  opportunityMatches?: Prisma.OpportunityMatchUncheckedUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedUpdateManyWithoutProfileNestedInput
+  fallbackSuppressions?: Prisma.MatchFallbackSuppressionUncheckedUpdateManyWithoutProfileNestedInput
+  educations?: Prisma.EducationUncheckedUpdateManyWithoutProfileNestedInput
+  skills?: Prisma.SkillUncheckedUpdateManyWithoutProfileNestedInput
+  projects?: Prisma.ProjectUncheckedUpdateManyWithoutProfileNestedInput
+  experiences?: Prisma.ExperienceUncheckedUpdateManyWithoutProfileNestedInput
+  achievements?: Prisma.AchievementUncheckedUpdateManyWithoutProfileNestedInput
+  interests?: Prisma.InterestUncheckedUpdateManyWithoutProfileNestedInput
+  profileLinks?: Prisma.ProfileLinkUncheckedUpdateManyWithoutProfileNestedInput
+  researchWorks?: Prisma.ResearchWorkUncheckedUpdateManyWithoutProfileNestedInput
+  leadershipRoles?: Prisma.LeadershipRoleUncheckedUpdateManyWithoutProfileNestedInput
+  extracurriculars?: Prisma.ExtracurricularActivityUncheckedUpdateManyWithoutProfileNestedInput
+  competitiveProfiles?: Prisma.CompetitiveProgrammingProfileUncheckedUpdateManyWithoutProfileNestedInput
+}
+
+export type ProfileCreateWithoutFallbackSuppressionsInput = {
+  id?: string
+  fullName?: string | null
+  email?: string | null
+  phone?: string | null
+  location?: string | null
+  headline?: string | null
+  summary?: string | null
+  contentDigest?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  user: Prisma.UserCreateNestedOneWithoutProfileInput
+  preference?: Prisma.ProfilePreferenceCreateNestedOneWithoutProfileInput
+  opportunityMatches?: Prisma.OpportunityMatchCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventCreateNestedManyWithoutProfileInput
+  educations?: Prisma.EducationCreateNestedManyWithoutProfileInput
+  skills?: Prisma.SkillCreateNestedManyWithoutProfileInput
+  projects?: Prisma.ProjectCreateNestedManyWithoutProfileInput
+  experiences?: Prisma.ExperienceCreateNestedManyWithoutProfileInput
+  achievements?: Prisma.AchievementCreateNestedManyWithoutProfileInput
+  interests?: Prisma.InterestCreateNestedManyWithoutProfileInput
+  profileLinks?: Prisma.ProfileLinkCreateNestedManyWithoutProfileInput
+  researchWorks?: Prisma.ResearchWorkCreateNestedManyWithoutProfileInput
+  leadershipRoles?: Prisma.LeadershipRoleCreateNestedManyWithoutProfileInput
+  extracurriculars?: Prisma.ExtracurricularActivityCreateNestedManyWithoutProfileInput
+  competitiveProfiles?: Prisma.CompetitiveProgrammingProfileCreateNestedManyWithoutProfileInput
+}
+
+export type ProfileUncheckedCreateWithoutFallbackSuppressionsInput = {
+  id?: string
+  userId: string
+  fullName?: string | null
+  email?: string | null
+  phone?: string | null
+  location?: string | null
+  headline?: string | null
+  summary?: string | null
+  contentDigest?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  preference?: Prisma.ProfilePreferenceUncheckedCreateNestedOneWithoutProfileInput
+  opportunityMatches?: Prisma.OpportunityMatchUncheckedCreateNestedManyWithoutProfileInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedCreateNestedManyWithoutProfileInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedCreateNestedManyWithoutProfileInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedCreateNestedManyWithoutProfileInput
+  educations?: Prisma.EducationUncheckedCreateNestedManyWithoutProfileInput
+  skills?: Prisma.SkillUncheckedCreateNestedManyWithoutProfileInput
+  projects?: Prisma.ProjectUncheckedCreateNestedManyWithoutProfileInput
+  experiences?: Prisma.ExperienceUncheckedCreateNestedManyWithoutProfileInput
+  achievements?: Prisma.AchievementUncheckedCreateNestedManyWithoutProfileInput
+  interests?: Prisma.InterestUncheckedCreateNestedManyWithoutProfileInput
+  profileLinks?: Prisma.ProfileLinkUncheckedCreateNestedManyWithoutProfileInput
+  researchWorks?: Prisma.ResearchWorkUncheckedCreateNestedManyWithoutProfileInput
+  leadershipRoles?: Prisma.LeadershipRoleUncheckedCreateNestedManyWithoutProfileInput
+  extracurriculars?: Prisma.ExtracurricularActivityUncheckedCreateNestedManyWithoutProfileInput
+  competitiveProfiles?: Prisma.CompetitiveProgrammingProfileUncheckedCreateNestedManyWithoutProfileInput
+}
+
+export type ProfileCreateOrConnectWithoutFallbackSuppressionsInput = {
+  where: Prisma.ProfileWhereUniqueInput
+  create: Prisma.XOR<Prisma.ProfileCreateWithoutFallbackSuppressionsInput, Prisma.ProfileUncheckedCreateWithoutFallbackSuppressionsInput>
+}
+
+export type ProfileUpsertWithoutFallbackSuppressionsInput = {
+  update: Prisma.XOR<Prisma.ProfileUpdateWithoutFallbackSuppressionsInput, Prisma.ProfileUncheckedUpdateWithoutFallbackSuppressionsInput>
+  create: Prisma.XOR<Prisma.ProfileCreateWithoutFallbackSuppressionsInput, Prisma.ProfileUncheckedCreateWithoutFallbackSuppressionsInput>
+  where?: Prisma.ProfileWhereInput
+}
+
+export type ProfileUpdateToOneWithWhereWithoutFallbackSuppressionsInput = {
+  where?: Prisma.ProfileWhereInput
+  data: Prisma.XOR<Prisma.ProfileUpdateWithoutFallbackSuppressionsInput, Prisma.ProfileUncheckedUpdateWithoutFallbackSuppressionsInput>
+}
+
+export type ProfileUpdateWithoutFallbackSuppressionsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  fullName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  location?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  headline?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  summary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  contentDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  user?: Prisma.UserUpdateOneRequiredWithoutProfileNestedInput
+  preference?: Prisma.ProfilePreferenceUpdateOneWithoutProfileNestedInput
+  opportunityMatches?: Prisma.OpportunityMatchUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUpdateManyWithoutProfileNestedInput
+  educations?: Prisma.EducationUpdateManyWithoutProfileNestedInput
+  skills?: Prisma.SkillUpdateManyWithoutProfileNestedInput
+  projects?: Prisma.ProjectUpdateManyWithoutProfileNestedInput
+  experiences?: Prisma.ExperienceUpdateManyWithoutProfileNestedInput
+  achievements?: Prisma.AchievementUpdateManyWithoutProfileNestedInput
+  interests?: Prisma.InterestUpdateManyWithoutProfileNestedInput
+  profileLinks?: Prisma.ProfileLinkUpdateManyWithoutProfileNestedInput
+  researchWorks?: Prisma.ResearchWorkUpdateManyWithoutProfileNestedInput
+  leadershipRoles?: Prisma.LeadershipRoleUpdateManyWithoutProfileNestedInput
+  extracurriculars?: Prisma.ExtracurricularActivityUpdateManyWithoutProfileNestedInput
+  competitiveProfiles?: Prisma.CompetitiveProgrammingProfileUpdateManyWithoutProfileNestedInput
+}
+
+export type ProfileUncheckedUpdateWithoutFallbackSuppressionsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  userId?: Prisma.StringFieldUpdateOperationsInput | string
+  fullName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  location?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  headline?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  summary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  contentDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  preference?: Prisma.ProfilePreferenceUncheckedUpdateOneWithoutProfileNestedInput
+  opportunityMatches?: Prisma.OpportunityMatchUncheckedUpdateManyWithoutProfileNestedInput
+  matchFanoutRequests?: Prisma.MatchFanoutRequestUncheckedUpdateManyWithoutProfileNestedInput
+  matchRecalculationJobs?: Prisma.MatchRecalculationJobUncheckedUpdateManyWithoutProfileNestedInput
+  suppressionResetEvents?: Prisma.MatchSuppressionResetEventUncheckedUpdateManyWithoutProfileNestedInput
   educations?: Prisma.EducationUncheckedUpdateManyWithoutProfileNestedInput
   skills?: Prisma.SkillUncheckedUpdateManyWithoutProfileNestedInput
   projects?: Prisma.ProjectUncheckedUpdateManyWithoutProfileNestedInput
@@ -2441,6 +3297,10 @@ export type ProfileUncheckedUpdateWithoutOpportunityMatchesInput = {
 
 export type ProfileCountOutputType = {
   opportunityMatches: number
+  matchFanoutRequests: number
+  matchRecalculationJobs: number
+  suppressionResetEvents: number
+  fallbackSuppressions: number
   educations: number
   skills: number
   projects: number
@@ -2456,6 +3316,10 @@ export type ProfileCountOutputType = {
 
 export type ProfileCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   opportunityMatches?: boolean | ProfileCountOutputTypeCountOpportunityMatchesArgs
+  matchFanoutRequests?: boolean | ProfileCountOutputTypeCountMatchFanoutRequestsArgs
+  matchRecalculationJobs?: boolean | ProfileCountOutputTypeCountMatchRecalculationJobsArgs
+  suppressionResetEvents?: boolean | ProfileCountOutputTypeCountSuppressionResetEventsArgs
+  fallbackSuppressions?: boolean | ProfileCountOutputTypeCountFallbackSuppressionsArgs
   educations?: boolean | ProfileCountOutputTypeCountEducationsArgs
   skills?: boolean | ProfileCountOutputTypeCountSkillsArgs
   projects?: boolean | ProfileCountOutputTypeCountProjectsArgs
@@ -2484,6 +3348,34 @@ export type ProfileCountOutputTypeDefaultArgs<ExtArgs extends runtime.Types.Exte
  */
 export type ProfileCountOutputTypeCountOpportunityMatchesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   where?: Prisma.OpportunityMatchWhereInput
+}
+
+/**
+ * ProfileCountOutputType without action
+ */
+export type ProfileCountOutputTypeCountMatchFanoutRequestsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.MatchFanoutRequestWhereInput
+}
+
+/**
+ * ProfileCountOutputType without action
+ */
+export type ProfileCountOutputTypeCountMatchRecalculationJobsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.MatchRecalculationJobWhereInput
+}
+
+/**
+ * ProfileCountOutputType without action
+ */
+export type ProfileCountOutputTypeCountSuppressionResetEventsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.MatchSuppressionResetEventWhereInput
+}
+
+/**
+ * ProfileCountOutputType without action
+ */
+export type ProfileCountOutputTypeCountFallbackSuppressionsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.MatchFallbackSuppressionWhereInput
 }
 
 /**
@@ -2579,6 +3471,10 @@ export type ProfileSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs 
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   preference?: boolean | Prisma.Profile$preferenceArgs<ExtArgs>
   opportunityMatches?: boolean | Prisma.Profile$opportunityMatchesArgs<ExtArgs>
+  matchFanoutRequests?: boolean | Prisma.Profile$matchFanoutRequestsArgs<ExtArgs>
+  matchRecalculationJobs?: boolean | Prisma.Profile$matchRecalculationJobsArgs<ExtArgs>
+  suppressionResetEvents?: boolean | Prisma.Profile$suppressionResetEventsArgs<ExtArgs>
+  fallbackSuppressions?: boolean | Prisma.Profile$fallbackSuppressionsArgs<ExtArgs>
   educations?: boolean | Prisma.Profile$educationsArgs<ExtArgs>
   skills?: boolean | Prisma.Profile$skillsArgs<ExtArgs>
   projects?: boolean | Prisma.Profile$projectsArgs<ExtArgs>
@@ -2642,6 +3538,10 @@ export type ProfileInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   preference?: boolean | Prisma.Profile$preferenceArgs<ExtArgs>
   opportunityMatches?: boolean | Prisma.Profile$opportunityMatchesArgs<ExtArgs>
+  matchFanoutRequests?: boolean | Prisma.Profile$matchFanoutRequestsArgs<ExtArgs>
+  matchRecalculationJobs?: boolean | Prisma.Profile$matchRecalculationJobsArgs<ExtArgs>
+  suppressionResetEvents?: boolean | Prisma.Profile$suppressionResetEventsArgs<ExtArgs>
+  fallbackSuppressions?: boolean | Prisma.Profile$fallbackSuppressionsArgs<ExtArgs>
   educations?: boolean | Prisma.Profile$educationsArgs<ExtArgs>
   skills?: boolean | Prisma.Profile$skillsArgs<ExtArgs>
   projects?: boolean | Prisma.Profile$projectsArgs<ExtArgs>
@@ -2668,6 +3568,10 @@ export type $ProfilePayload<ExtArgs extends runtime.Types.Extensions.InternalArg
     user: Prisma.$UserPayload<ExtArgs>
     preference: Prisma.$ProfilePreferencePayload<ExtArgs> | null
     opportunityMatches: Prisma.$OpportunityMatchPayload<ExtArgs>[]
+    matchFanoutRequests: Prisma.$MatchFanoutRequestPayload<ExtArgs>[]
+    matchRecalculationJobs: Prisma.$MatchRecalculationJobPayload<ExtArgs>[]
+    suppressionResetEvents: Prisma.$MatchSuppressionResetEventPayload<ExtArgs>[]
+    fallbackSuppressions: Prisma.$MatchFallbackSuppressionPayload<ExtArgs>[]
     educations: Prisma.$EducationPayload<ExtArgs>[]
     skills: Prisma.$SkillPayload<ExtArgs>[]
     projects: Prisma.$ProjectPayload<ExtArgs>[]
@@ -3089,6 +3993,10 @@ export interface Prisma__ProfileClient<T, Null = never, ExtArgs extends runtime.
   user<T extends Prisma.UserDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.UserDefaultArgs<ExtArgs>>): Prisma.Prisma__UserClient<runtime.Types.Result.GetResult<Prisma.$UserPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
   preference<T extends Prisma.Profile$preferenceArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Profile$preferenceArgs<ExtArgs>>): Prisma.Prisma__ProfilePreferenceClient<runtime.Types.Result.GetResult<Prisma.$ProfilePreferencePayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   opportunityMatches<T extends Prisma.Profile$opportunityMatchesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Profile$opportunityMatchesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$OpportunityMatchPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  matchFanoutRequests<T extends Prisma.Profile$matchFanoutRequestsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Profile$matchFanoutRequestsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$MatchFanoutRequestPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  matchRecalculationJobs<T extends Prisma.Profile$matchRecalculationJobsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Profile$matchRecalculationJobsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$MatchRecalculationJobPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  suppressionResetEvents<T extends Prisma.Profile$suppressionResetEventsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Profile$suppressionResetEventsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$MatchSuppressionResetEventPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  fallbackSuppressions<T extends Prisma.Profile$fallbackSuppressionsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Profile$fallbackSuppressionsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$MatchFallbackSuppressionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   educations<T extends Prisma.Profile$educationsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Profile$educationsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$EducationPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   skills<T extends Prisma.Profile$skillsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Profile$skillsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$SkillPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   projects<T extends Prisma.Profile$projectsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Profile$projectsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ProjectPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
@@ -3581,6 +4489,102 @@ export type Profile$opportunityMatchesArgs<ExtArgs extends runtime.Types.Extensi
   take?: number
   skip?: number
   distinct?: Prisma.OpportunityMatchScalarFieldEnum | Prisma.OpportunityMatchScalarFieldEnum[]
+}
+
+/**
+ * Profile.matchFanoutRequests
+ */
+export type Profile$matchFanoutRequestsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the MatchFanoutRequest
+   */
+  select?: Prisma.MatchFanoutRequestSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the MatchFanoutRequest
+   */
+  omit?: Prisma.MatchFanoutRequestOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.MatchFanoutRequestInclude<ExtArgs> | null
+  where?: Prisma.MatchFanoutRequestWhereInput
+  orderBy?: Prisma.MatchFanoutRequestOrderByWithRelationInput | Prisma.MatchFanoutRequestOrderByWithRelationInput[]
+  cursor?: Prisma.MatchFanoutRequestWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.MatchFanoutRequestScalarFieldEnum | Prisma.MatchFanoutRequestScalarFieldEnum[]
+}
+
+/**
+ * Profile.matchRecalculationJobs
+ */
+export type Profile$matchRecalculationJobsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the MatchRecalculationJob
+   */
+  select?: Prisma.MatchRecalculationJobSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the MatchRecalculationJob
+   */
+  omit?: Prisma.MatchRecalculationJobOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.MatchRecalculationJobInclude<ExtArgs> | null
+  where?: Prisma.MatchRecalculationJobWhereInput
+  orderBy?: Prisma.MatchRecalculationJobOrderByWithRelationInput | Prisma.MatchRecalculationJobOrderByWithRelationInput[]
+  cursor?: Prisma.MatchRecalculationJobWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.MatchRecalculationJobScalarFieldEnum | Prisma.MatchRecalculationJobScalarFieldEnum[]
+}
+
+/**
+ * Profile.suppressionResetEvents
+ */
+export type Profile$suppressionResetEventsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the MatchSuppressionResetEvent
+   */
+  select?: Prisma.MatchSuppressionResetEventSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the MatchSuppressionResetEvent
+   */
+  omit?: Prisma.MatchSuppressionResetEventOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.MatchSuppressionResetEventInclude<ExtArgs> | null
+  where?: Prisma.MatchSuppressionResetEventWhereInput
+  orderBy?: Prisma.MatchSuppressionResetEventOrderByWithRelationInput | Prisma.MatchSuppressionResetEventOrderByWithRelationInput[]
+  cursor?: Prisma.MatchSuppressionResetEventWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.MatchSuppressionResetEventScalarFieldEnum | Prisma.MatchSuppressionResetEventScalarFieldEnum[]
+}
+
+/**
+ * Profile.fallbackSuppressions
+ */
+export type Profile$fallbackSuppressionsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the MatchFallbackSuppression
+   */
+  select?: Prisma.MatchFallbackSuppressionSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the MatchFallbackSuppression
+   */
+  omit?: Prisma.MatchFallbackSuppressionOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.MatchFallbackSuppressionInclude<ExtArgs> | null
+  where?: Prisma.MatchFallbackSuppressionWhereInput
+  orderBy?: Prisma.MatchFallbackSuppressionOrderByWithRelationInput | Prisma.MatchFallbackSuppressionOrderByWithRelationInput[]
+  cursor?: Prisma.MatchFallbackSuppressionWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.MatchFallbackSuppressionScalarFieldEnum | Prisma.MatchFallbackSuppressionScalarFieldEnum[]
 }
 
 /**

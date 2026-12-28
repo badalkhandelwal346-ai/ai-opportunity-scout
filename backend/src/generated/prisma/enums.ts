@@ -104,3 +104,77 @@ export const MatchConfidence = {
 } as const
 
 export type MatchConfidence = (typeof MatchConfidence)[keyof typeof MatchConfidence]
+
+
+export const MatchAiEvaluationStatus = {
+  EVALUATED: 'EVALUATED',
+  SKIPPED_INELIGIBLE: 'SKIPPED_INELIGIBLE',
+  FALLBACK_DETERMINISTIC: 'FALLBACK_DETERMINISTIC'
+} as const
+
+export type MatchAiEvaluationStatus = (typeof MatchAiEvaluationStatus)[keyof typeof MatchAiEvaluationStatus]
+
+
+export const MatchFanoutTargetType = {
+  PROFILE: 'PROFILE',
+  OPPORTUNITY: 'OPPORTUNITY'
+} as const
+
+export type MatchFanoutTargetType = (typeof MatchFanoutTargetType)[keyof typeof MatchFanoutTargetType]
+
+
+export const MatchFanoutStatus = {
+  PENDING: 'PENDING',
+  PROCESSING: 'PROCESSING',
+  COMPLETED: 'COMPLETED',
+  FAILED: 'FAILED',
+  CANCELLED: 'CANCELLED'
+} as const
+
+export type MatchFanoutStatus = (typeof MatchFanoutStatus)[keyof typeof MatchFanoutStatus]
+
+
+export const MatchRecalculationJobStatus = {
+  QUEUED: 'QUEUED',
+  RUNNING: 'RUNNING',
+  SUCCEEDED: 'SUCCEEDED',
+  FAILED: 'FAILED',
+  CANCELLED: 'CANCELLED'
+} as const
+
+export type MatchRecalculationJobStatus = (typeof MatchRecalculationJobStatus)[keyof typeof MatchRecalculationJobStatus]
+
+
+export const MatchCancellationReason = {
+  OBSOLETE_CANCELLED: 'OBSOLETE_CANCELLED',
+  MANUAL_CANCELLED: 'MANUAL_CANCELLED',
+  OPPORTUNITY_INELIGIBLE_CANCELLED: 'OPPORTUNITY_INELIGIBLE_CANCELLED'
+} as const
+
+export type MatchCancellationReason = (typeof MatchCancellationReason)[keyof typeof MatchCancellationReason]
+
+
+export const MatchSuppressionResetScope = {
+  GLOBAL: 'GLOBAL',
+  PAIR: 'PAIR',
+  CONFIG: 'CONFIG'
+} as const
+
+export type MatchSuppressionResetScope = (typeof MatchSuppressionResetScope)[keyof typeof MatchSuppressionResetScope]
+
+
+export const AiProviderCircuitState = {
+  CLOSED: 'CLOSED',
+  OPEN: 'OPEN',
+  HALF_OPEN: 'HALF_OPEN'
+} as const
+
+export type AiProviderCircuitState = (typeof AiProviderCircuitState)[keyof typeof AiProviderCircuitState]
+
+
+export const AiRequestPriorityClass = {
+  INTERACTIVE: 'INTERACTIVE',
+  BACKGROUND: 'BACKGROUND'
+} as const
+
+export type AiRequestPriorityClass = (typeof AiRequestPriorityClass)[keyof typeof AiRequestPriorityClass]

@@ -4,6 +4,7 @@ import {
   NemotronGateway,
   type NemotronFetchLike,
 } from '../src/ai/nemotronGateway.js';
+import { ProviderBudgetCoordinator } from '../src/ai/providerBudgetCoordinator.js';
 import { createStructuredLogger, type LogRecord } from '../src/config/logger.js';
 import {
   createShutdownCoordinator,
@@ -945,5 +946,108 @@ describe('M4.3 Match Persistence Service', () => {
     );
     expect(searchFiltered.items).toHaveLength(1);
     expect(searchFiltered.items[0]?.opportunityId).toBe(oppB.id);
+  });
+
+  it('M4.3 compatibility: interactive FALLBACK_DETERMINISTIC (even force=true) never overwrites an existing CURRENT hybrid match', async () => {
+    const mock = createInMemoryPrismaMock();
+    const { user } = await seedUserWithProfile(mock, 'm44-compat-1@example.com');
+    const opp = await seedOpportunity(mock, 'm44-compat-1');
+
+    const { gateway: okGw } = createGatewayWithFetch(async () =>
+      chatEnvelope(createValidModelJson(10)),
+    );
+
+    const initial = await recomputeUserMatchForOpportunity(
+      user.id,
+      opp.id,
+      { gateway: okGw, model: MODEL_ID, now: NOW },
+      mock.client,
+    );
+    expect(initial.match.aiEvaluationStatus).toBe('EVALUATED');
+    expect(initial.match.scoringVersion).toBe(HYBRID_SCORING_VERSION);
+
+    const { gateway: failingGw } = createGatewayWithFetch(
+      async () => new Response('temporary outage', { status: 503 }),
+    );
+
+    // Force a recompute that falls back deterministically during transient AI outage:
+    // M4.4 shared non-overwrite invariant must preserve the existing CURRENT hybrid match.
+    const forcedFallback = await recomputeUserMatchForOpportunity(
+      user.id,
+      opp.id,
+      {
+        force: true,
+        aiFailureMode: 'resilient',
+        gateway: failingGw,
+        model: MODEL_ID,
+        now: new Date('2026-06-02T00:00:00.000Z'),
+      },
+      mock.client,
+    );
+
+    expect(forcedFallback.recomputed).toBe(false);
+    expect(forcedFallback.cacheHit).toBe(true);
+    expect(forcedFallback.match.aiEvaluationStatus).toBe('EVALUATED');
+    expect(forcedFallback.match.scoringVersion).toBe(HYBRID_SCORING_VERSION);
+    expect(forcedFallback.match.overallScore).toBe(initial.match.overallScore);
+  });
+
+  it('M4.3 + M4.4 coordinator outage fails closed without calling NVIDIA (strict -> 503, resilient -> FALLBACK_DETERMINISTIC)', async () => {
+    const mock = createInMemoryPrismaMock();
+    const { user } = await seedUserWithProfile(mock, 'm44-compat-2@example.com');
+    const opp = await seedOpportunity(mock, 'm44-compat-2');
+
+    let nvidiaCalled = false;
+    const { gateway: probeGw } = createGatewayWithFetch(async () => {
+      nvidiaCalled = true;
+      return chatEnvelope(createValidModelJson());
+    });
+
+    const failingDb = {
+      $transaction: async () => {
+        throw Object.assign(new Error('Connection terminated unexpectedly'), { code: 'P1001' });
+      },
+    } as unknown as Parameters<typeof ProviderBudgetCoordinator['prototype']['reserveRequest']>[never];
+
+    const brokenCoordinator = new ProviderBudgetCoordinator(
+      failingDb as unknown as import('../src/generated/prisma/client.js').PrismaClient,
+    );
+
+    await expect(
+      recomputeUserMatchForOpportunity(
+        user.id,
+        opp.id,
+        {
+          aiFailureMode: 'strict',
+          gateway: probeGw,
+          providerBudgetCoordinator: brokenCoordinator,
+          model: MODEL_ID,
+          now: NOW,
+        },
+        mock.client,
+      ),
+    ).rejects.toMatchObject({
+      statusCode: 503,
+      code: 'AI_BUDGET_COORDINATOR_UNAVAILABLE',
+    });
+    expect(nvidiaCalled).toBe(false);
+
+    const resilientResult = await recomputeUserMatchForOpportunity(
+      user.id,
+      opp.id,
+      {
+        aiFailureMode: 'resilient',
+        gateway: probeGw,
+        providerBudgetCoordinator: brokenCoordinator,
+        model: MODEL_ID,
+        now: NOW,
+      },
+      mock.client,
+    );
+    expect(nvidiaCalled).toBe(false);
+    expect(resilientResult.match.aiEvaluationStatus).toBe('FALLBACK_DETERMINISTIC');
+    expect(resilientResult.match.aiFallback.reasonCode).toBe('AI_BUDGET_COORDINATOR_UNAVAILABLE');
+    expect(resilientResult.match.freshnessStatus).toBe('STALE');
+    expect(resilientResult.match.staleReasons).toContain('AI_FALLBACK_PENDING');
   });
 });

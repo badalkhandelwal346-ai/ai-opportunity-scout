@@ -14,9 +14,7 @@ import {
   type SpawnPrismaMigrationResult,
 } from './migrationRunner.js';
 import {
-  DEFAULT_EXPECTED_TEST_BRANCH_NAME,
   DEFAULT_EXPECTED_TEST_DB_NAME,
-  DEFAULT_EXPECTED_TEST_PROJECT_NAME,
   type NeonFetchLike,
   parsePostgresConnectionUrl,
   type QueryTestDatabaseIdentityFn,
@@ -47,6 +45,9 @@ export interface RunIsolatedTestMigrationsOptions {
   expectedDatabaseName?: string;
   expectedProjectName?: string;
   expectedBranchName?: string;
+  expectedProjectId?: string;
+  expectedBranchId?: string;
+  expectedEndpointId?: string;
   requireControlPlaneCredentials?: boolean;
   queryMetadata?: QueryTestDatabaseIdentityFn;
   verifyControlPlane?: VerifyNeonControlPlaneFn;
@@ -98,11 +99,6 @@ export async function runIsolatedTestMigrations(
   const prismaCliPath = path.resolve(options.prismaCliPath ?? DEFAULT_PRISMA_CLI_ENTRY);
   const expectedDatabaseName =
     options.expectedDatabaseName ?? DEFAULT_EXPECTED_TEST_DB_NAME;
-  const expectedProjectName =
-    options.expectedProjectName ?? DEFAULT_EXPECTED_TEST_PROJECT_NAME;
-  const expectedBranchName =
-    options.expectedBranchName ?? DEFAULT_EXPECTED_TEST_BRANCH_NAME;
-
   const { status: envStatus } = loadIntegrationTestEnv({
     envFilePath: options.envFilePath,
     env: targetEnv,
@@ -116,8 +112,11 @@ export async function runIsolatedTestMigrations(
   const { identity } = await verifyTestDatabaseIdentity({
     env: targetEnv,
     expectedDatabaseName,
-    expectedProjectName,
-    expectedBranchName,
+    expectedProjectName: options.expectedProjectName,
+    expectedBranchName: options.expectedBranchName,
+    expectedProjectId: options.expectedProjectId,
+    expectedBranchId: options.expectedBranchId,
+    expectedEndpointId: options.expectedEndpointId,
     queryMetadata: options.queryMetadata,
     verifyControlPlane: options.verifyControlPlane,
     neonFetchImpl: options.neonFetchImpl,
