@@ -30,7 +30,7 @@ AI Opportunity Scout operates as **four logically separate runtime processes** b
 
 ## 2. Production Prerequisites
 
-1. **Runtime:** Node.js 22+ (`npm` workspaces cleanly installed with `npm ci`).
+1. **Runtime:** Node.js `^22.22.2` / `^24.15.0` / `>=26.0.0` (`npm` workspace packages cleanly installed with `npm ci`). Notice `jsdom@^31.3.0` (frontend dev test runner) requires `^22.22.2 || ^24.15.0 || >=26.0.0`.
 2. **PostgreSQL:** Neon PostgreSQL database provisioned with SSL/TLS (`sslmode=require`), pooled connection string (`DATABASE_URL`), and direct connection string (`DIRECT_URL`).
 3. **Domain / TLS & Same-Site Origin Topology:**
    - Auth uses `HttpOnly`, `SameSite=Lax` cookies (`Secure` enforced when `NODE_ENV=production`).
@@ -233,7 +233,7 @@ Verified security controls:
 - **SSRF & Upload Hardening:** Outbound ingestion adapters enforce DNS-pinned private/loopback IPv4/IPv6 CIDR blocking and manual redirect verification; CV uploads restrict extension (`.pdf`), MIME (`application/pdf`), 5 MB max size, and `%PDF-` magic-byte header verification.
 - **Dependency Audit Baseline (`npm audit`):**
   - **Backend (`npm --prefix backend audit` and `npm --prefix backend audit --omit=dev`):** **`0` vulnerabilities** (`prisma@^7.10.1`, `@prisma/client@^7.10.1`, `@prisma/adapter-neon@^7.10.1`, with semver-compatible `3.x` `overrides` pinning `effect@^3.22.6` to resolve `GHSA-7589-6fvf-x4pw` and `mysql2@^3.27.0` to resolve `GHSA-f763-mv98-7rv9`).
-  - **Frontend production dependencies (`npm --prefix frontend audit --omit=dev`):** **`0` vulnerabilities** (`next@^16.5.0`, `react@^19.3.1`, `react-dom@^19.3.1`). Dev-only test tooling (`vitest@3.2.7`, `jsdom@26.1.0`) is never shipped to production runtime bundles and carries test-runner-only transitive advisories whose fixes require semver-major upgrades (`vitest@5.1.2` / `jsdom@31.3.0`).
+  - **Frontend (`npm --prefix frontend audit` and `npm --prefix frontend audit --omit=dev`):** **`0` vulnerabilities** (`next@^16.5.0`, `react@^19.3.1`, `react-dom@^19.3.1`, `vitest@^5.1.2`, `@vitest/coverage-v8@^5.1.2`, `@vitejs/plugin-react@^5.2.0` -> `vite@7.3.8`, `jsdom@^31.3.0` -> `parse5@8.1.1`). Zero overrides required in `frontend`.
 
 ---
 
