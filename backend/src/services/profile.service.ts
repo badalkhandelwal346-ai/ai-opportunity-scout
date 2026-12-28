@@ -6,6 +6,7 @@ import { extractTextFromPdf } from '../utils/pdf.js';
 import type {
   ExtractedProfileInput,
   UpdateProfileInput,
+  UpdateProfilePreferencesInput,
 } from '../validators/profile.validator.js';
 import { enqueueProfileFanoutInTx } from './matchFanout.service.js';
 import {
@@ -512,6 +513,100 @@ export async function getCurrentProfileSkills(
   return profile.skills;
 }
 
+export interface UpdateProfilePreferencesResult {
+  profileId: string;
+  preference: Prisma.ProfilePreferenceGetPayload<Record<string, never>> | null;
+  contentDigest: string | null;
+  digestChanged: boolean;
+}
+
+export async function updateCurrentProfilePreferences(
+  userId: string,
+  input: UpdateProfilePreferencesInput,
+  db: PrismaClient = prisma,
+): Promise<UpdateProfilePreferencesResult> {
+  const ownerId = assertUserId(userId);
+
+  return db.$transaction(async (tx) => {
+    const existing = await tx.profile.findUnique({
+      where: { userId: ownerId },
+      select: {
+        id: true,
+        contentDigest: true,
+      },
+    });
+
+    if (!existing) {
+      throw new NotFoundError(
+        'No profile found. Upload a CV before updating preferences.',
+        'PROFILE_NOT_FOUND',
+      );
+    }
+
+    const previousDigest = existing.contentDigest;
+
+    const updateData: Prisma.ProfilePreferenceUncheckedUpdateInput = {
+      ...(input.preferredCategories !== undefined
+        ? { preferredCategories: input.preferredCategories }
+        : {}),
+      ...(input.preferredWorkModes !== undefined
+        ? { preferredWorkModes: input.preferredWorkModes }
+        : {}),
+      ...(input.preferredCountryCodes !== undefined
+        ? { preferredCountryCodes: input.preferredCountryCodes }
+        : {}),
+      ...(input.preferredLocations !== undefined
+        ? { preferredLocations: input.preferredLocations }
+        : {}),
+      ...(input.willingToRelocate !== undefined
+        ? { willingToRelocate: input.willingToRelocate }
+        : {}),
+      ...(input.currentDegreeLevel !== undefined
+        ? { currentDegreeLevel: input.currentDegreeLevel }
+        : {}),
+      ...(input.targetGraduationYear !== undefined
+        ? { targetGraduationYear: input.targetGraduationYear }
+        : {}),
+      ...(input.citizenshipCountryCode !== undefined
+        ? { citizenshipCountryCode: input.citizenshipCountryCode }
+        : {}),
+      ...(input.workAuthorizationCountries !== undefined
+        ? { workAuthorizationCountries: input.workAuthorizationCountries }
+        : {}),
+    };
+
+    const createData: Prisma.ProfilePreferenceUncheckedCreateWithoutProfileInput = {
+      preferredCategories: input.preferredCategories ?? [],
+      preferredWorkModes: input.preferredWorkModes ?? [],
+      preferredCountryCodes: input.preferredCountryCodes ?? [],
+      preferredLocations: input.preferredLocations ?? [],
+      willingToRelocate: input.willingToRelocate ?? null,
+      currentDegreeLevel: input.currentDegreeLevel ?? null,
+      targetGraduationYear: input.targetGraduationYear ?? null,
+      citizenshipCountryCode: input.citizenshipCountryCode ?? null,
+      workAuthorizationCountries: input.workAuthorizationCountries ?? [],
+    };
+
+    await tx.profilePreference.upsert({
+      where: { profileId: existing.id },
+      create: {
+        profileId: existing.id,
+        ...createData,
+      },
+      update: updateData,
+    });
+
+    const synced = await syncProfileContentDigestInTransaction(tx, existing.id);
+
+    return {
+      profileId: synced.id,
+      preference: synced.preference,
+      contentDigest: synced.contentDigest,
+      digestChanged: previousDigest !== synced.contentDigest,
+    };
+  }, NEON_TRANSACTION_OPTIONS);
+}
+
 /**
  * Creates a database-scoped profile service bound to the provided PrismaClient instance,
  * ensuring isolated tests and custom runtimes never touch the default singleton.
@@ -527,5 +622,9 @@ export function createProfileService(db: PrismaClient = prisma) {
     updateCurrentProfile: (userId: string, input: UpdateProfileInput) =>
       updateCurrentProfile(userId, input, db),
     getCurrentProfileSkills: (userId: string) => getCurrentProfileSkills(userId, db),
+    updateCurrentProfilePreferences: (
+      userId: string,
+      input: UpdateProfilePreferencesInput,
+    ) => updateCurrentProfilePreferences(userId, input, db),
   };
 }

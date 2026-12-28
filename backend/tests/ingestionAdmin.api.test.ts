@@ -18,6 +18,7 @@ import {
   getCurrentProfileSkills,
   processUploadedCv,
   updateCurrentProfile,
+  updateCurrentProfilePreferences,
 } from '../src/services/profile.service.js';
 import { createInMemoryPrismaMock } from './helpers/inMemoryPrisma.js';
 
@@ -99,6 +100,8 @@ function createAdminTestHarness(options?: {
     getCurrentProfile: (userId) => getCurrentProfile(userId, mock.client),
     updateCurrentProfile: (userId, input) => updateCurrentProfile(userId, input, mock.client),
     getCurrentProfileSkills: (userId) => getCurrentProfileSkills(userId, mock.client),
+    updateCurrentProfilePreferences: (userId, input) =>
+      updateCurrentProfilePreferences(userId, input, mock.client),
   };
 
   const ghAdapter: OpportunitySourceAdapter<{ id: string }> = {

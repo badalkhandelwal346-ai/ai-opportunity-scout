@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import {
+  OPPORTUNITY_CATEGORY_VALUES,
+  OPPORTUNITY_WORK_MODE_VALUES,
+} from './opportunity.validator.js';
 
 const emptyStringToNull = (val: unknown): unknown => {
   if (typeof val === 'string') {
@@ -332,3 +336,98 @@ export const updateProfileSchema = z
   });
 
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
+
+export const DEGREE_LEVEL_VALUES = [
+  'HIGH_SCHOOL',
+  'ASSOCIATE',
+  'BACHELORS',
+  'MASTERS',
+  'PHD',
+  'POSTDOC',
+  'OTHER',
+] as const;
+
+function deduplicateStringsPreserveOrder(values: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const val of values) {
+    if (!seen.has(val)) {
+      seen.add(val);
+      out.push(val);
+    }
+  }
+  return out;
+}
+
+function deduplicateCaseInsensitiveLocations(values: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const val of values) {
+    const collapsed = val.replace(/\s+/g, ' ').trim();
+    if (!collapsed) continue;
+    const key = collapsed.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(collapsed);
+    }
+  }
+  return out;
+}
+
+const isoCountryCodeSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z]{2}$/, 'Country code must be a 2-letter ISO-3166 alpha-2 code');
+
+const preferredCountryCodeItemSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(
+    /^([A-Z]{2}|GLOBAL)$/,
+    'Preferred country code must be a 2-letter ISO-3166 code or GLOBAL',
+  );
+
+export const updateProfilePreferencesSchema = z
+  .object({
+    preferredCategories: z
+      .array(z.enum(OPPORTUNITY_CATEGORY_VALUES))
+      .max(10)
+      .transform((arr) => deduplicateStringsPreserveOrder(arr) as typeof arr)
+      .optional(),
+    preferredWorkModes: z
+      .array(z.enum(OPPORTUNITY_WORK_MODE_VALUES))
+      .max(10)
+      .transform((arr) => deduplicateStringsPreserveOrder(arr) as typeof arr)
+      .optional(),
+    preferredCountryCodes: z
+      .array(preferredCountryCodeItemSchema)
+      .max(50)
+      .transform(deduplicateStringsPreserveOrder)
+      .optional(),
+    preferredLocations: z
+      .array(z.string().trim().min(1, 'Location cannot be empty').max(120))
+      .max(50)
+      .transform(deduplicateCaseInsensitiveLocations)
+      .optional(),
+    willingToRelocate: z.boolean().nullable().optional(),
+    currentDegreeLevel: z.enum(DEGREE_LEVEL_VALUES).nullable().optional(),
+    targetGraduationYear: z.number().int().min(2000).max(2100).nullable().optional(),
+    citizenshipCountryCode: z
+      .preprocess(emptyStringToNull, isoCountryCodeSchema.nullable())
+      .optional(),
+    workAuthorizationCountries: z
+      .array(isoCountryCodeSchema)
+      .max(50)
+      .transform(deduplicateStringsPreserveOrder)
+      .optional(),
+  })
+  .strict()
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'At least one preference field must be provided to update preferences',
+  });
+
+export type UpdateProfilePreferencesInput = z.infer<
+  typeof updateProfilePreferencesSchema
+>;

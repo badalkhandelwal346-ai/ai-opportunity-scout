@@ -1,4 +1,50 @@
+import type { OpportunityCategory, OpportunityWorkMode } from './opportunity';
+
 export type SkillEvidenceType = 'demonstrated' | 'claimed';
+
+export type DegreeLevel =
+  | 'HIGH_SCHOOL'
+  | 'ASSOCIATE'
+  | 'BACHELORS'
+  | 'MASTERS'
+  | 'PHD'
+  | 'POSTDOC'
+  | 'OTHER';
+
+export interface ProfilePreference {
+  id: string;
+  profileId: string;
+  preferredCategories: OpportunityCategory[];
+  preferredWorkModes: OpportunityWorkMode[];
+  preferredCountryCodes: string[];
+  preferredLocations: string[];
+  willingToRelocate: boolean | null;
+  citizenshipCountryCode: string | null;
+  workAuthorizationCountries: string[];
+  targetGraduationYear: number | null;
+  currentDegreeLevel: DegreeLevel | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface UpdateProfilePreferencesInput {
+  preferredCategories?: OpportunityCategory[];
+  preferredWorkModes?: OpportunityWorkMode[];
+  preferredCountryCodes?: string[];
+  preferredLocations?: string[];
+  willingToRelocate?: boolean | null;
+  citizenshipCountryCode?: string | null;
+  workAuthorizationCountries?: string[];
+  targetGraduationYear?: number | null;
+  currentDegreeLevel?: DegreeLevel | null;
+}
+
+export interface UpdateProfilePreferencesResult {
+  profileId: string;
+  preference: ProfilePreference | null;
+  contentDigest: string | null;
+  digestChanged: boolean;
+}
 export type LeadershipKind = 'leadership' | 'volunteering';
 
 export interface ProfileLink {
@@ -117,8 +163,10 @@ export interface Profile {
   location: string | null;
   headline: string | null;
   summary: string | null;
+  contentDigest?: string | null;
   createdAt: string;
   updatedAt: string;
+  preference?: ProfilePreference | null;
   profileLinks: ProfileLink[];
   educations: Education[];
   skills: Skill[];

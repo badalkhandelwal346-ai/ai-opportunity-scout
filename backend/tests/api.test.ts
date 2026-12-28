@@ -9,6 +9,7 @@ import {
   getCurrentProfileSkills,
   processUploadedCv,
   updateCurrentProfile,
+  updateCurrentProfilePreferences,
 } from '../src/services/profile.service.js';
 import { createInMemoryPrismaMock } from './helpers/inMemoryPrisma.js';
 import { createSimplePdfBuffer } from './helpers/pdfFixtures.js';
@@ -46,6 +47,8 @@ function createWiredTestApp(aiResponse: Record<string, unknown>) {
     getCurrentProfile: (userId) => getCurrentProfile(userId, db),
     updateCurrentProfile: (userId, input) => updateCurrentProfile(userId, input, db),
     getCurrentProfileSkills: (userId) => getCurrentProfileSkills(userId, db),
+    updateCurrentProfilePreferences: (userId, input) =>
+      updateCurrentProfilePreferences(userId, input, db),
   };
 
   const authService = createAuthService(db, {

@@ -570,4 +570,181 @@ describe('M4.3 Matching API Integration', () => {
     expect(forced.body.data.cacheHit).toBe(false);
     expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
+
+  it('exposes aggregated user matching status (/api/v1/matches/status) and deadline sorting + window filtering on GET /api/v1/matches', async () => {
+    const { app, mock } = createMatchTestHarness();
+
+    const unauthStatus = await request(app).get('/api/v1/matches/status');
+    expect(unauthStatus.status).toBe(401);
+
+    // Register user without a profile yet -> /status returns 200 hasProfile: false
+    const noProfReg = await request(app)
+      .post('/api/v1/auth/register')
+      .set('Origin', FRONTEND_ORIGIN)
+      .send({
+        email: 'status-noprof@example.com',
+        password: 'StrongPassword123',
+        fullName: 'Status Empty',
+      });
+    const rawNoProfCookie = noProfReg.headers['set-cookie'];
+    const noProfCookie = (
+      Array.isArray(rawNoProfCookie) ? rawNoProfCookie[0] : String(rawNoProfCookie)
+    ).split(';')[0]!;
+
+    const source = await createOrUpdateSourceDefinition(
+      {
+        sourceKey: 'm45-status-src',
+        name: 'M4.5 Status Src',
+        provider: 'GREENHOUSE',
+      },
+      mock.client,
+    );
+
+    const oppDueSoon = (
+      await upsertOpportunityFromSource(
+        {
+          sourceId: source.id,
+          externalId: 'dl-soon',
+          title: 'Early Deadline Role',
+          organization: 'Lab Alpha',
+          category: 'INTERNSHIP',
+          description: 'TypeScript backend engineering internship.',
+          applicationUrl: 'https://example.com/soon',
+          countryCode: 'US',
+          workMode: 'REMOTE',
+          applicationDeadline: new Date('2026-06-05T00:00:00.000Z'),
+          status: 'OPEN',
+          skills: ['TypeScript'],
+        },
+        mock.client,
+        { now: NOW },
+      )
+    ).opportunity;
+    const oppDueLater = (
+      await upsertOpportunityFromSource(
+        {
+          sourceId: source.id,
+          externalId: 'dl-later',
+          title: 'Later Deadline Role',
+          organization: 'Lab Beta',
+          category: 'INTERNSHIP',
+          description: 'Distributed systems TypeScript role.',
+          applicationUrl: 'https://example.com/later',
+          countryCode: 'US',
+          workMode: 'REMOTE',
+          applicationDeadline: new Date('2026-06-25T00:00:00.000Z'),
+          status: 'OPEN',
+          skills: ['TypeScript'],
+        },
+        mock.client,
+        { now: NOW },
+      )
+    ).opportunity;
+    const oppNoDeadline = (
+      await upsertOpportunityFromSource(
+        {
+          sourceId: source.id,
+          externalId: 'dl-none',
+          title: 'Open Ended Role',
+          organization: 'Lab Gamma',
+          category: 'FELLOWSHIP',
+          description: 'TypeScript open-ended fellowship.',
+          applicationUrl: 'https://example.com/none',
+          countryCode: 'GLOBAL',
+          workMode: 'REMOTE',
+          applicationDeadline: null,
+          status: 'OPEN',
+          skills: ['TypeScript'],
+        },
+        mock.client,
+        { now: NOW },
+      )
+    ).opportunity;
+
+    const noProfStatus = await request(app)
+      .get('/api/v1/matches/status')
+      .set('Cookie', noProfCookie);
+    expect(noProfStatus.status).toBe(200);
+    expect(noProfStatus.body.data.hasProfile).toBe(false);
+    expect(noProfStatus.body.data.upcomingOpenDeadlinesCount).toBe(2);
+    expect(noProfStatus.body.data.dueWithin14DaysCount).toBe(1);
+
+    // User with profile + matches + queued/failed jobs
+    const alice = await registerAndGetAuth(app, mock, 'status-alice@example.com', 'Status Alice');
+    for (const opp of [oppNoDeadline, oppDueLater, oppDueSoon]) {
+      const r = await request(app)
+        .post(`/api/v1/matches/${opp.id}/recompute`)
+        .set('Cookie', alice.cookie)
+        .set('Origin', FRONTEND_ORIGIN)
+        .send({});
+      expect(r.status).toBe(200);
+    }
+
+    mock.seedMatchFanoutRequest({
+      id: 'fan_alice_1',
+      targetType: 'PROFILE',
+      profileId: alice.profile.id,
+      opportunityId: null,
+      status: 'PENDING',
+    });
+    mock.seedMatchRecalculationJob({
+      id: 'job_alice_1',
+      profileId: alice.profile.id,
+      opportunityId: oppDueSoon.id,
+      status: 'QUEUED',
+    });
+    mock.seedMatchRecalculationJob({
+      id: 'job_alice_2',
+      profileId: alice.profile.id,
+      opportunityId: oppDueLater.id,
+      status: 'RUNNING',
+    });
+
+    const aliceStatus = await request(app)
+      .get('/api/v1/matches/status')
+      .set('Cookie', alice.cookie);
+    expect(aliceStatus.status).toBe(200);
+    expect(aliceStatus.body.data).toMatchObject({
+      hasProfile: true,
+      profileId: alice.profile.id,
+      matchCounts: {
+        total: 3,
+        current: 3,
+        stale: 0,
+        eligible: 0,
+        eligibilityUnknown: 3,
+        ineligible: 0,
+      },
+      upcomingOpenDeadlinesCount: 2,
+      dueWithin14DaysCount: 1,
+      queue: {
+        pendingFanoutCount: 1,
+        queuedJobsCount: 1,
+        runningJobsCount: 1,
+        failedJobsCount: 0,
+      },
+      workerActivity: {
+        status: 'ACTIVE',
+      },
+    });
+    expect(aliceStatus.body.data.lastComputedAt).not.toBeNull();
+
+    // Deadline sorting: soon -> later -> null (NULLS LAST)
+    const byDeadline = await request(app)
+      .get('/api/v1/matches?sortBy=deadline')
+      .set('Cookie', alice.cookie);
+    expect(byDeadline.status).toBe(200);
+    expect(
+      byDeadline.body.data.items.map((item: { opportunityId: string }) => item.opportunityId),
+    ).toEqual([oppDueSoon.id, oppDueLater.id, oppNoDeadline.id]);
+
+    // deadlineWithinDays=14 filters down cleanly
+    const within14 = await request(app)
+      .get('/api/v1/matches?deadlineWithinDays=14')
+      .set('Cookie', alice.cookie);
+    expect(within14.status).toBe(200);
+    expect(
+      within14.body.data.items.map((item: { opportunityId: string }) => item.opportunityId),
+    ).toEqual([oppDueSoon.id]);
+  });
 });

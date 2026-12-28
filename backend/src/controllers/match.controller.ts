@@ -43,6 +43,19 @@ export function createMatchController(options: CreateMatchControllerOptions = {}
   const shutdownCoordinator = options.shutdownCoordinator;
 
   return {
+    getStatus: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        const userId = getAuthenticatedUserId(req);
+        const status = await service.getUserMatchingStatus(userId);
+        res.status(200).json({
+          success: true,
+          data: status,
+        });
+      } catch (error) {
+        next(error);
+      }
+    },
+
     listMatches: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {
         const userId = getAuthenticatedUserId(req);

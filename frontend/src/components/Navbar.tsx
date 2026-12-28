@@ -6,8 +6,11 @@ import { useState } from 'react';
 import { useOptionalAuth } from '@/components/AuthProvider';
 
 const NAV_ITEMS = [
+  { href: '/dashboard', label: 'Dashboard' },
+  { href: '/opportunities', label: 'Opportunities' },
   { href: '/', label: 'Upload CV' },
   { href: '/profile', label: 'Profile' },
+  { href: '/preferences', label: 'Preferences' },
 ];
 
 export function Navbar() {
@@ -37,13 +40,13 @@ export function Navbar() {
           </div>
           <div>
             <Link
-              href="/"
+              href={auth?.user ? '/dashboard' : '/'}
               className="text-base font-semibold tracking-tight text-[#122033]"
             >
               AI Opportunity Scout
             </Link>
             <p className="text-xs text-[#5B6675]">
-              Profile Intelligence · Private Workspace
+              CV Discovery & Matching Workbench
             </p>
           </div>
         </div>

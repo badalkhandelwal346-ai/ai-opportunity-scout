@@ -1,9 +1,27 @@
 import { createHash } from 'node:crypto';
 import { prisma } from '../config/prisma.js';
 import { Prisma, type PrismaClient } from '../generated/prisma/client.js';
+import type {
+  MatchConfidence,
+  MatchEligibilityStatus,
+  OpportunityCategory,
+  OpportunityStatus,
+  OpportunityWorkMode,
+  SourceProviderType,
+} from '../generated/prisma/enums.js';
 import { sanitizeIngestionErrorMessage } from '../ingestion/runErrors.js';
+import {
+  assessMatchFreshness,
+  resolveConfiguredModelId,
+  type MatchFreshnessStatus,
+  type MatchStaleReason,
+} from '../matching/freshness.js';
+import type { HybridAiEvaluationStatus } from '../matching/hybridEngine.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../utils/appError.js';
-import { computeOpportunityContentDigest } from '../utils/matchingDigests.js';
+import {
+  computeOpportunityContentDigest,
+  computeProfileContentDigest,
+} from '../utils/matchingDigests.js';
 import {
   areOpportunitiesCompatible,
   buildCollisionFallbackDedupeKey,
@@ -19,9 +37,11 @@ import {
 import { normalizeApplicationUrl } from '../utils/urlNormalize.js';
 import {
   createSourceDefinitionSchema,
+  discoverOpportunitiesQuerySchema,
   listOpportunitiesQuerySchema,
   normalizedOpportunityInputSchema,
   type CreateSourceDefinitionInput,
+  type DiscoverOpportunitiesQuery,
   type ListOpportunitiesQuery,
   type NormalizedOpportunityInput,
 } from '../validators/opportunity.validator.js';
@@ -946,3 +966,441 @@ export async function expirePassedDeadlines(
 
   return updatedCount;
 }
+
+export interface OpportunityMatchSummaryDto {
+  id: string;
+  eligibilityStatus: MatchEligibilityStatus;
+  overallScore: number;
+  confidence: MatchConfidence;
+  freshnessStatus: MatchFreshnessStatus;
+  staleReasons: MatchStaleReason[];
+  aiEvaluationStatus: HybridAiEvaluationStatus;
+  computedAt: Date;
+}
+
+export interface OpportunityDiscoveryItemDto {
+  id: string;
+  title: string;
+  organization: string | null;
+  category: OpportunityCategory;
+  workMode: OpportunityWorkMode;
+  countryCode: string;
+  location: string | null;
+  employmentType: string | null;
+  status: OpportunityStatus;
+  applicationUrl: string;
+  applicationDeadline: Date | null;
+  sourceDeadlineText: string | null;
+  publishedAt: Date | null;
+  lastVerifiedAt: Date | null;
+  skills: Array<{
+    id: string;
+    name: string;
+    normalizedName: string;
+  }>;
+  matchSummary: OpportunityMatchSummaryDto | null;
+}
+
+export interface OpportunityDiscoveryDetailDto extends OpportunityDiscoveryItemDto {
+  description: string;
+  eligibilityCriteria: string | null;
+  degreeRequirements: string[];
+  graduationYears: number[];
+  statusReason: string | null;
+  firstDiscoveredAt: Date;
+  updatedAt: Date;
+  sources: Array<{
+    id: string;
+    sourceId: string;
+    sourceName: string | null;
+    provider: SourceProviderType | null;
+    externalId: string;
+    sourceTitle: string | null;
+    sourceUrl: string | null;
+    availability: string;
+    firstSeenAt: Date;
+    lastSeenAt: Date;
+  }>;
+}
+
+export interface ListOpportunitiesForUserResult {
+  hasProfile: boolean;
+  currentProfileDigest: string | null;
+  items: OpportunityDiscoveryItemDto[];
+  pagination: {
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  };
+}
+
+export interface GetOpportunityDetailForUserResult {
+  hasProfile: boolean;
+  currentProfileDigest: string | null;
+  opportunity: OpportunityDiscoveryDetailDto;
+  matchSummary: OpportunityMatchSummaryDto | null;
+}
+
+export interface OpportunityDiscoveryServiceOptions {
+  now?: () => Date;
+  model?: string;
+}
+
+const DISCOVERY_PROFILE_INCLUDE = {
+  preference: true,
+  profileLinks: true,
+  educations: true,
+  skills: true,
+  projects: true,
+  experiences: true,
+  achievements: true,
+  interests: true,
+  researchWorks: true,
+  leadershipRoles: true,
+  extracurriculars: true,
+  competitiveProfiles: true,
+} as const;
+
+function buildUserMatchSummary(
+  matchRow: {
+    id: string;
+    eligibilityStatus: MatchEligibilityStatus;
+    overallScore: number;
+    confidence: MatchConfidence;
+    scoringVersion: string;
+    promptVersion: string | null;
+    modelId: string | null;
+    aiEvaluationStatus?: HybridAiEvaluationStatus | null;
+    profileDigest: string;
+    opportunityDigest: string;
+    verifiedEvidence: unknown;
+    computedAt: Date;
+  } | null | undefined,
+  currentProfileDigest: string | null,
+  opportunity: Prisma.OpportunityGetPayload<{ include: typeof OPPORTUNITY_INCLUDE }>,
+  activeModelId: string | null,
+  now: Date,
+): OpportunityMatchSummaryDto | null {
+  if (!matchRow || !currentProfileDigest) {
+    return null;
+  }
+
+  const currentOpportunityDigest = computeOpportunityContentDigest(opportunity);
+  const freshness = assessMatchFreshness({
+    stored: matchRow,
+    currentProfileDigest,
+    currentOpportunityDigest,
+    opportunity,
+    activeModelId,
+    now,
+  });
+
+  return {
+    id: matchRow.id,
+    eligibilityStatus: matchRow.eligibilityStatus,
+    overallScore: matchRow.overallScore,
+    confidence: matchRow.confidence,
+    freshnessStatus: freshness.freshnessStatus,
+    staleReasons: freshness.staleReasons,
+    aiEvaluationStatus: freshness.parsedEvidence.aiEvaluationStatus,
+    computedAt: matchRow.computedAt,
+  };
+}
+
+export async function listOpportunitiesForUser(
+  userId: string,
+  rawQuery: Partial<DiscoverOpportunitiesQuery> | unknown = {},
+  db: PrismaClient = prisma,
+  options: OpportunityDiscoveryServiceOptions = {},
+): Promise<ListOpportunitiesForUserResult> {
+  const ownerId = userId.trim();
+  if (!ownerId) {
+    throw new BadRequestError('Authenticated user ID is required.', 'INVALID_USER_ID');
+  }
+
+  const query = discoverOpportunitiesQuerySchema.parse(rawQuery ?? {});
+  const now = (options.now ?? (() => new Date()))();
+  const activeModelId = resolveConfiguredModelId(options.model);
+
+  const deadlineCutoff =
+    query.deadlineWithinDays !== undefined
+      ? new Date(now.getTime() + query.deadlineWithinDays * 24 * 60 * 60 * 1000)
+      : null;
+
+  const where: Prisma.OpportunityWhereInput = {
+    ...(query.category ? { category: query.category } : {}),
+    ...(query.countryCode ? { countryCode: query.countryCode } : {}),
+    ...(query.workMode ? { workMode: query.workMode } : {}),
+    ...(query.status ? { status: query.status } : {}),
+    ...(deadlineCutoff
+      ? {
+          applicationDeadline: {
+            gt: now,
+            lte: deadlineCutoff,
+          },
+        }
+      : {}),
+    ...(query.search
+      ? {
+          OR: [
+            { title: { contains: query.search, mode: 'insensitive' } },
+            { organization: { contains: query.search, mode: 'insensitive' } },
+          ],
+        }
+      : {}),
+  };
+
+  const orderBy: Prisma.OpportunityOrderByWithRelationInput[] =
+    query.sortBy === 'deadline'
+      ? [
+          { applicationDeadline: { sort: 'asc', nulls: 'last' } },
+          { publishedAt: { sort: 'desc', nulls: 'last' } },
+          { firstDiscoveredAt: 'desc' },
+          { id: 'asc' },
+        ]
+      : [
+          { publishedAt: { sort: 'desc', nulls: 'last' } },
+          { firstDiscoveredAt: 'desc' },
+          { id: 'asc' },
+        ];
+
+  const skip = (query.page - 1) * query.limit;
+
+  const [ownedProfile, items, total] = await Promise.all([
+    db.profile.findUnique({
+      where: { userId: ownerId },
+      include: DISCOVERY_PROFILE_INCLUDE,
+    }),
+    db.opportunity.findMany({
+      where,
+      include: OPPORTUNITY_INCLUDE,
+      orderBy,
+      skip,
+      take: query.limit,
+    }),
+    db.opportunity.count({ where }),
+  ]);
+
+  const currentProfileDigest = ownedProfile
+    ? computeProfileContentDigest(ownedProfile)
+    : null;
+
+  const matchByOpportunityId = new Map<
+    string,
+    Prisma.OpportunityMatchGetPayload<{
+      select: {
+        id: true;
+        opportunityId: true;
+        eligibilityStatus: true;
+        overallScore: true;
+        confidence: true;
+        scoringVersion: true;
+        promptVersion: true;
+        modelId: true;
+        aiEvaluationStatus: true;
+        profileDigest: true;
+        opportunityDigest: true;
+        verifiedEvidence: true;
+        computedAt: true;
+      };
+    }>
+  >();
+
+  if (ownedProfile && items.length > 0) {
+    const ownedMatches = await db.opportunityMatch.findMany({
+      where: {
+        profileId: ownedProfile.id,
+        opportunityId: { in: items.map((opp) => opp.id) },
+      },
+      select: {
+        id: true,
+        opportunityId: true,
+        eligibilityStatus: true,
+        overallScore: true,
+        confidence: true,
+        scoringVersion: true,
+        promptVersion: true,
+        modelId: true,
+        aiEvaluationStatus: true,
+        profileDigest: true,
+        opportunityDigest: true,
+        verifiedEvidence: true,
+        computedAt: true,
+      },
+    });
+    for (const match of ownedMatches) {
+      matchByOpportunityId.set(match.opportunityId, match);
+    }
+  }
+
+  const dtoItems: OpportunityDiscoveryItemDto[] = items.map((opp) => {
+    const matchSummary = buildUserMatchSummary(
+      matchByOpportunityId.get(opp.id),
+      currentProfileDigest,
+      opp,
+      activeModelId,
+      now,
+    );
+
+    return {
+      id: opp.id,
+      title: opp.title,
+      organization: opp.organization,
+      category: opp.category,
+      workMode: opp.workMode,
+      countryCode: opp.countryCode,
+      location: opp.location,
+      employmentType: opp.employmentType,
+      status: opp.status,
+      applicationUrl: opp.applicationUrl,
+      applicationDeadline: opp.applicationDeadline,
+      sourceDeadlineText: opp.sourceDeadlineText,
+      publishedAt: opp.publishedAt,
+      lastVerifiedAt: opp.lastVerifiedAt,
+      skills: opp.skills.map((skill) => ({
+        id: skill.id,
+        name: skill.name,
+        normalizedName: skill.normalizedName,
+      })),
+      matchSummary,
+    };
+  });
+
+  return {
+    hasProfile: ownedProfile !== null,
+    currentProfileDigest,
+    items: dtoItems,
+    pagination: {
+      total,
+      page: query.page,
+      limit: query.limit,
+      totalPages: total === 0 ? 0 : Math.ceil(total / query.limit),
+    },
+  };
+}
+
+export async function getOpportunityDetailForUser(
+  userId: string,
+  opportunityId: string,
+  db: PrismaClient = prisma,
+  options: OpportunityDiscoveryServiceOptions = {},
+): Promise<GetOpportunityDetailForUserResult> {
+  const ownerId = userId.trim();
+  if (!ownerId) {
+    throw new BadRequestError('Authenticated user ID is required.', 'INVALID_USER_ID');
+  }
+
+  const now = (options.now ?? (() => new Date()))();
+  const activeModelId = resolveConfiguredModelId(options.model);
+
+  const [ownedProfile, opportunity] = await Promise.all([
+    db.profile.findUnique({
+      where: { userId: ownerId },
+      include: DISCOVERY_PROFILE_INCLUDE,
+    }),
+    getOpportunityById(opportunityId, db),
+  ]);
+
+  const currentProfileDigest = ownedProfile
+    ? computeProfileContentDigest(ownedProfile)
+    : null;
+
+  const ownedMatch = ownedProfile
+    ? await db.opportunityMatch.findUnique({
+        where: {
+          profileId_opportunityId: {
+            profileId: ownedProfile.id,
+            opportunityId: opportunity.id,
+          },
+        },
+        select: {
+          id: true,
+          eligibilityStatus: true,
+          overallScore: true,
+          confidence: true,
+          scoringVersion: true,
+          promptVersion: true,
+          modelId: true,
+          aiEvaluationStatus: true,
+          profileDigest: true,
+          opportunityDigest: true,
+          verifiedEvidence: true,
+          computedAt: true,
+        },
+      })
+    : null;
+
+  const matchSummary = buildUserMatchSummary(
+    ownedMatch,
+    currentProfileDigest,
+    opportunity,
+    activeModelId,
+    now,
+  );
+
+  return {
+    hasProfile: ownedProfile !== null,
+    currentProfileDigest,
+    opportunity: {
+      id: opportunity.id,
+      title: opportunity.title,
+      organization: opportunity.organization,
+      category: opportunity.category,
+      description: opportunity.description,
+      applicationUrl: opportunity.applicationUrl,
+      countryCode: opportunity.countryCode,
+      location: opportunity.location,
+      workMode: opportunity.workMode,
+      employmentType: opportunity.employmentType,
+      eligibilityCriteria: opportunity.eligibilityCriteria,
+      degreeRequirements: [...opportunity.degreeRequirements],
+      graduationYears: [...opportunity.graduationYears],
+      applicationDeadline: opportunity.applicationDeadline,
+      sourceDeadlineText: opportunity.sourceDeadlineText,
+      publishedAt: opportunity.publishedAt,
+      lastVerifiedAt: opportunity.lastVerifiedAt,
+      firstDiscoveredAt: opportunity.firstDiscoveredAt,
+      updatedAt: opportunity.updatedAt,
+      status: opportunity.status,
+      statusReason: opportunity.statusReason,
+      skills: opportunity.skills.map((skill) => ({
+        id: skill.id,
+        name: skill.name,
+        normalizedName: skill.normalizedName,
+      })),
+      sources: opportunity.sourceRecords.map((sr) => ({
+        id: sr.id,
+        sourceId: sr.sourceId,
+        sourceName: sr.source?.name ?? null,
+        provider: sr.source?.provider ?? null,
+        externalId: sr.externalId,
+        sourceTitle: sr.sourceTitle,
+        sourceUrl: sr.sourceUrl,
+        availability: sr.availability,
+        firstSeenAt: sr.firstSeenAt,
+        lastSeenAt: sr.lastSeenAt,
+      })),
+      matchSummary,
+    },
+    matchSummary,
+  };
+}
+
+export function createOpportunityDiscoveryService(
+  db: PrismaClient = prisma,
+  defaultOptions: OpportunityDiscoveryServiceOptions = {},
+) {
+  return {
+    listOpportunitiesForUser: (
+      userId: string,
+      query?: Partial<DiscoverOpportunitiesQuery> | unknown,
+    ) => listOpportunitiesForUser(userId, query, db, defaultOptions),
+    getOpportunityDetailForUser: (userId: string, opportunityId: string) =>
+      getOpportunityDetailForUser(userId, opportunityId, db, defaultOptions),
+  };
+}
+
+export type OpportunityDiscoveryServiceLike = ReturnType<
+  typeof createOpportunityDiscoveryService
+>;

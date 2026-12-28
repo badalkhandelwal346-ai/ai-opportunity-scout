@@ -1,5 +1,24 @@
 import type { AuthUser, LoginPayload, RegisterPayload } from '@/types/auth';
-import type { Profile, ProfileUpdatePayload } from '@/types/profile';
+import type {
+  ListMatchesQuery,
+  ListUserMatchesResponse,
+  OpportunityMatchDto,
+  RecomputeBatchMatchesBody,
+  RecomputeBatchMatchesResponse,
+  RecomputeMatchResponse,
+  UserMatchingStatus,
+} from '@/types/matching';
+import type {
+  DiscoverOpportunitiesQuery,
+  ListOpportunitiesResponse,
+  OpportunityDetailResponse,
+} from '@/types/opportunity';
+import type {
+  Profile,
+  ProfileUpdatePayload,
+  UpdateProfilePreferencesInput,
+  UpdateProfilePreferencesResult,
+} from '@/types/profile';
 
 export const MAX_CV_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
 
@@ -349,4 +368,172 @@ export async function updateProfile(payload: ProfileUpdatePayload): Promise<Prof
   }
 
   return body.data;
+}
+
+async function requestJson<T>(
+  path: string,
+  options: {
+    method?: 'GET' | 'POST' | 'PATCH';
+    body?: unknown;
+    fallbackErrorMessage: string;
+    fallbackErrorCode: string;
+    signal?: AbortSignal;
+  },
+): Promise<T> {
+  const response = await fetch(`${getApiBaseUrl()}${path}`, {
+    method: options.method ?? 'GET',
+    credentials: 'include',
+    headers: {
+      ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      Accept: 'application/json',
+    },
+    ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+    ...(options.signal ? { signal: options.signal } : {}),
+  });
+
+  const payload = (await response.json()) as ApiSuccessPayload<T> | ApiErrorPayload;
+
+  if (!response.ok || !('data' in payload)) {
+    const errorPayload = 'error' in payload ? payload.error : undefined;
+    throw new ApiClientError(
+      errorPayload?.message ?? options.fallbackErrorMessage,
+      response.status,
+      errorPayload?.code ?? options.fallbackErrorCode,
+    );
+  }
+
+  return payload.data;
+}
+
+function buildQueryString(params: Record<string, string | number | undefined | null>): string {
+  const sp = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== '') {
+      sp.set(key, String(value));
+    }
+  }
+  const qs = sp.toString();
+  return qs.length > 0 ? `?${qs}` : '';
+}
+
+export async function updateProfilePreferences(
+  payload: UpdateProfilePreferencesInput,
+): Promise<UpdateProfilePreferencesResult> {
+  return requestJson<UpdateProfilePreferencesResult>('/api/v1/profile/preferences', {
+    method: 'PATCH',
+    body: payload,
+    fallbackErrorMessage: 'Failed to save preferences.',
+    fallbackErrorCode: 'UPDATE_PREFERENCES_FAILED',
+  });
+}
+
+export async function listOpportunities(
+  query: DiscoverOpportunitiesQuery = {},
+  signal?: AbortSignal,
+): Promise<ListOpportunitiesResponse> {
+  const qs = buildQueryString({
+    search: query.search?.trim(),
+    category: query.category,
+    workMode: query.workMode,
+    countryCode: query.countryCode?.trim(),
+    status: query.status,
+    deadlineWithinDays: query.deadlineWithinDays,
+    sortBy: query.sortBy,
+    page: query.page,
+    limit: query.limit,
+  });
+  return requestJson<ListOpportunitiesResponse>(`/api/v1/opportunities${qs}`, {
+    fallbackErrorMessage: 'Failed to load opportunities.',
+    fallbackErrorCode: 'LIST_OPPORTUNITIES_FAILED',
+    signal,
+  });
+}
+
+export async function getOpportunityDetail(
+  opportunityId: string,
+  signal?: AbortSignal,
+): Promise<OpportunityDetailResponse> {
+  return requestJson<OpportunityDetailResponse>(
+    `/api/v1/opportunities/${encodeURIComponent(opportunityId)}`,
+    {
+      fallbackErrorMessage: 'Failed to load opportunity details.',
+      fallbackErrorCode: 'GET_OPPORTUNITY_FAILED',
+      signal,
+    },
+  );
+}
+
+export async function getMatchingStatus(
+  signal?: AbortSignal,
+): Promise<UserMatchingStatus> {
+  return requestJson<UserMatchingStatus>('/api/v1/matches/status', {
+    fallbackErrorMessage: 'Failed to load matching status.',
+    fallbackErrorCode: 'GET_MATCHING_STATUS_FAILED',
+    signal,
+  });
+}
+
+export async function listMatches(
+  query: ListMatchesQuery = {},
+  signal?: AbortSignal,
+): Promise<ListUserMatchesResponse> {
+  const qs = buildQueryString({
+    eligibilityStatus: query.eligibilityStatus,
+    confidence: query.confidence,
+    freshnessStatus: query.freshnessStatus,
+    minScore: query.minScore,
+    category: query.category,
+    workMode: query.workMode,
+    countryCode: query.countryCode?.trim(),
+    search: query.search?.trim(),
+    deadlineWithinDays: query.deadlineWithinDays,
+    sortBy: query.sortBy,
+    page: query.page,
+    limit: query.limit,
+  });
+  return requestJson<ListUserMatchesResponse>(`/api/v1/matches${qs}`, {
+    fallbackErrorMessage: 'Failed to load matches.',
+    fallbackErrorCode: 'LIST_MATCHES_FAILED',
+    signal,
+  });
+}
+
+export async function getMatchForOpportunity(
+  opportunityId: string,
+  signal?: AbortSignal,
+): Promise<OpportunityMatchDto> {
+  return requestJson<OpportunityMatchDto>(
+    `/api/v1/matches/${encodeURIComponent(opportunityId)}`,
+    {
+      fallbackErrorMessage: 'Failed to load match details.',
+      fallbackErrorCode: 'GET_MATCH_FAILED',
+      signal,
+    },
+  );
+}
+
+export async function recomputeMatch(
+  opportunityId: string,
+  options: { force?: boolean; aiFailureMode?: 'resilient' | 'strict' } = {},
+): Promise<RecomputeMatchResponse> {
+  return requestJson<RecomputeMatchResponse>(
+    `/api/v1/matches/${encodeURIComponent(opportunityId)}/recompute`,
+    {
+      method: 'POST',
+      body: options,
+      fallbackErrorMessage: 'Failed to evaluate match.',
+      fallbackErrorCode: 'RECOMPUTE_MATCH_FAILED',
+    },
+  );
+}
+
+export async function recomputeBatchMatches(
+  body: RecomputeBatchMatchesBody = {},
+): Promise<RecomputeBatchMatchesResponse> {
+  return requestJson<RecomputeBatchMatchesResponse>('/api/v1/matches/recompute', {
+    method: 'POST',
+    body,
+    fallbackErrorMessage: 'Failed to recompute matches.',
+    fallbackErrorCode: 'RECOMPUTE_BATCH_FAILED',
+  });
 }

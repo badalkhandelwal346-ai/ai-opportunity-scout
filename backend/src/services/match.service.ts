@@ -23,6 +23,12 @@ import {
   buildMatchingPairAdvisoryLock,
 } from '../matching/dbTransaction.js';
 import {
+  assessMatchFreshness,
+  resolveConfiguredModelId,
+  type MatchFreshnessStatus,
+  type MatchStaleReason,
+} from '../matching/freshness.js';
+import {
   DETERMINISTIC_SCORING_VERSION,
   HYBRID_SCORING_VERSION,
   SEMANTIC_PROMPT_VERSION,
@@ -91,18 +97,9 @@ const DEFAULT_BATCH_CONCURRENCY = 2;
 const MAX_BATCH_CONCURRENCY = 3;
 const BATCH_SCAN_PAGE_SIZE = 50;
 const BATCH_SCAN_MAX_RECORDS = 250;
-const LIST_FRESHNESS_SCAN_LIMIT = 500;
 
-export type MatchFreshnessStatus = 'CURRENT' | 'STALE';
-
-export type MatchStaleReason =
-  | 'PROFILE_CHANGED'
-  | 'OPPORTUNITY_CHANGED'
-  | 'DEADLINE_PASSED'
-  | 'SCORING_VERSION_CHANGED'
-  | 'PROMPT_VERSION_CHANGED'
-  | 'MODEL_CHANGED'
-  | 'AI_FALLBACK_PENDING';
+export { assessMatchFreshness };
+export type { MatchFreshnessStatus, MatchStaleReason };
 
 export type { PersistedMatchVerifiedEvidence };
 
@@ -303,12 +300,6 @@ function isPrismaUniqueConstraintError(error: unknown): boolean {
   );
 }
 
-function resolveConfiguredModelId(explicitModel?: string): string | null {
-  const candidate = explicitModel ?? process.env.NVIDIA_MODEL;
-  const trimmed = candidate?.trim();
-  return trimmed && trimmed.length > 0 ? trimmed : null;
-}
-
 function resolveEvaluationNow(
   explicitNow?: Date | (() => Date),
   serviceNow?: () => Date,
@@ -320,152 +311,49 @@ function resolveEvaluationNow(
   return assertValidClock(candidate);
 }
 
-function deserializePersistedVerifiedEvidence(
-  raw: unknown,
-  scoringVersion: string,
-  eligibilityStatus: MatchEligibilityStatus,
-): Omit<PersistedMatchVerifiedEvidence, 'version'> {
-  if (Array.isArray(raw)) {
-    const inferredStatus: HybridAiEvaluationStatus =
-      scoringVersion === HYBRID_SCORING_VERSION
-        ? 'EVALUATED'
-        : eligibilityStatus === 'INELIGIBLE'
-          ? 'SKIPPED_INELIGIBLE'
-          : 'FALLBACK_DETERMINISTIC';
-
-    return {
-      deterministic: raw as VerifiedMatchEvidenceItem[],
-      semanticLinks: [],
-      semanticEvaluation: null,
-      aiEvaluationStatus: inferredStatus,
-      aiFallback: {
-        used: inferredStatus === 'FALLBACK_DETERMINISTIC',
-        reasonCode: null,
-        failureCategory: null,
-        mode: 'resilient',
-      },
-    };
-  }
-
-  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-    const envelope = raw as Partial<PersistedMatchVerifiedEvidence>;
-    const inferredStatus: HybridAiEvaluationStatus =
-      envelope.aiEvaluationStatus ??
-      (scoringVersion === HYBRID_SCORING_VERSION
-        ? 'EVALUATED'
-        : eligibilityStatus === 'INELIGIBLE'
-          ? 'SKIPPED_INELIGIBLE'
-          : 'FALLBACK_DETERMINISTIC');
-
-    return {
-      deterministic: Array.isArray(envelope.deterministic) ? envelope.deterministic : [],
-      semanticLinks: Array.isArray(envelope.semanticLinks) ? envelope.semanticLinks : [],
-      semanticEvaluation: envelope.semanticEvaluation ?? null,
-      aiEvaluationStatus: inferredStatus,
-      aiFallback: envelope.aiFallback ?? {
-        used: inferredStatus === 'FALLBACK_DETERMINISTIC',
-        reasonCode: null,
-        failureCategory: null,
-        mode: 'resilient',
-      },
-    };
-  }
-
-  return {
-    deterministic: [],
-    semanticLinks: [],
-    semanticEvaluation: null,
-    aiEvaluationStatus:
-      scoringVersion === HYBRID_SCORING_VERSION
-        ? 'EVALUATED'
-        : eligibilityStatus === 'INELIGIBLE'
-          ? 'SKIPPED_INELIGIBLE'
-          : 'FALLBACK_DETERMINISTIC',
-    aiFallback: {
-      used: scoringVersion !== HYBRID_SCORING_VERSION && eligibilityStatus !== 'INELIGIBLE',
-      reasonCode: null,
-      failureCategory: null,
-      mode: 'resilient',
-    },
-  };
+function escapeSqlLikePattern(raw: string): string {
+  return raw.replace(/[\\%_]/g, '\\$&');
 }
 
-export function assessMatchFreshness(input: {
-  stored: Pick<
-    PersistedMatchWithOpportunity,
-    | 'eligibilityStatus'
-    | 'scoringVersion'
-    | 'promptVersion'
-    | 'modelId'
-    | 'profileDigest'
-    | 'opportunityDigest'
-    | 'verifiedEvidence'
-  >;
+function buildMatchFreshnessIsCurrentSql(input: {
   currentProfileDigest: string;
-  currentOpportunityDigest: string;
-  opportunity: Pick<PersistedOpportunity, 'status' | 'applicationDeadline'>;
   activeModelId: string | null;
   now: Date;
-}): {
-  freshnessStatus: MatchFreshnessStatus;
-  staleReasons: MatchStaleReason[];
-  parsedEvidence: Omit<PersistedMatchVerifiedEvidence, 'version'>;
-} {
-  const { stored, currentProfileDigest, currentOpportunityDigest, opportunity, activeModelId, now } =
-    input;
-  const parsedEvidence = deserializePersistedVerifiedEvidence(
-    stored.verifiedEvidence,
-    stored.scoringVersion,
-    stored.eligibilityStatus,
-  );
-  const staleReasons: MatchStaleReason[] = [];
+}): Prisma.Sql {
+  const effectiveAiStatusSql = Prisma.sql`COALESCE(om."verifiedEvidence"->>'aiEvaluationStatus', om."aiEvaluationStatus"::text)`;
 
-  if (stored.profileDigest !== currentProfileDigest) {
-    staleReasons.push('PROFILE_CHANGED');
-  }
-  if (stored.opportunityDigest !== currentOpportunityDigest) {
-    staleReasons.push('OPPORTUNITY_CHANGED');
-  }
-  if (
-    stored.eligibilityStatus !== 'INELIGIBLE' &&
-    opportunity.applicationDeadline !== null &&
-    opportunity.applicationDeadline.getTime() <= now.getTime()
-  ) {
-    staleReasons.push('DEADLINE_PASSED');
-  }
-
-  if (
-    stored.eligibilityStatus === 'INELIGIBLE' ||
-    parsedEvidence.aiEvaluationStatus === 'SKIPPED_INELIGIBLE'
-  ) {
-    if (stored.scoringVersion !== DETERMINISTIC_SCORING_VERSION) {
-      staleReasons.push('SCORING_VERSION_CHANGED');
-    }
-  } else if (parsedEvidence.aiEvaluationStatus === 'FALLBACK_DETERMINISTIC') {
-    if (parsedEvidence.aiFallback.reasonCode === 'NO_SEMANTIC_COMPONENTS_AVAILABLE') {
-      if (stored.scoringVersion !== DETERMINISTIC_SCORING_VERSION) {
-        staleReasons.push('SCORING_VERSION_CHANGED');
-      }
-    } else {
-      staleReasons.push('AI_FALLBACK_PENDING');
-    }
-  } else {
-    if (stored.scoringVersion !== HYBRID_SCORING_VERSION) {
-      staleReasons.push('SCORING_VERSION_CHANGED');
-    }
-    if (stored.promptVersion !== SEMANTIC_PROMPT_VERSION) {
-      staleReasons.push('PROMPT_VERSION_CHANGED');
-    }
-    if (activeModelId !== null && stored.modelId !== activeModelId) {
-      staleReasons.push('MODEL_CHANGED');
-    }
-  }
-
-  return {
-    freshnessStatus: staleReasons.length === 0 ? 'CURRENT' : 'STALE',
-    staleReasons,
-    parsedEvidence,
-  };
+  return Prisma.sql`(
+    om."profileDigest" = ${input.currentProfileDigest}
+    AND o."contentDigest" IS NOT NULL
+    AND om."opportunityDigest" = o."contentDigest"
+    AND (
+      om."eligibilityStatus" = 'INELIGIBLE'::"MatchEligibilityStatus"
+      OR o."applicationDeadline" IS NULL
+      OR o."applicationDeadline" > ${input.now}
+    )
+    AND (
+      (
+        (
+          om."eligibilityStatus" = 'INELIGIBLE'::"MatchEligibilityStatus"
+          OR ${effectiveAiStatusSql} = 'SKIPPED_INELIGIBLE'
+        )
+        AND om."scoringVersion" = ${DETERMINISTIC_SCORING_VERSION}
+      )
+      OR (
+        om."eligibilityStatus" <> 'INELIGIBLE'::"MatchEligibilityStatus"
+        AND ${effectiveAiStatusSql} = 'FALLBACK_DETERMINISTIC'
+        AND (om."verifiedEvidence"->'aiFallback'->>'reasonCode') = 'NO_SEMANTIC_COMPONENTS_AVAILABLE'
+        AND om."scoringVersion" = ${DETERMINISTIC_SCORING_VERSION}
+      )
+      OR (
+        om."eligibilityStatus" <> 'INELIGIBLE'::"MatchEligibilityStatus"
+        AND ${effectiveAiStatusSql} = 'EVALUATED'
+        AND om."scoringVersion" = ${HYBRID_SCORING_VERSION}
+        AND om."promptVersion" = ${SEMANTIC_PROMPT_VERSION}
+        AND (${input.activeModelId === null}::boolean OR om."modelId" = ${input.activeModelId})
+      )
+    )
+  )`;
 }
 
 function toMatchOpportunitySummaryDto(
@@ -761,10 +649,23 @@ export async function listUserMatches(
   const profile = await loadOwnedProfile(db, ownerId);
   const currentProfileDigest = computeProfileContentDigest(profile);
 
+  const deadlineCutoff =
+    query.deadlineWithinDays !== undefined
+      ? new Date(now.getTime() + query.deadlineWithinDays * 24 * 60 * 60 * 1000)
+      : null;
+
   const opportunityWhere: Prisma.OpportunityWhereInput = {
     ...(query.category ? { category: query.category } : {}),
     ...(query.workMode ? { workMode: query.workMode } : {}),
     ...(query.countryCode ? { countryCode: query.countryCode } : {}),
+    ...(deadlineCutoff
+      ? {
+          applicationDeadline: {
+            gt: now,
+            lte: deadlineCutoff,
+          },
+        }
+      : {}),
     ...(query.search
       ? {
           OR: [
@@ -788,21 +689,95 @@ export async function listUserMatches(
       ? [{ computedAt: 'desc' }, { overallScore: 'desc' }]
       : [{ overallScore: 'desc' }, { computedAt: 'desc' }];
 
-  if (query.freshnessStatus) {
-    const candidates = await db.opportunityMatch.findMany({
-      where,
-      include: MATCH_INCLUDE,
-      orderBy,
-      take: LIST_FRESHNESS_SCAN_LIMIT,
+  const skip = (query.page - 1) * query.limit;
+
+  if (query.freshnessStatus || query.sortBy === 'deadline') {
+    const isCurrentSql = buildMatchFreshnessIsCurrentSql({
+      currentProfileDigest,
+      activeModelId,
+      now,
     });
+    const conditions: Prisma.Sql[] = [Prisma.sql`om."profileId" = ${profile.id}`];
 
-    const filtered = candidates
-      .map((row) => toOpportunityMatchDto(row, currentProfileDigest, activeModelId, now))
-      .filter((dto) => dto.freshnessStatus === query.freshnessStatus);
+    if (query.eligibilityStatus) {
+      conditions.push(
+        Prisma.sql`om."eligibilityStatus" = ${query.eligibilityStatus}::"MatchEligibilityStatus"`,
+      );
+    }
+    if (query.confidence) {
+      conditions.push(Prisma.sql`om."confidence" = ${query.confidence}::"MatchConfidence"`);
+    }
+    if (query.minScore !== undefined) {
+      conditions.push(Prisma.sql`om."overallScore" >= ${query.minScore}`);
+    }
+    if (query.category) {
+      conditions.push(Prisma.sql`o."category" = ${query.category}::"OpportunityCategory"`);
+    }
+    if (query.workMode) {
+      conditions.push(Prisma.sql`o."workMode" = ${query.workMode}::"OpportunityWorkMode"`);
+    }
+    if (query.countryCode) {
+      conditions.push(Prisma.sql`o."countryCode" = ${query.countryCode}`);
+    }
+    if (deadlineCutoff) {
+      conditions.push(
+        Prisma.sql`o."applicationDeadline" IS NOT NULL AND o."applicationDeadline" > ${now} AND o."applicationDeadline" <= ${deadlineCutoff}`,
+      );
+    }
+    if (query.search) {
+      const likePattern = `%${escapeSqlLikePattern(query.search)}%`;
+      conditions.push(
+        Prisma.sql`(o."title" ILIKE ${likePattern} ESCAPE '\\' OR COALESCE(o."organization", '') ILIKE ${likePattern} ESCAPE '\\')`,
+      );
+    }
+    if (query.freshnessStatus === 'CURRENT') {
+      conditions.push(isCurrentSql);
+    } else if (query.freshnessStatus === 'STALE') {
+      conditions.push(Prisma.sql`NOT ${isCurrentSql}`);
+    }
 
-    const total = filtered.length;
-    const skip = (query.page - 1) * query.limit;
-    const items = filtered.slice(skip, skip + query.limit);
+    const whereSql = Prisma.join(conditions, ' AND ');
+    const orderBySql =
+      query.sortBy === 'deadline'
+        ? Prisma.sql`o."applicationDeadline" ASC NULLS LAST, om."overallScore" DESC, om."computedAt" DESC, om."id" ASC`
+        : query.sortBy === 'computedAt'
+          ? Prisma.sql`om."computedAt" DESC, om."overallScore" DESC, om."id" ASC`
+          : Prisma.sql`om."overallScore" DESC, om."computedAt" DESC, om."id" ASC`;
+
+    const [countRows, idRows] = await Promise.all([
+      db.$queryRaw<Array<{ total: number | bigint }>>`
+        /* match:list_count */
+        SELECT COUNT(*)::int AS "total"
+        FROM "OpportunityMatch" om
+        INNER JOIN "Opportunity" o ON o."id" = om."opportunityId"
+        WHERE ${whereSql}
+      `,
+      db.$queryRaw<Array<{ id: string }>>`
+        /* match:list_ids */
+        SELECT om."id"
+        FROM "OpportunityMatch" om
+        INNER JOIN "Opportunity" o ON o."id" = om."opportunityId"
+        WHERE ${whereSql}
+        ORDER BY ${orderBySql}
+        LIMIT ${query.limit}
+        OFFSET ${skip}
+      `,
+    ]);
+
+    const total = Number(countRows[0]?.total ?? 0);
+    const orderedIds = idRows.map((row) => row.id);
+    const rows =
+      orderedIds.length > 0
+        ? await db.opportunityMatch.findMany({
+            where: { id: { in: orderedIds } },
+            include: MATCH_INCLUDE,
+          })
+        : [];
+    const rowById = new Map(rows.map((row) => [row.id, row]));
+    const items = orderedIds
+      .map((id) => rowById.get(id))
+      .filter((row): row is PersistedMatchWithOpportunity => row !== undefined)
+      .map((row) => toOpportunityMatchDto(row, currentProfileDigest, activeModelId, now));
 
     return {
       profileId: profile.id,
@@ -817,7 +792,6 @@ export async function listUserMatches(
     };
   }
 
-  const skip = (query.page - 1) * query.limit;
   const [rows, total] = await Promise.all([
     db.opportunityMatch.findMany({
       where,
@@ -1343,11 +1317,234 @@ export async function recomputeDueMatchesForUser(
   };
 }
 
+export interface UserMatchingStatusDto {
+  hasProfile: boolean;
+  profileId: string | null;
+  currentProfileDigest: string | null;
+  matchCounts: {
+    total: number;
+    current: number;
+    stale: number;
+    eligible: number;
+    eligibilityUnknown: number;
+    ineligible: number;
+  };
+  upcomingOpenDeadlinesCount: number;
+  dueWithin14DaysCount: number;
+  queue: {
+    pendingFanoutCount: number;
+    queuedJobsCount: number;
+    runningJobsCount: number;
+    failedJobsCount: number;
+  };
+  workerActivity: {
+    status: 'ACTIVE' | 'BACKLOG_QUEUED' | 'ATTENTION_REQUIRED' | 'IDLE';
+    note: string;
+  };
+  lastComputedAt: Date | null;
+}
+
+export async function getUserMatchingStatus(
+  userId: string,
+  db: PrismaClient = prisma,
+  serviceOptions: MatchServiceOptions = {},
+): Promise<UserMatchingStatusDto> {
+  const ownerId = assertUserId(userId);
+  const now = (serviceOptions.now ?? (() => new Date()))();
+  const activeModelId = resolveConfiguredModelId(serviceOptions.model);
+  const dueSoonCutoff = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000);
+
+  const [profile, upcomingOpenDeadlinesCount, dueWithin14DaysCount] = await Promise.all([
+    db.profile.findUnique({
+      where: { userId: ownerId },
+      include: PROFILE_INCLUDE,
+    }),
+    db.opportunity.count({
+      where: {
+        status: 'OPEN',
+        applicationDeadline: { gt: now },
+      },
+    }),
+    db.opportunity.count({
+      where: {
+        status: 'OPEN',
+        applicationDeadline: { gt: now, lte: dueSoonCutoff },
+      },
+    }),
+  ]);
+
+  if (!profile) {
+    return {
+      hasProfile: false,
+      profileId: null,
+      currentProfileDigest: null,
+      matchCounts: {
+        total: 0,
+        current: 0,
+        stale: 0,
+        eligible: 0,
+        eligibilityUnknown: 0,
+        ineligible: 0,
+      },
+      upcomingOpenDeadlinesCount,
+      dueWithin14DaysCount,
+      queue: {
+        pendingFanoutCount: 0,
+        queuedJobsCount: 0,
+        runningJobsCount: 0,
+        failedJobsCount: 0,
+      },
+      workerActivity: {
+        status: 'IDLE',
+        note: 'No CV profile exists yet. Upload a CV to begin generating match evaluations.',
+      },
+      lastComputedAt: null,
+    };
+  }
+
+  const currentProfileDigest = computeProfileContentDigest(profile);
+  const isCurrentSql = buildMatchFreshnessIsCurrentSql({
+    currentProfileDigest,
+    activeModelId,
+    now,
+  });
+
+  const [matchAggRows, queueAggRows] = await Promise.all([
+    db.$queryRaw<
+      Array<{
+        total: number | bigint;
+        current: number | bigint;
+        eligible: number | bigint;
+        eligibilityUnknown: number | bigint;
+        ineligible: number | bigint;
+        lastComputedAt: Date | null;
+      }>
+    >`
+      /* match:status_agg */
+      SELECT
+        COUNT(*)::int AS "total",
+        COUNT(*) FILTER (WHERE ${isCurrentSql})::int AS "current",
+        COUNT(*) FILTER (WHERE om."eligibilityStatus" = 'ELIGIBLE'::"MatchEligibilityStatus")::int AS "eligible",
+        COUNT(*) FILTER (WHERE om."eligibilityStatus" = 'ELIGIBILITY_UNKNOWN'::"MatchEligibilityStatus")::int AS "eligibilityUnknown",
+        COUNT(*) FILTER (WHERE om."eligibilityStatus" = 'INELIGIBLE'::"MatchEligibilityStatus")::int AS "ineligible",
+        MAX(om."computedAt") AS "lastComputedAt"
+      FROM "OpportunityMatch" om
+      INNER JOIN "Opportunity" o ON o."id" = om."opportunityId"
+      WHERE om."profileId" = ${profile.id}
+    `,
+    db.$queryRaw<
+      Array<{
+        pendingFanoutCount: number | bigint;
+        queuedJobsCount: number | bigint;
+        runningJobsCount: number | bigint;
+        failedJobsCount: number | bigint;
+      }>
+    >`
+      /* match:queue_agg */
+      SELECT
+        (
+          SELECT COUNT(*)::int
+          FROM "MatchFanoutRequest" f
+          WHERE f."status" IN ('PENDING'::"MatchFanoutStatus", 'PROCESSING'::"MatchFanoutStatus")
+            AND (
+              f."targetType" = 'OPPORTUNITY'::"MatchFanoutTargetType"
+              OR f."profileId" = ${profile.id}
+            )
+        ) AS "pendingFanoutCount",
+        (
+          SELECT COUNT(*)::int
+          FROM "MatchRecalculationJob" j
+          WHERE j."profileId" = ${profile.id}
+            AND j."status" = 'QUEUED'::"MatchRecalculationJobStatus"
+        ) AS "queuedJobsCount",
+        (
+          SELECT COUNT(*)::int
+          FROM "MatchRecalculationJob" j
+          WHERE j."profileId" = ${profile.id}
+            AND j."status" = 'RUNNING'::"MatchRecalculationJobStatus"
+        ) AS "runningJobsCount",
+        (
+          SELECT COUNT(*)::int
+          FROM "MatchRecalculationJob" j
+          WHERE j."profileId" = ${profile.id}
+            AND j."status" = 'FAILED'::"MatchRecalculationJobStatus"
+        ) AS "failedJobsCount"
+    `,
+  ]);
+
+  const matchRow = matchAggRows[0];
+  const queueRow = queueAggRows[0];
+
+  const total = Number(matchRow?.total ?? 0);
+  const current = Number(matchRow?.current ?? 0);
+  const stale = Math.max(0, total - current);
+  const eligible = Number(matchRow?.eligible ?? 0);
+  const eligibilityUnknown = Number(matchRow?.eligibilityUnknown ?? 0);
+  const ineligible = Number(matchRow?.ineligible ?? 0);
+  const lastComputedAt = matchRow?.lastComputedAt
+    ? new Date(matchRow.lastComputedAt)
+    : null;
+
+  const pendingFanoutCount = Number(queueRow?.pendingFanoutCount ?? 0);
+  const queuedJobsCount = Number(queueRow?.queuedJobsCount ?? 0);
+  const runningJobsCount = Number(queueRow?.runningJobsCount ?? 0);
+  const failedJobsCount = Number(queueRow?.failedJobsCount ?? 0);
+
+  let workerActivity: UserMatchingStatusDto['workerActivity'];
+  if (runningJobsCount > 0) {
+    workerActivity = {
+      status: 'ACTIVE',
+      note: 'Background worker has active match recalculation jobs currently running for your profile.',
+    };
+  } else if (queuedJobsCount > 0 || pendingFanoutCount > 0) {
+    workerActivity = {
+      status: 'BACKLOG_QUEUED',
+      note: 'Recalculation work is queued in PostgreSQL. Active processing requires a running matching worker process, which cannot be directly observed from queue rows alone.',
+    };
+  } else if (failedJobsCount > 0) {
+    workerActivity = {
+      status: 'ATTENTION_REQUIRED',
+      note: 'No queued or running jobs remain, but one or more background recalculation jobs failed. Manual recompute remains available.',
+    };
+  } else {
+    workerActivity = {
+      status: 'IDLE',
+      note: 'No queued or running background recalculation jobs for your profile. Queue counts do not directly indicate whether a standalone worker process is running.',
+    };
+  }
+
+  return {
+    hasProfile: true,
+    profileId: profile.id,
+    currentProfileDigest,
+    matchCounts: {
+      total,
+      current,
+      stale,
+      eligible,
+      eligibilityUnknown,
+      ineligible,
+    },
+    upcomingOpenDeadlinesCount,
+    dueWithin14DaysCount,
+    queue: {
+      pendingFanoutCount,
+      queuedJobsCount,
+      runningJobsCount,
+      failedJobsCount,
+    },
+    workerActivity,
+    lastComputedAt,
+  };
+}
+
 export function createMatchService(
   db: PrismaClient = prisma,
   defaultOptions: MatchServiceOptions = {},
 ) {
   return {
+    getUserMatchingStatus: (userId: string) =>
+      getUserMatchingStatus(userId, db, defaultOptions),
     listUserMatches: (userId: string, query?: Partial<ListMatchesQuery> | unknown) =>
       listUserMatches(userId, query, db, defaultOptions),
     getUserMatchForOpportunity: (userId: string, opportunityId: string) =>

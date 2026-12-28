@@ -76,6 +76,7 @@ export function createMatchRouter(options: CreateMatchRouterOptions = {}): Route
   router.use(requireAuthMiddleware);
 
   router.get('/', validateQuery(listMatchesQuerySchema), controller.listMatches);
+  router.get('/status', controller.getStatus);
 
   router.post(
     '/recompute',

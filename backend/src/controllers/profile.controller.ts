@@ -1,13 +1,17 @@
 import type { Request, Response } from 'express';
 import { BadRequestError, UnauthorizedError } from '../utils/appError.js';
 import * as defaultProfileService from '../services/profile.service.js';
-import type { UpdateProfileInput } from '../validators/profile.validator.js';
+import type {
+  UpdateProfileInput,
+  UpdateProfilePreferencesInput,
+} from '../validators/profile.validator.js';
 
 export interface ProfileServiceLike {
   processUploadedCv: typeof defaultProfileService.processUploadedCv;
   getCurrentProfile: typeof defaultProfileService.getCurrentProfile;
   updateCurrentProfile: typeof defaultProfileService.updateCurrentProfile;
   getCurrentProfileSkills: typeof defaultProfileService.getCurrentProfileSkills;
+  updateCurrentProfilePreferences: typeof defaultProfileService.updateCurrentProfilePreferences;
 }
 
 function getAuthenticatedUserId(req: Request): string {
@@ -62,6 +66,18 @@ export function createProfileController(
       res.status(200).json({
         success: true,
         data: { skills },
+      });
+    },
+
+    async updatePreferences(req: Request, res: Response): Promise<void> {
+      const userId = getAuthenticatedUserId(req);
+      const result = await profileService.updateCurrentProfilePreferences(
+        userId,
+        req.body as UpdateProfilePreferencesInput,
+      );
+      res.status(200).json({
+        success: true,
+        data: result,
       });
     },
   };

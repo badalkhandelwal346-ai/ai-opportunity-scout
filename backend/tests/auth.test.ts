@@ -12,6 +12,7 @@ import {
   getCurrentProfileSkills,
   processUploadedCv,
   updateCurrentProfile,
+  updateCurrentProfilePreferences,
 } from '../src/services/profile.service.js';
 import { signAuthToken } from '../src/utils/jwt.js';
 import { BCRYPT_COST_FACTOR, hashPassword, verifyPassword } from '../src/utils/password.js';
@@ -88,6 +89,8 @@ function createAuthTestApp(options: {
     getCurrentProfile: (userId) => getCurrentProfile(userId, db),
     updateCurrentProfile: (userId, input) => updateCurrentProfile(userId, input, db),
     getCurrentProfileSkills: (userId) => getCurrentProfileSkills(userId, db),
+    updateCurrentProfilePreferences: (userId, input) =>
+      updateCurrentProfilePreferences(userId, input, db),
   };
 
   const expiresIn = options.jwtExpiresIn ?? '24h';

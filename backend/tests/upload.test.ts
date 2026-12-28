@@ -17,6 +17,7 @@ function createUploadTestApp(overrides: Partial<ProfileServiceLike> = {}) {
     getCurrentProfile: vi.fn(),
     updateCurrentProfile: vi.fn(),
     getCurrentProfileSkills: vi.fn(),
+    updateCurrentProfilePreferences: vi.fn(),
     ...overrides,
   };
 

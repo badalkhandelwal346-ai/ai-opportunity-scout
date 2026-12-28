@@ -37,6 +37,16 @@ export const OPPORTUNITY_STATUS_VALUES = [
   'UNKNOWN',
 ] as const;
 
+export const OPPORTUNITY_SORT_BY_VALUES = ['publishedAt', 'deadline'] as const;
+
+const emptyStringToUndefined = (val: unknown): unknown => {
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    return trimmed.length === 0 ? undefined : trimmed;
+  }
+  return val;
+};
+
 const FORBIDDEN_CONFIG_KEY_PATTERN =
   /(secret|apikey|api_key|token|password|passwd|credential|authorization|cookie|privatekey|private_key)/i;
 
@@ -208,6 +218,36 @@ export const listOpportunitiesQuerySchema = z
     limit: z.coerce.number().int().min(1).max(100).default(20),
   })
   .strict();
+
+export const opportunityIdParamSchema = z
+  .object({
+    opportunityId: z
+      .string()
+      .trim()
+      .min(1, 'opportunityId is required')
+      .max(120, 'opportunityId is too long'),
+  })
+  .strict();
+
+export const discoverOpportunitiesQuerySchema = z
+  .object({
+    category: z.preprocess(emptyStringToUndefined, z.enum(OPPORTUNITY_CATEGORY_VALUES).optional()),
+    countryCode: z.preprocess(emptyStringToUndefined, countryCodeSchema.optional()),
+    workMode: z.preprocess(emptyStringToUndefined, z.enum(OPPORTUNITY_WORK_MODE_VALUES).optional()),
+    status: z.preprocess(emptyStringToUndefined, z.enum(OPPORTUNITY_STATUS_VALUES).optional()),
+    search: z.preprocess(emptyStringToUndefined, z.string().trim().min(1).max(120).optional()),
+    deadlineWithinDays: z.preprocess(
+      emptyStringToUndefined,
+      z.coerce.number().int().min(1).max(365).optional(),
+    ),
+    sortBy: z.enum(OPPORTUNITY_SORT_BY_VALUES).default('publishedAt'),
+    page: z.coerce.number().int().min(1).max(1000).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+  })
+  .strict();
+
+export type DiscoverOpportunitiesQuery = z.infer<typeof discoverOpportunitiesQuerySchema>;
+export type OpportunityIdParam = z.infer<typeof opportunityIdParamSchema>;
 
 const queryBooleanSchema = z.preprocess((value) => {
   if (typeof value === 'boolean') return value;

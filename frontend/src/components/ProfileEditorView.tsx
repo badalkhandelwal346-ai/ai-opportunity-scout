@@ -207,6 +207,12 @@ export function ProfileEditorView() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href="/preferences"
+            className="rounded-md border border-[#5B7C99] bg-[#E8EFF5] px-4 py-2 text-sm font-medium text-[#1B314B] hover:bg-[#DCE6EE]"
+          >
+            Matching Preferences
+          </Link>
           <button
             type="button"
             disabled={saving || !savedSnapshot}

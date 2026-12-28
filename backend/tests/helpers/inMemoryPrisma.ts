@@ -1,4 +1,11 @@
 import { Prisma, type PrismaClient } from '../../src/generated/prisma/client.js';
+import type {
+  MatchAiEvaluationStatus,
+  MatchEligibilityStatus,
+  OpportunityStatus,
+} from '../../src/generated/prisma/enums.js';
+import { assessMatchFreshness } from '../../src/matching/freshness.js';
+import { computeOpportunityContentDigest } from '../../src/utils/matchingDigests.js';
 import type { ExtractedProfileInput } from '../../src/validators/profile.validator.js';
 
 interface StoredUserRecord {
@@ -156,6 +163,7 @@ interface StoredOpportunityMatchRecord {
   scoringVersion: string;
   promptVersion: string | null;
   modelId: string | null;
+  aiEvaluationStatus?: string | null;
   profileDigest: string;
   opportunityDigest: string;
   computedAt: Date;
@@ -213,6 +221,21 @@ interface StoredOpportunitySkillRecord {
   name: string;
   normalizedName: string;
   createdAt: Date;
+}
+
+interface StoredMatchFanoutRequestRecord {
+  id: string;
+  targetType: 'PROFILE' | 'OPPORTUNITY';
+  profileId: string | null;
+  opportunityId: string | null;
+  status: string;
+}
+
+interface StoredMatchRecalculationJobRecord {
+  id: string;
+  profileId: string;
+  opportunityId: string;
+  status: string;
 }
 
 interface StoredOpportunitySourceRecord {
@@ -276,6 +299,10 @@ export function createInMemoryPrismaMock(): {
   getOpportunitySkills: () => StoredOpportunitySkillRecord[];
   getOpportunitySourceRecords: () => StoredOpportunitySourceRecord[];
   getOpportunityMatches: () => StoredOpportunityMatchRecord[];
+  getMatchFanoutRequests: () => StoredMatchFanoutRequestRecord[];
+  getMatchRecalculationJobs: () => StoredMatchRecalculationJobRecord[];
+  seedMatchFanoutRequest: (row: StoredMatchFanoutRequestRecord) => void;
+  seedMatchRecalculationJob: (row: StoredMatchRecalculationJobRecord) => void;
 } {
   let idSeq = 1;
   let lastRunCreatedAtMs = 0;
@@ -289,6 +316,8 @@ export function createInMemoryPrismaMock(): {
   const opportunitySourceRecords: StoredOpportunitySourceRecord[] = [];
   const profilePreferences: StoredProfilePreferenceRecord[] = [];
   const opportunityMatches: StoredOpportunityMatchRecord[] = [];
+  const matchFanoutRequests: StoredMatchFanoutRequestRecord[] = [];
+  const matchRecalculationJobs: StoredMatchRecalculationJobRecord[] = [];
 
   const makeP2002 = (fields: string) => {
     const err = new Error(`Unique constraint failed on the fields: (${fields})`) as Error & {
@@ -1224,8 +1253,14 @@ export function createInMemoryPrismaMock(): {
       typeof where.applicationDeadline === 'object' &&
       where.applicationDeadline !== null
     ) {
-      const dlFilter = where.applicationDeadline as { not?: null; lte?: Date };
+      const dlFilter = where.applicationDeadline as { not?: null; gt?: Date; lte?: Date };
       if (dlFilter.not === null && opp.applicationDeadline === null) return false;
+      if (
+        dlFilter.gt &&
+        (opp.applicationDeadline === null || opp.applicationDeadline <= dlFilter.gt)
+      ) {
+        return false;
+      }
       if (
         dlFilter.lte &&
         (opp.applicationDeadline === null || opp.applicationDeadline > dlFilter.lte)
@@ -1267,16 +1302,53 @@ export function createInMemoryPrismaMock(): {
 
     async findMany(args?: {
       where?: Record<string, unknown>;
+      orderBy?: Array<Record<string, unknown>> | Record<string, unknown>;
       skip?: number;
       take?: number;
     }) {
+      const orderList = Array.isArray(args?.orderBy)
+        ? args.orderBy
+        : args?.orderBy
+          ? [args.orderBy]
+          : [{ publishedAt: { sort: 'desc', nulls: 'last' } }, { firstDiscoveredAt: 'desc' }];
+
+      const compareNullsAware = (
+        av: Date | string | null,
+        bv: Date | string | null,
+        spec: unknown,
+      ): number => {
+        const dir =
+          typeof spec === 'string'
+            ? spec
+            : ((spec as { sort?: 'asc' | 'desc' } | undefined)?.sort ?? 'asc');
+        const nulls =
+          typeof spec === 'object' && spec !== null
+            ? (spec as { nulls?: 'first' | 'last' }).nulls
+            : undefined;
+        if (av === null && bv === null) return 0;
+        if (av === null) return nulls === 'first' ? -1 : 1;
+        if (bv === null) return nulls === 'first' ? 1 : -1;
+        const cmp =
+          av instanceof Date && bv instanceof Date
+            ? av.getTime() - bv.getTime()
+            : String(av).localeCompare(String(bv));
+        return dir === 'desc' ? -cmp : cmp;
+      };
+
       const filtered = opportunities
         .filter((o) => matchesOpportunityWhere(o, args?.where))
         .sort((a, b) => {
-          const aPub = a.publishedAt?.getTime() ?? 0;
-          const bPub = b.publishedAt?.getTime() ?? 0;
-          if (bPub !== aPub) return bPub - aPub;
-          return b.firstDiscoveredAt.getTime() - a.firstDiscoveredAt.getTime();
+          for (const entry of orderList) {
+            for (const [key, spec] of Object.entries(entry)) {
+              const cmp = compareNullsAware(
+                (a[key as keyof StoredOpportunityRecord] as Date | string | null) ?? null,
+                (b[key as keyof StoredOpportunityRecord] as Date | string | null) ?? null,
+                spec,
+              );
+              if (cmp !== 0) return cmp;
+            }
+          }
+          return a.id.localeCompare(b.id);
         });
       const skip = args?.skip ?? 0;
       const take = args?.take ?? filtered.length;
@@ -1689,6 +1761,7 @@ export function createInMemoryPrismaMock(): {
         scoringVersion: String(args.data.scoringVersion),
         promptVersion: (args.data.promptVersion as string | null) ?? null,
         modelId: (args.data.modelId as string | null) ?? null,
+        aiEvaluationStatus: (args.data.aiEvaluationStatus as string | null) ?? null,
         profileDigest: String(args.data.profileDigest),
         opportunityDigest: String(args.data.opportunityDigest),
         computedAt: (args.data.computedAt as Date) ?? now,
@@ -1732,6 +1805,7 @@ export function createInMemoryPrismaMock(): {
         'scoringVersion',
         'promptVersion',
         'modelId',
+        'aiEvaluationStatus',
         'profileDigest',
         'opportunityDigest',
         'computedAt',
@@ -1796,6 +1870,313 @@ export function createInMemoryPrismaMock(): {
     },
   };
 
+  const flattenSqlCall = (
+    firstArg: unknown,
+    restArgs: readonly unknown[],
+  ): { strings: string[]; values: unknown[] } | null => {
+    const appendSqlNode = (
+      strings: readonly string[],
+      values: readonly unknown[],
+      outStrings: string[],
+      outValues: unknown[],
+    ) => {
+      for (let i = 0; i < strings.length; i += 1) {
+        outStrings[outStrings.length - 1] += strings[i] ?? '';
+        if (i < values.length) {
+          const v = values[i];
+          if (
+            v &&
+            typeof v === 'object' &&
+            'strings' in v &&
+            'values' in v &&
+            Array.isArray((v as { strings: unknown }).strings) &&
+            Array.isArray((v as { values: unknown }).values)
+          ) {
+            const nested = v as { strings: readonly string[]; values: readonly unknown[] };
+            appendSqlNode(nested.strings, nested.values, outStrings, outValues);
+          } else {
+            outValues.push(v);
+            outStrings.push('');
+          }
+        }
+      }
+    };
+
+    const outStrings = [''];
+    const outValues: unknown[] = [];
+    if (Array.isArray(firstArg)) {
+      appendSqlNode(firstArg as readonly string[], restArgs, outStrings, outValues);
+      return { strings: outStrings, values: outValues };
+    }
+    if (
+      firstArg &&
+      typeof firstArg === 'object' &&
+      'strings' in firstArg &&
+      'values' in firstArg &&
+      Array.isArray((firstArg as { strings: unknown }).strings) &&
+      Array.isArray((firstArg as { values: unknown }).values)
+    ) {
+      const node = firstArg as { strings: readonly string[]; values: readonly unknown[] };
+      appendSqlNode(node.strings, node.values, outStrings, outValues);
+      return { strings: outStrings, values: outValues };
+    }
+    return null;
+  };
+
+  const evaluateMatchSqlQuery = (
+    queryArg: unknown,
+    restArgs: readonly unknown[] = [],
+  ): unknown[] | null => {
+    const sqlObj = flattenSqlCall(queryArg, restArgs);
+    if (!sqlObj) {
+      return null;
+    }
+
+    const fullText = sqlObj.strings.join(' ? ');
+    const { strings, values } = sqlObj;
+
+    const parseFreshnessAndFilters = () => {
+      let profileId: string | undefined;
+      let eligibilityStatus: string | undefined;
+      let confidence: string | undefined;
+      let minScore: number | undefined;
+      let category: string | undefined;
+      let workMode: string | undefined;
+      let countryCode: string | undefined;
+      let deadlineGt: Date | undefined;
+      let deadlineLte: Date | undefined;
+      let searchTerm: string | undefined;
+      let currentProfileDigest = '';
+      let nowDate = new Date();
+      let activeModelIsNull = true;
+      let activeModelId: string | null = null;
+      let freshnessFilter: 'CURRENT' | 'STALE' | undefined;
+      let limit = 20;
+      let offset = 0;
+
+      let accSql = '';
+      for (let i = 0; i < values.length; i += 1) {
+        accSql += strings[i] ?? '';
+        const trimmedAcc = accSql.trimEnd();
+        const val = values[i];
+        if (trimmedAcc.endsWith('om."profileId" =')) {
+          profileId = String(val);
+        } else if (trimmedAcc.endsWith('om."eligibilityStatus" =')) {
+          eligibilityStatus = String(val);
+        } else if (trimmedAcc.endsWith('om."confidence" =')) {
+          confidence = String(val);
+        } else if (trimmedAcc.endsWith('om."overallScore" >=')) {
+          minScore = Number(val);
+        } else if (trimmedAcc.endsWith('o."category" =')) {
+          category = String(val);
+        } else if (trimmedAcc.endsWith('o."workMode" =')) {
+          workMode = String(val);
+        } else if (trimmedAcc.endsWith('o."countryCode" =')) {
+          countryCode = String(val);
+        } else if (
+          trimmedAcc.endsWith('o."applicationDeadline" >') &&
+          !trimmedAcc.includes('om."profileDigest" =')
+        ) {
+          deadlineGt = val as Date;
+        } else if (trimmedAcc.endsWith('o."applicationDeadline" <=')) {
+          deadlineLte = val as Date;
+        } else if (trimmedAcc.endsWith('ILIKE')) {
+          const rawLike = String(val);
+          searchTerm = rawLike
+            .slice(1, -1)
+            .replace(/\\\\/g, '\\')
+            .replace(/\\%/g, '%')
+            .replace(/\\_/g, '_')
+            .toLowerCase();
+        } else if (trimmedAcc.endsWith('om."profileDigest" =')) {
+          currentProfileDigest = String(val);
+          if (/\bNOT\s*\(\s*om\."profileDigest"\s*=$/.test(trimmedAcc)) {
+            freshnessFilter = 'STALE';
+          } else if (fullText.includes('/* match:list_')) {
+            freshnessFilter = 'CURRENT';
+          }
+        } else if (trimmedAcc.endsWith('o."applicationDeadline" >')) {
+          nowDate = val as Date;
+        } else if (trimmedAcc.endsWith('AND (')) {
+          activeModelIsNull = Boolean(val);
+        } else if (trimmedAcc.endsWith('om."modelId" =')) {
+          activeModelId = activeModelIsNull || val === null ? null : String(val);
+        } else if (/\bLIMIT$/.test(trimmedAcc)) {
+          limit = Number(val);
+        } else if (/\bOFFSET$/.test(trimmedAcc)) {
+          offset = Number(val);
+        }
+      }
+
+      const matching = opportunityMatches.filter((om) => {
+        if (profileId !== undefined && om.profileId !== profileId) return false;
+        if (eligibilityStatus !== undefined && om.eligibilityStatus !== eligibilityStatus) return false;
+        if (confidence !== undefined && om.confidence !== confidence) return false;
+        if (minScore !== undefined && om.overallScore < minScore) return false;
+        const opp = opportunities.find((o) => o.id === om.opportunityId);
+        if (!opp) return false;
+        if (category !== undefined && opp.category !== category) return false;
+        if (workMode !== undefined && opp.workMode !== workMode) return false;
+        if (countryCode !== undefined && opp.countryCode !== countryCode) return false;
+        if (
+          deadlineGt &&
+          (opp.applicationDeadline === null || opp.applicationDeadline <= deadlineGt)
+        ) {
+          return false;
+        }
+        if (
+          deadlineLte &&
+          (opp.applicationDeadline === null || opp.applicationDeadline > deadlineLte)
+        ) {
+          return false;
+        }
+        if (searchTerm !== undefined) {
+          const haystack = `${opp.title}\n${opp.organization ?? ''}`.toLowerCase();
+          if (!haystack.includes(searchTerm)) return false;
+        }
+        if (freshnessFilter !== undefined) {
+          const oppDigest = opp.contentDigest ?? computeOpportunityContentDigest(hydrateOpportunity(opp));
+          const assessment = assessMatchFreshness({
+            stored: {
+              ...om,
+              eligibilityStatus: om.eligibilityStatus as MatchEligibilityStatus,
+              aiEvaluationStatus:
+                (om.aiEvaluationStatus as MatchAiEvaluationStatus | null | undefined) ?? null,
+            },
+            currentProfileDigest,
+            currentOpportunityDigest: oppDigest,
+            opportunity: {
+              status: opp.status as OpportunityStatus,
+              applicationDeadline: opp.applicationDeadline,
+            },
+            activeModelId,
+            now: nowDate,
+          });
+          if (assessment.freshnessStatus !== freshnessFilter) return false;
+        }
+        return true;
+      });
+
+      return { matching, currentProfileDigest, nowDate, activeModelId, limit, offset };
+    };
+
+    if (fullText.includes('/* match:list_count */')) {
+      const { matching } = parseFreshnessAndFilters();
+      return [{ total: matching.length }];
+    }
+
+    if (fullText.includes('/* match:list_ids */')) {
+      const { matching, limit, offset } = parseFreshnessAndFilters();
+      const sorted = [...matching].sort((a, b) => {
+        if (fullText.includes('o."applicationDeadline" ASC NULLS LAST')) {
+          const oppA = opportunities.find((o) => o.id === a.opportunityId);
+          const oppB = opportunities.find((o) => o.id === b.opportunityId);
+          const dlA = oppA?.applicationDeadline?.getTime() ?? null;
+          const dlB = oppB?.applicationDeadline?.getTime() ?? null;
+          if (dlA === null && dlB !== null) return 1;
+          if (dlA !== null && dlB === null) return -1;
+          if (dlA !== null && dlB !== null && dlA !== dlB) return dlA - dlB;
+        }
+        if (fullText.includes('ORDER BY om."computedAt" DESC')) {
+          if (b.computedAt.getTime() !== a.computedAt.getTime()) {
+            return b.computedAt.getTime() - a.computedAt.getTime();
+          }
+          if (b.overallScore !== a.overallScore) return b.overallScore - a.overallScore;
+          return a.id.localeCompare(b.id);
+        }
+        if (b.overallScore !== a.overallScore) return b.overallScore - a.overallScore;
+        if (b.computedAt.getTime() !== a.computedAt.getTime()) {
+          return b.computedAt.getTime() - a.computedAt.getTime();
+        }
+        return a.id.localeCompare(b.id);
+      });
+      return sorted.slice(offset, offset + limit).map((row) => ({ id: row.id }));
+    }
+
+    if (fullText.includes('/* match:status_agg */')) {
+      const { matching, currentProfileDigest, nowDate, activeModelId } =
+        parseFreshnessAndFilters();
+      let current = 0;
+      let eligible = 0;
+      let eligibilityUnknown = 0;
+      let ineligible = 0;
+      let lastComputedAt: Date | null = null;
+
+      for (const om of matching) {
+        if (om.eligibilityStatus === 'ELIGIBLE') eligible += 1;
+        else if (om.eligibilityStatus === 'ELIGIBILITY_UNKNOWN') eligibilityUnknown += 1;
+        else if (om.eligibilityStatus === 'INELIGIBLE') ineligible += 1;
+
+        if (!lastComputedAt || om.computedAt.getTime() > lastComputedAt.getTime()) {
+          lastComputedAt = om.computedAt;
+        }
+
+        const opp = opportunities.find((o) => o.id === om.opportunityId);
+        if (!opp) continue;
+        const oppDigest = opp.contentDigest ?? computeOpportunityContentDigest(hydrateOpportunity(opp));
+        const assessment = assessMatchFreshness({
+          stored: {
+            ...om,
+            eligibilityStatus: om.eligibilityStatus as MatchEligibilityStatus,
+            aiEvaluationStatus:
+              (om.aiEvaluationStatus as MatchAiEvaluationStatus | null | undefined) ?? null,
+          },
+          currentProfileDigest,
+          currentOpportunityDigest: oppDigest,
+          opportunity: {
+            status: opp.status as OpportunityStatus,
+            applicationDeadline: opp.applicationDeadline,
+          },
+          activeModelId,
+          now: nowDate,
+        });
+        if (assessment.freshnessStatus === 'CURRENT') {
+          current += 1;
+        }
+      }
+
+      return [
+        {
+          total: matching.length,
+          current,
+          eligible,
+          eligibilityUnknown,
+          ineligible,
+          lastComputedAt,
+        },
+      ];
+    }
+
+    if (fullText.includes('/* match:queue_agg */')) {
+      const profileId = String(values[0] ?? '');
+      const pendingFanoutCount = matchFanoutRequests.filter(
+        (f) =>
+          (f.status === 'PENDING' || f.status === 'PROCESSING') &&
+          (f.targetType === 'OPPORTUNITY' || f.profileId === profileId),
+      ).length;
+      const queuedJobsCount = matchRecalculationJobs.filter(
+        (j) => j.profileId === profileId && j.status === 'QUEUED',
+      ).length;
+      const runningJobsCount = matchRecalculationJobs.filter(
+        (j) => j.profileId === profileId && j.status === 'RUNNING',
+      ).length;
+      const failedJobsCount = matchRecalculationJobs.filter(
+        (j) => j.profileId === profileId && j.status === 'FAILED',
+      ).length;
+
+      return [
+        {
+          pendingFanoutCount,
+          queuedJobsCount,
+          runningJobsCount,
+          failedJobsCount,
+        },
+      ];
+    }
+
+    return null;
+  };
+
   const txScopedDelegates = {
     user: userDelegate,
     profile: profileDelegate,
@@ -1808,8 +2189,12 @@ export function createInMemoryPrismaMock(): {
     async $executeRaw(): Promise<number> {
       return 0;
     },
-    async $queryRaw<R = unknown>(): Promise<R[]> {
-      return [];
+    async $queryRaw<R = unknown>(
+      queryArg?: unknown,
+      ...restArgs: unknown[]
+    ): Promise<R[]> {
+      const evaluated = evaluateMatchSqlQuery(queryArg, restArgs);
+      return (evaluated ?? []) as R[];
     },
   };
 
@@ -1830,6 +2215,8 @@ export function createInMemoryPrismaMock(): {
         const oppSrSnapshot = structuredClone(opportunitySourceRecords);
         const prefSnapshot = structuredClone(profilePreferences);
         const matchSnapshot = structuredClone(opportunityMatches);
+        const fanoutSnapshot = structuredClone(matchFanoutRequests);
+        const jobSnapshot = structuredClone(matchRecalculationJobs);
         try {
           return await fn(txScopedDelegates);
         } catch (error) {
@@ -1851,6 +2238,10 @@ export function createInMemoryPrismaMock(): {
           profilePreferences.push(...prefSnapshot);
           opportunityMatches.length = 0;
           opportunityMatches.push(...matchSnapshot);
+          matchFanoutRequests.length = 0;
+          matchFanoutRequests.push(...fanoutSnapshot);
+          matchRecalculationJobs.length = 0;
+          matchRecalculationJobs.push(...jobSnapshot);
           throw error;
         }
       };
@@ -1871,5 +2262,13 @@ export function createInMemoryPrismaMock(): {
     getOpportunitySkills: () => opportunitySkills.map((s) => structuredClone(s)),
     getOpportunitySourceRecords: () => opportunitySourceRecords.map((sr) => structuredClone(sr)),
     getOpportunityMatches: () => opportunityMatches.map((m) => structuredClone(m)),
+    getMatchFanoutRequests: () => matchFanoutRequests.map((f) => structuredClone(f)),
+    getMatchRecalculationJobs: () => matchRecalculationJobs.map((j) => structuredClone(j)),
+    seedMatchFanoutRequest: (row: StoredMatchFanoutRequestRecord) => {
+      matchFanoutRequests.push(structuredClone(row));
+    },
+    seedMatchRecalculationJob: (row: StoredMatchRecalculationJobRecord) => {
+      matchRecalculationJobs.push(structuredClone(row));
+    },
   };
 }

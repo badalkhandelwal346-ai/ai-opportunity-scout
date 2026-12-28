@@ -21,7 +21,7 @@ export const MATCH_FRESHNESS_STATUS_VALUES = ['CURRENT', 'STALE'] as const;
 
 export const AI_FAILURE_MODE_VALUES = ['resilient', 'strict'] as const;
 
-export const MATCH_SORT_BY_VALUES = ['score', 'computedAt'] as const;
+export const MATCH_SORT_BY_VALUES = ['score', 'computedAt', 'deadline'] as const;
 
 const emptyStringToUndefined = (val: unknown): unknown => {
   if (typeof val === 'string') {
@@ -51,6 +51,10 @@ export const listMatchesQuerySchema = z
     workMode: z.enum(OPPORTUNITY_WORK_MODE_VALUES).optional(),
     countryCode: z.preprocess(emptyStringToUndefined, countryCodeSchema.optional()),
     search: z.preprocess(emptyStringToUndefined, z.string().trim().min(1).max(120).optional()),
+    deadlineWithinDays: z.preprocess(
+      emptyStringToUndefined,
+      z.coerce.number().int().min(1).max(365).optional(),
+    ),
     sortBy: z.enum(MATCH_SORT_BY_VALUES).default('score'),
     page: z.coerce.number().int().min(1).max(1000).default(1),
     limit: z.coerce.number().int().min(1).max(100).default(20),

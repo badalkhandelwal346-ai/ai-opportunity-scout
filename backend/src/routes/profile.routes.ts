@@ -9,7 +9,10 @@ import { createRequireAuth } from '../middleware/auth.middleware.js';
 import { uploadCvMiddleware } from '../middleware/upload.middleware.js';
 import { validateBody } from '../middleware/validate.middleware.js';
 import { createProfileService } from '../services/profile.service.js';
-import { updateProfileSchema } from '../validators/profile.validator.js';
+import {
+  updateProfilePreferencesSchema,
+  updateProfileSchema,
+} from '../validators/profile.validator.js';
 
 export interface CreateProfileRouterOptions {
   db?: PrismaClient;
@@ -17,6 +20,25 @@ export interface CreateProfileRouterOptions {
   jwtSecret?: string;
   cookieName?: string;
   cvUploadRateLimiter?: RequestHandler;
+  preferencesRateLimiter?: RequestHandler;
+}
+
+export function createProfilePreferencesRateLimiter(maxRequests = 60): RequestHandler {
+  return rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: maxRequests,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    handler: (_req, res) => {
+      res.status(429).json({
+        success: false,
+        error: {
+          code: 'TOO_MANY_REQUESTS',
+          message: 'Too many preference update requests. Please try again later.',
+        },
+      });
+    },
+  });
 }
 
 export function createCvUploadRateLimiter(maxRequests = 15): RequestHandler {
@@ -49,12 +71,20 @@ export function createProfileRouter(
     cookieName: options.cookieName,
   });
   const cvUploadLimiter = options.cvUploadRateLimiter ?? createCvUploadRateLimiter();
+  const preferencesLimiter =
+    options.preferencesRateLimiter ?? createProfilePreferencesRateLimiter();
 
   router.use(requireAuthMiddleware);
 
   router.post('/cv', cvUploadLimiter, uploadCvMiddleware, controller.uploadCv);
   router.get('/', controller.getProfile);
   router.patch('/', validateBody(updateProfileSchema), controller.updateProfile);
+  router.patch(
+    '/preferences',
+    preferencesLimiter,
+    validateBody(updateProfilePreferencesSchema),
+    controller.updatePreferences,
+  );
   router.get('/skills', controller.getSkills);
 
   return router;

@@ -26,9 +26,11 @@ import { createRequestContextMiddleware } from './middleware/requestContext.midd
 import { createAuthRouter } from './routes/auth.routes.js';
 import { createIngestionAdminRouter } from './routes/ingestionAdmin.routes.js';
 import { createMatchRouter } from './routes/match.routes.js';
+import { createOpportunityRouter } from './routes/opportunity.routes.js';
 import { createProfileRouter } from './routes/profile.routes.js';
 import type { AuthServiceLike } from './services/auth.service.js';
 import type { MatchServiceLike } from './services/match.service.js';
+import type { OpportunityDiscoveryServiceLike } from './services/opportunity.service.js';
 import { serializeSafeError } from './utils/redaction.js';
 
 export interface CreateAppOptions {
@@ -44,6 +46,7 @@ export interface CreateAppOptions {
   ingestionRunService?: IngestionRunServiceLike;
   ingestionOrchestrator?: SourceIngestionOrchestrator;
   matchService?: MatchServiceLike;
+  opportunityService?: OpportunityDiscoveryServiceLike;
   jwtSecret?: string;
   jwtExpiresIn?: string;
   cookieName?: string;
@@ -51,6 +54,8 @@ export interface CreateAppOptions {
   registerRateLimiter?: RequestHandler;
   loginRateLimiter?: RequestHandler;
   cvUploadRateLimiter?: RequestHandler;
+  profilePreferencesRateLimiter?: RequestHandler;
+  opportunityReadRateLimiter?: RequestHandler;
   matchRecomputeRateLimiter?: RequestHandler;
   matchBatchRecomputeRateLimiter?: RequestHandler;
   adminRetryRateLimiter?: RequestHandler;
@@ -285,6 +290,17 @@ export function createApp(options: CreateAppOptions = {}): Express {
       jwtSecret: options.jwtSecret,
       cookieName: options.cookieName,
       cvUploadRateLimiter: options.cvUploadRateLimiter,
+      preferencesRateLimiter: options.profilePreferencesRateLimiter,
+    }),
+  );
+  app.use(
+    '/api/v1/opportunities',
+    createOpportunityRouter({
+      db: options.db,
+      opportunityService: options.opportunityService,
+      jwtSecret: options.jwtSecret,
+      cookieName: options.cookieName,
+      readRateLimiter: options.opportunityReadRateLimiter,
     }),
   );
   app.use(

@@ -295,12 +295,24 @@ export function CvUploadView() {
                   {extractedProfile.experiences.length === 1 ? 'entry' : 'entries'}.
                 </p>
               </div>
-              <div>
+              <div className="flex flex-wrap items-center gap-2">
                 <Link
-                  href="/profile"
+                  href="/dashboard"
                   className="inline-block rounded-md bg-[#1B314B] px-4 py-2 text-xs font-medium text-[#FAF8F4] hover:bg-[#122033]"
                 >
+                  Open Match Dashboard
+                </Link>
+                <Link
+                  href="/profile"
+                  className="inline-block rounded-md border border-[#B9D8BF] bg-white px-4 py-2 text-xs font-medium text-[#1B314B] hover:bg-[#F2EFE7]"
+                >
                   Review & Edit Profile
+                </Link>
+                <Link
+                  href="/preferences"
+                  className="inline-block rounded-md border border-[#B9D8BF] bg-white px-4 py-2 text-xs font-medium text-[#1B314B] hover:bg-[#F2EFE7]"
+                >
+                  Set Preferences
                 </Link>
               </div>
             </div>
