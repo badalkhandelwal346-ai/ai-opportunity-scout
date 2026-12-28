@@ -77,10 +77,10 @@ jobs:
       - name: Backend production build
         run: npm run build
 
-      - name: Production dependency vulnerability check (critical gate + advisory report)
+      - name: Dependency vulnerability check (fail on high or critical vulnerabilities)
         run: |
-          npm audit --omit=dev --audit-level=critical
-          npm audit --omit=dev || true
+          npm audit --audit-level=high
+          npm audit --omit=dev --audit-level=high
 
   frontend-ci:
     name: Frontend Typecheck, Lint, Unit Tests & Build
@@ -117,4 +117,4 @@ jobs:
         run: npm run build:webpack
 
       - name: Frontend production dependency audit
-        run: npm audit --omit=dev --audit-level=critical
+        run: npm audit --omit=dev --audit-level=high

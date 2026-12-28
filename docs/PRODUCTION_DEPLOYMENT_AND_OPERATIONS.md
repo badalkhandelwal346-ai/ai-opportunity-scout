@@ -231,9 +231,9 @@ When `INGESTION_WORKER_HEALTH_PORT` or `MATCHING_WORKER_HEALTH_PORT` is configur
 Verified security controls:
 - **Transport / Browser Security:** `helmet()` enabled, `x-powered-by` disabled on both Express API and Next.js (`poweredByHeader: false`), strict explicit origin CORS (`credentials: true`), CSRF Origin/Referer enforcement on cookie-authenticated unsafe methods (`POST`, `PUT`, `PATCH`, `DELETE`), strict security response headers (`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`) configured in [next.config.ts](file:///Users/badalkhandelwal/ai-opportunity-scout/frontend/next.config.ts).
 - **SSRF & Upload Hardening:** Outbound ingestion adapters enforce DNS-pinned private/loopback IPv4/IPv6 CIDR blocking and manual redirect verification; CV uploads restrict extension (`.pdf`), MIME (`application/pdf`), 5 MB max size, and `%PDF-` magic-byte header verification.
-- **Dependency Audit Baseline (`npm audit --omit=dev`):**
-  - **Frontend production dependencies:** `0` vulnerabilities (`next@^16.5.0`, `react@^19.3.1`). Full dev dependencies report transitive advisories in `vitest@3.2.4` / `jsdom@26.1.0` (test-only, not deployed).
-  - **Backend production dependencies:** Zero vulnerabilities in application HTTP/auth/PostgreSQL libraries; `npm --prefix backend audit --omit=dev` reports 4 transitive `high` advisories originating strictly from `prisma@^7.10.1` -> `@prisma/config`/`effect`/`mysql2` (mitigated because production targets PostgreSQL only via `@prisma/adapter-neon` and major `prisma@8` upgrades require dedicated migration verification before adoption).
+- **Dependency Audit Baseline (`npm audit`):**
+  - **Backend (`npm --prefix backend audit` and `npm --prefix backend audit --omit=dev`):** **`0` vulnerabilities** (`prisma@^7.10.1`, `@prisma/client@^7.10.1`, `@prisma/adapter-neon@^7.10.1`, with semver-compatible `3.x` `overrides` pinning `effect@^3.22.6` to resolve `GHSA-7589-6fvf-x4pw` and `mysql2@^3.27.0` to resolve `GHSA-f763-mv98-7rv9`).
+  - **Frontend production dependencies (`npm --prefix frontend audit --omit=dev`):** **`0` vulnerabilities** (`next@^16.5.0`, `react@^19.3.1`, `react-dom@^19.3.1`). Dev-only test tooling (`vitest@3.2.7`, `jsdom@26.1.0`) is never shipped to production runtime bundles and carries test-runner-only transitive advisories whose fixes require semver-major upgrades (`vitest@5.1.2` / `jsdom@31.3.0`).
 
 ---
 
