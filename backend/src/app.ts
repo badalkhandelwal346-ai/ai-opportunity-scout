@@ -6,6 +6,7 @@ import {
   defaultApiLogger,
   type StructuredLogger,
 } from './config/logger.js';
+import { defaultMetrics, type MetricsRecorder } from './config/metrics.js';
 import { prisma as defaultPrisma } from './config/prisma.js';
 import type { ShutdownCoordinator } from './config/shutdownCoordinator.js';
 import {
@@ -61,6 +62,7 @@ export interface CreateAppOptions {
   adminRetryRateLimiter?: RequestHandler;
   shutdownCoordinator?: ShutdownCoordinator;
   logger?: StructuredLogger;
+  metrics?: MetricsRecorder;
   readinessTimeoutMs?: number;
 }
 
@@ -89,6 +91,7 @@ function parseReadinessTimeoutMs(explicitTimeoutMs?: number): number {
 export function createApp(options: CreateAppOptions = {}): Express {
   const app = express();
   const logger = options.logger ?? defaultApiLogger;
+  const metrics = options.metrics ?? defaultMetrics;
   const readinessTimeoutMs = parseReadinessTimeoutMs(options.readinessTimeoutMs);
   const effectiveNodeEnv = options.nodeEnv ?? process.env.NODE_ENV ?? 'development';
   const isProduction = effectiveNodeEnv === 'production';
@@ -116,7 +119,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
   app.set('trust proxy', trustedProxyHops > 0 ? trustedProxyHops : false);
 
   app.disable('x-powered-by');
-  app.use(createRequestContextMiddleware({ logger }));
+  app.use(createRequestContextMiddleware({ logger, metrics }));
   app.use(helmet());
   app.use(
     cors({
@@ -245,6 +248,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
   // Readiness endpoint: verifies live PostgreSQL connectivity via a bounded SELECT 1 probe.
   app.get('/api/v1/ready', async (_req, res) => {
     const result = await runBoundedReadinessProbe();
+    metrics.recordReadinessCheck(result);
     if (result.ready) {
       res.status(200).json({
         success: true,

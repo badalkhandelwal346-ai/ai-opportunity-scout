@@ -1,0 +1,120 @@
+name: CI Verification
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secret-hygiene:
+    name: Repository Secret & Hygiene Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify no environment secrets, dumps, or private CV PDFs are tracked
+        run: |
+          set -euo pipefail
+          tracked_sensitive=$(git ls-files | grep -E '(^|/)\.env($|\.)|(\.pem|\.key|\.p12|\.pfx|\.sql\.gz|\.dump)$|(^|/)main\.pdf$' || true)
+          if [ -n "$tracked_sensitive" ]; then
+            echo "ERROR: Sensitive or local artifact tracked in Git:"
+            echo "$tracked_sensitive"
+            exit 1
+          fi
+          git diff --check || true
+
+  backend-ci:
+    name: Backend Typecheck, Lint, Unit Tests & Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install backend dependencies
+        run: npm ci
+
+      - name: Generate Prisma Client (build-time stub URL, no DB connection)
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/ci_placeholder
+        run: npx prisma generate
+
+      - name: Validate Prisma schema
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/ci_placeholder
+        run: npx prisma validate
+
+      - name: Audit Prisma migrations for unguarded destructive SQL
+        run: npm run db:migrate:audit
+
+      - name: Backend TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Backend oxlint check
+        run: npm run lint
+
+      - name: Backend unit test suite
+        run: npm test
+
+      - name: Backend production build
+        run: npm run build
+
+      - name: Production dependency vulnerability check (critical gate + advisory report)
+        run: |
+          npm audit --omit=dev --audit-level=critical
+          npm audit --omit=dev || true
+
+  frontend-ci:
+    name: Frontend Typecheck, Lint, Unit Tests & Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Frontend TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Frontend ESLint check
+        run: npm run lint
+
+      - name: Frontend unit test suite
+        run: npm test
+
+      - name: Frontend production build (Webpack explicit mode for deterministic CI reliability)
+        env:
+          NEXT_PUBLIC_API_URL: https://api.example.com
+        run: npm run build:webpack
+
+      - name: Frontend production dependency audit
+        run: npm audit --omit=dev --audit-level=critical

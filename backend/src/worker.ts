@@ -2,6 +2,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type AppEnv, getEnv } from './config/env.js';
 import { defaultWorkerLogger, type StructuredLogger } from './config/logger.js';
+import {
+  defaultMetrics,
+  emitMetricsSnapshot,
+  type MetricsRecorder,
+} from './config/metrics.js';
 import { prisma as defaultPrisma } from './config/prisma.js';
 import {
   createShutdownCoordinator,
@@ -10,6 +15,11 @@ import {
   ShutdownTimeoutError,
   type SignalTargetLike,
 } from './config/shutdownCoordinator.js';
+import {
+  startWorkerProbeServer,
+  type WorkerHealthSnapshot,
+  type WorkerProbeServer,
+} from './config/workerHealth.js';
 import type { PrismaClient } from './generated/prisma/client.js';
 import {
   createIngestionWorker,
@@ -28,6 +38,8 @@ export interface BootstrapIngestionWorkerDeps {
   onExit?: (exitCode: number) => void;
   onForceExit?: (exitCode: number) => void;
   createWorkerFn?: (deps: CreateIngestionWorkerDeps) => IngestionWorker;
+  healthPort?: number;
+  metrics?: MetricsRecorder;
   logger?: {
     info: (message: string, meta?: Record<string, unknown>) => void;
     warn: (message: string, meta?: Record<string, unknown>) => void;
@@ -43,6 +55,7 @@ export interface BootstrappedIngestionWorker {
   worker: IngestionWorker | null;
   shutdownCoordinator: ShutdownCoordinator;
   detachSignals: () => void;
+  probeServer?: WorkerProbeServer | null;
 }
 
 /**
@@ -55,8 +68,11 @@ export async function bootstrapIngestionWorker(
   const env = deps.env ?? getEnv();
   const db = deps.db ?? defaultPrisma;
   const logger = deps.logger ?? defaultWorkerLogger;
+  const metrics = deps.metrics ?? defaultMetrics;
 
   let worker: IngestionWorker | null = null;
+  let probeServer: WorkerProbeServer | null = null;
+  let metricsTimer: ReturnType<typeof setInterval> | null = null;
   let dbConnected = false;
   let dbDisconnectPromise: Promise<void> | null = null;
 
@@ -110,12 +126,19 @@ export async function bootstrapIngestionWorker(
     enableForceExitTimer: deps.enableForceExitTimer ?? true,
     logger,
     onStopAcceptingWork: async () => {
+      if (metricsTimer) {
+        clearInterval(metricsTimer);
+        metricsTimer = null;
+      }
       // Stop timer & abort active cycle without blocking indefinitely here; onDrain bounds waiting.
       if (worker) {
         void worker.stop({ timeoutMs: effectiveShutdownTimeoutMs }).catch(() => undefined);
       }
     },
     onDrain: async () => {
+      if (probeServer) {
+        await probeServer.close().catch(() => undefined);
+      }
       if (worker) {
         const stopRes = await worker.stop({ timeoutMs: effectiveShutdownTimeoutMs });
         if (stopRes.timedOut) {
@@ -124,6 +147,7 @@ export async function bootstrapIngestionWorker(
       }
     },
     onDisconnectDatabase: async () => {
+      emitMetricsSnapshot(logger, 'ingestion-worker', metrics);
       await ensureDatabaseDisconnected();
     },
     onExit: deps.onExit,
@@ -208,13 +232,61 @@ export async function bootstrapIngestionWorker(
     keepEventLoopAlive: true,
     signal: shutdownCoordinator.signal,
     shutdownCoordinator,
+    metrics,
     logger,
   });
+
+  const configuredHealthPort = deps.healthPort ?? env.INGESTION_WORKER_HEALTH_PORT;
+  if (configuredHealthPort !== undefined) {
+    const fallbackSnapshot = (): WorkerHealthSnapshot =>
+      worker?.getHealthSnapshot?.() ?? {
+        workerType: 'ingestion',
+        workerId: worker?.config.leaseOwnerId ?? 'ingestion-worker',
+        state: worker?.isCycleActive() ? 'PROCESSING' : 'HEALTHY_IDLE',
+        enabled: env.INGESTION_WORKER_ENABLED,
+        cycleActive: worker?.isCycleActive() ?? false,
+        consecutiveFailures: 0,
+        totalCycles: 0,
+        totalFailures: 0,
+        startedAt: null,
+        lastCycleStartedAt: null,
+        lastCycleCompletedAt: null,
+        lastSuccessAt: null,
+        lastDbCheckAt: null,
+        lastDbReachable: null,
+        lastErrorCode: null,
+      };
+    try {
+      probeServer = await startWorkerProbeServer({
+        port: configuredHealthPort,
+        timeoutMs: env.READY_CHECK_TIMEOUT_MS,
+        getSnapshot: fallbackSnapshot,
+        checkDatabase: () => db.$queryRaw`SELECT 1`,
+        logger,
+      });
+    } catch (error) {
+      await ensureDatabaseDisconnectedBounded();
+      detachSignals();
+      throw error;
+    }
+  }
+
+  if (env.METRICS_LOG_INTERVAL_MS > 0) {
+    metricsTimer = setInterval(() => {
+      emitMetricsSnapshot(logger, 'ingestion-worker', metrics);
+    }, env.METRICS_LOG_INTERVAL_MS);
+    if (typeof metricsTimer.unref === 'function') {
+      metricsTimer.unref();
+    }
+  }
 
   // Start worker while keeping startup protected by already-registered signal handlers.
   const startRes = await worker.start();
   if (shutdownCoordinator.isShuttingDown() && !startRes.started) {
     await shutdownCoordinator.initiateShutdown('STARTUP_ABORTED').catch(() => undefined);
+    if (probeServer) {
+      await probeServer.close().catch(() => undefined);
+    }
     if (shutdownCoordinator.getActiveCount() === 0) {
       await ensureDatabaseDisconnectedBounded();
     }
@@ -225,6 +297,7 @@ export async function bootstrapIngestionWorker(
     worker,
     shutdownCoordinator,
     detachSignals,
+    probeServer,
   };
 }
 

@@ -28,10 +28,10 @@ This document is the central technical architecture, implementation status, and 
 ### Git & Milestone Snapshot
 
 - **Branch:** `main` (synchronized with `origin/main`)
-- **Last Verified Commit Before M4.5:** `d204ea1` — `feat(matching): add automated recalculation worker, suppression state, and provider budget coordination`
-- **Latest Completed Milestone:** **M4.5 — Matching & Opportunity Discovery Experience**
-- **Current Phase:** End-to-end backend matching, background recalculation worker (`M4.4`), authenticated discovery/preferences/status APIs, and the complete Next.js user workbench (`M4.5`) are implemented and verified.
-- **Immediate Next Milestone:** **M5 — Deadline Alerts, Application Tracking & Ingestion Source Enablement** (`PROPOSED`)
+- **Last Verified Commit Before M4.6:** `9e3d2cc` — M4.5 Matching & Opportunity Discovery Experience
+- **Latest Implemented Milestone:** **M4.6 — Production Readiness & Deployment Hardening** *(code/config/runbooks/CI complete; live cloud production deployment not yet executed)*
+- **Current Phase:** End-to-end backend matching, background recalculation worker (`M4.4`), authenticated discovery/preferences/status APIs, Next.js user workbench (`M4.5`), and production readiness/deployment hardening (`M4.6`) are implemented and verified.
+- **Immediate Next Milestone:** **Live Staging/Production Provisioning & M5 — Deadline Alerts, Application Tracking & Ingestion Source Enablement** (`PROPOSED`)
 
 ### Completed vs Planned Milestone Matrix
 
@@ -47,7 +47,8 @@ This document is the central technical architecture, implementation status, and 
 | **M4.2.3.3** | Hybrid semantic matching engine (`m4.2.3-hybrid-v1` + resilient deterministic fallback) | **COMPLETE** | `6e4e56d` |
 | **M4.3** | Matching persistence service (`match.service.ts`) & authenticated API (`/api/v1/matches`) | **COMPLETE** | `1ccec25` |
 | **M4.4** | Automated matching worker, fanout queues, suppression state & provider budget coordinator | **COMPLETE** | `d204ea1` |
-| **M4.5** | Discovery API (`/api/v1/opportunities`), transactional `PATCH /api/v1/profile/preferences`, `/api/v1/matches/status`, SQL freshness/deadline queries, and Next.js `/dashboard`, `/opportunities`, `/opportunities/[opportunityId]`, `/preferences` UI | **COMPLETE** | Pending M4.5 commit |
+| **M4.5** | Discovery API (`/api/v1/opportunities`), transactional `PATCH /api/v1/profile/preferences`, `/api/v1/matches/status`, SQL freshness/deadline queries, and Next.js `/dashboard`, `/opportunities`, `/opportunities/[opportunityId]`, `/preferences` UI | **COMPLETE** | `9e3d2cc` |
+| **M4.6** | Fail-closed prod config validation, low-cardinality metrics, worker health states & optional probe HTTP servers, static migration safety audit, Next.js security headers, CI/CD workflows & operations runbook | **COMPLETE** *(not yet deployed to live cloud)* | Pending M4.6 commit |
 | **M5–M8** | Deadline notifications/alerts, application tracker, and multi-replica scaling hardening | **PROPOSED** | *Formal specifications not yet approved* |
 
 ### Outstanding Architecture Decisions & Known System Limitations
@@ -743,13 +744,23 @@ M4.5 completes the authenticated user discovery API, transactional preferences m
   - `/opportunities/[opportunityId]` & `/matches/[opportunityId]` ([OpportunityMatchDetailView.tsx](../frontend/src/components/OpportunityMatchDetailView.tsx), [EvidenceProvenancePanel.tsx](../frontend/src/components/EvidenceProvenancePanel.tsx)): combined posting details + personalized match evidence, rule diagnostics, `UNAVAILABLE` score rendering (never `0`), conservative `ELIGIBILITY_UNKNOWN` and `STALE`/`FALLBACK_DETERMINISTIC` disclosures, verified citations, and strict `http:`/`https:`-only external apply links (`rel="noopener noreferrer"`).
   - `/preferences` ([PreferencesEditorView.tsx](../frontend/src/components/PreferencesEditorView.tsx)): edits all 9 preference fields preserving `null` / `[]` / tri-state `willingToRelocate`, duplicate-submit guard, and post-save digest/queue notice.
 
+### M4.6 — Production Readiness & Deployment Hardening (`COMPLETE` — Pre-Deployment Hardening)
+
+M4.6 hardens production operations, security configuration, worker monitoring, migration safety, and CI verification (live cloud infrastructure provisioning remains unexecuted):
+
+- **Fail-Closed Environment Validation ([env.ts](../backend/src/config/env.ts)):** Rejects template placeholder credentials, weak repeated `JWT_SECRET` values, `http://` AI transport (`NVIDIA_BASE_URL`), localhost or TLS-downgraded (`sslmode=disable`/`allow`/`prefer`) production database URLs, malformed `ADMIN_EMAILS`, port collisions across API/worker health ports, `INTEGRATION_TEST_DB_ENABLED="true"` in `NODE_ENV=production`, and any test DB URL matching runtime DB URLs.
+- **Worker Health State & Optional HTTP Probes ([workerHealth.ts](../backend/src/config/workerHealth.ts), [worker.ts](../backend/src/worker.ts), [matchingWorker.ts](../backend/src/matchingWorker.ts)):** Tracks worker lifecycle states (`DISABLED`, `STARTING`, `HEALTHY_IDLE`, `PROCESSING`, `DB_UNAVAILABLE`, `DEGRADED_REPEATED_FAILURES`, `STOPPING`, `STOPPED`), emits structured `worker.db_unavailable` / `worker.repeated_failures_detected` logs, cleans up Prisma connections cleanly on startup aborts/probe failures, and exposes optional bounded `/health` + `/ready` HTTP probes when `INGESTION_WORKER_HEALTH_PORT` / `MATCHING_WORKER_HEALTH_PORT` is configured.
+- **Low-Cardinality Metrics & Frontend Security Headers ([metrics.ts](../backend/src/config/metrics.ts), [next.config.ts](../frontend/next.config.ts)):** Tracks HTTP request/error buckets, readiness checks, worker cycles, and AI gateway/budget failures with zero PII/dynamic-ID leakage (`metrics.snapshot` on shutdown and optional `METRICS_LOG_INTERVAL_MS`); disables Next.js `x-powered-by` and enforces `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, and `Permissions-Policy`.
+- **Static Migration Auditor & CI/CD Workflows ([check-migration-safety.ts](../backend/scripts/check-migration-safety.ts), [ci.yml](../.github/workflows/ci.yml), [isolated-integration.yml](../.github/workflows/isolated-integration.yml)):** Offline audit preventing unguarded destructive SQL (`DROP TABLE`/`DROP COLUMN`/`TRUNCATE`/`DELETE FROM`) without explicit override justification, automated secret/lint/typecheck/unit/build/audit CI on PRs and pushes without prod secrets, and manual `workflow_dispatch` isolated Neon test workflow (`aos-m3-6-1-test`).
+- **Operational Runbook ([PRODUCTION_DEPLOYMENT_AND_OPERATIONS.md](PRODUCTION_DEPLOYMENT_AND_OPERATIONS.md)):** Full deployment architecture, environment matrix, migration/backup recovery, secret rotation, monitoring/alert thresholds, and incident response playbooks.
+
 ---
 
 ## 11. Final Product Vision
 
 AI Opportunity Scout aims to be a reliable, global opportunity intelligence platform that continuously discovers internships, fellowships, and research programmes, models candidate strengths and preferences accurately, evaluates eligibility conservatively without hallucination, explains relevance with verifiable citations, and alerts candidates early enough to act before deadlines.
 
-- **Existing Capabilities (`M1–M4.5`):** Authenticated account/profile workspace with PDF CV extraction and transactional matching preferences; production-hardened multi-source ingestion backend (operator-enabled sources and opt-in worker); conservative deterministic + grounded Nemotron hybrid matching engine; M4.4 automated background recalculation worker with suppression & budget coordination; and the M4.5 Next.js Dashboard, Opportunity Explorer, Evidence Detail, and Preferences UI.
+- **Existing Capabilities (`M1–M4.6`):** Authenticated account/profile workspace with PDF CV extraction and transactional matching preferences; production-hardened multi-source ingestion backend (operator-enabled sources and opt-in worker); conservative deterministic + grounded Nemotron hybrid matching engine; M4.4 automated background recalculation worker with suppression & budget coordination; M4.5 Next.js Dashboard, Opportunity Explorer, Evidence Detail, and Preferences UI; and M4.6 fail-closed production configuration, worker health probes, metrics, static migration auditing, CI workflows, and operations runbook.
 - **Proposed Future Milestones (`M5–M8`):** Email/Telegram deadline notifications, application status tracking, saved bookmarks, and multi-replica rate-limit/scaling hardening.
 
 ---
@@ -768,6 +779,7 @@ AI Opportunity Scout aims to be a reliable, global opportunity intelligence plat
 - [observability.md](observability.md) — `M3.6.6.5` structured logging, `requestId`, redaction, and `/api/v1/ready`
 - [deployment-security.md](deployment-security.md) — `M3.6.6.2` proxy trust, SameSite cookies, CSRF, and SSRF controls
 - [database-backup-and-restore.md](database-backup-and-restore.md) — `M3.6.6.1` migration safety and Neon backup/restore procedures
+- [PRODUCTION_DEPLOYMENT_AND_OPERATIONS.md](PRODUCTION_DEPLOYMENT_AND_OPERATIONS.md) — `M4.6` production deployment architecture, env reference, monitoring, secret rotation, and failure playbooks
 - [m3-4-1-source-audit.md](research/m3-4-1-source-audit.md) & [m3-4-1-implementation-roadmap.md](research/m3-4-1-implementation-roadmap.md) — Opportunity source feasibility & legal/robots audit
 
 ### How to Keep This Document Updated

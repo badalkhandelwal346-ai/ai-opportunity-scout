@@ -2,11 +2,16 @@ import {
   defaultWorkerLogger,
   type StructuredLogger,
 } from '../config/logger.js';
+import { defaultMetrics, type MetricsRecorder } from '../config/metrics.js';
 import {
   resolveShutdownConfig,
   ShutdownRejectedError,
   type ShutdownCoordinator,
 } from '../config/shutdownCoordinator.js';
+import {
+  WorkerHealthTracker,
+  type WorkerHealthSnapshot,
+} from '../config/workerHealth.js';
 import { prisma as defaultPrisma } from '../config/prisma.js';
 import type { PrismaClient, SourceDefinition } from '../generated/prisma/client.js';
 import {
@@ -432,6 +437,7 @@ export interface CreateIngestionWorkerDeps extends ResolveIngestionWorkerConfigO
   keepEventLoopAlive?: boolean;
   signal?: AbortSignal;
   shutdownCoordinator?: ShutdownCoordinator;
+  metrics?: MetricsRecorder;
   logger?: {
     info: (message: string, meta?: Record<string, unknown>) => void;
     warn: (message: string, meta?: Record<string, unknown>) => void;
@@ -456,6 +462,7 @@ export interface IngestionWorker {
   isStopping(): boolean;
   isCycleActive(): boolean;
   isDeadlineSweepActive(): boolean;
+  getHealthSnapshot?: () => WorkerHealthSnapshot;
   runCycle(explicitNow?: Date): Promise<WorkerCycleResult>;
   start(): Promise<{ started: boolean; reason?: string }>;
   stop(options?: StopWorkerOptions): Promise<StopWorkerResult>;
@@ -473,6 +480,13 @@ export function createIngestionWorker(
   const expireDeadlinesFn = deps.expireDeadlinesFn ?? expirePassedDeadlines;
   const nowFn = deps.nowFn ?? (() => new Date());
   const logger = deps.logger ?? defaultWorkerLogger;
+  const metrics = deps.metrics ?? defaultMetrics;
+  const healthTracker = new WorkerHealthTracker({
+    workerType: 'ingestion',
+    workerId: config.leaseOwnerId,
+    enabled: config.enabled,
+    now: nowFn,
+  });
   const structuredLogger =
     typeof (logger as Partial<StructuredLogger>).debug === 'function' &&
     typeof (logger as Partial<StructuredLogger>).child === 'function'
@@ -534,6 +548,7 @@ export function createIngestionWorker(
   const stopWorker = (stopOptions?: StopWorkerOptions): Promise<StopWorkerResult> => {
     stopped = true;
     started = false;
+    healthTracker.markStopping();
     if (pollTimer) {
       clearTimeout(pollTimer);
       pollTimer = null;
@@ -548,6 +563,7 @@ export function createIngestionWorker(
 
     const cycleToAwait = inFlightCyclePromise;
     if (!cycleToAwait) {
+      healthTracker.markStopped();
       stopPromise = Promise.resolve({ drained: true, timedOut: false });
       return stopPromise;
     }
@@ -585,6 +601,9 @@ export function createIngestionWorker(
         timer = null;
       }
 
+      if (!cycleActive) {
+        healthTracker.markStopped();
+      }
       return {
         drained: !timedOut && !cycleActive,
         timedOut,
@@ -636,6 +655,7 @@ export function createIngestionWorker(
 
     const runUnwrappedCycle = async (): Promise<WorkerCycleResult> => {
       const now = explicitNow ?? nowFn();
+      healthTracker.markCycleStarted(now);
       logger.info('ingestion.worker.cycle_started', {
         leaseOwnerId: config.leaseOwnerId,
         batchLimit: config.batchLimit,
@@ -646,6 +666,7 @@ export function createIngestionWorker(
       try {
         const deadlineResult = await runDeadlineSweepIfDue(now);
         if (stopped || cycleAbortController.signal.aborted || deps.signal?.aborted) {
+          healthTracker.markStopping();
           return {
             skippedBecauseCycleInProgress: false,
             skippedBecauseStopped: true,
@@ -675,7 +696,9 @@ export function createIngestionWorker(
           },
         });
 
+        let totalRecovered = 0;
         for (const rec of discovery.recoveredSources) {
+          totalRecovered += rec.recoveredCount;
           logger.warn('[ingestion-worker] Recovered stale RUNNING run(s).', {
             sourceId: rec.sourceId,
             sourceKey: rec.sourceKey,
@@ -690,6 +713,11 @@ export function createIngestionWorker(
           cycleAbortController.signal.aborted ||
           deps.signal?.aborted
         ) {
+          healthTracker.markCycleSucceeded(nowFn());
+          metrics.recordIngestionCycle({
+            recoveredCount: totalRecovered,
+            expiredOpportunitiesCount: deadlineResult.count,
+          });
           return {
             skippedBecauseCycleInProgress: false,
             skippedBecauseStopped: stopped || cycleAbortController.signal.aborted,
@@ -714,6 +742,17 @@ export function createIngestionWorker(
           enableHeartbeat: true,
         });
 
+        healthTracker.markCycleSucceeded(nowFn());
+        metrics.recordIngestionCycle({
+          executedCount: batchResult.executedCount,
+          successCount: batchResult.successCount,
+          partialCount: batchResult.partialCount,
+          failedCount: batchResult.failedCount,
+          skippedAlreadyRunningCount: batchResult.skippedAlreadyRunningCount,
+          recoveredCount: totalRecovered,
+          expiredOpportunitiesCount: deadlineResult.count,
+        });
+
         logger.info('[ingestion-worker] Cycle complete.', {
           dueCount: discovery.dueSources.length,
           executedCount: batchResult.executedCount,
@@ -733,9 +772,27 @@ export function createIngestionWorker(
           batchResult,
         };
       } catch (error) {
-        logger.error('[ingestion-worker] Cycle failed.', {
-          error: serializeSafeError(error, { includeStack: true }),
-        });
+        const failureStatus = healthTracker.markCycleFailed(error, nowFn());
+        metrics.recordIngestionCycle({ failed: true });
+        if (failureStatus.dbUnavailable) {
+          logger.error('worker.db_unavailable', {
+            workerType: 'ingestion',
+            workerId: config.leaseOwnerId,
+            consecutiveFailures: failureStatus.consecutiveFailures,
+            error: serializeSafeError(error, { includeStack: false }),
+          });
+        } else if (failureStatus.repeatedFailures) {
+          logger.error('worker.repeated_failures_detected', {
+            workerType: 'ingestion',
+            workerId: config.leaseOwnerId,
+            consecutiveFailures: failureStatus.consecutiveFailures,
+            error: serializeSafeError(error, { includeStack: false }),
+          });
+        } else {
+          logger.error('[ingestion-worker] Cycle failed.', {
+            error: serializeSafeError(error, { includeStack: true }),
+          });
+        }
         throw error;
       } finally {
         cycleActive = false;
@@ -801,6 +858,7 @@ export function createIngestionWorker(
     isStopping: () => stopped,
     isCycleActive: () => cycleActive,
     isDeadlineSweepActive: () => deadlineSweepActive,
+    getHealthSnapshot: () => healthTracker.getSnapshot(),
     runCycle: (explicitNow?: Date) => executeCycle(explicitNow),
     async start() {
       if (!config.enabled) {
@@ -812,6 +870,7 @@ export function createIngestionWorker(
       if (stopped || deps.signal?.aborted || deps.shutdownCoordinator?.isShuttingDown()) {
         stopped = true;
         started = false;
+        healthTracker.markStopped();
         return {
           started: false,
           reason: deps.shutdownCoordinator?.isShuttingDown()
@@ -824,6 +883,7 @@ export function createIngestionWorker(
       }
 
       started = true;
+      healthTracker.markStarted(nowFn());
       logger.info(
         `[ingestion-worker] Starting worker (${config.leaseOwnerId}) pollIntervalMs=${config.pollIntervalMs}, batchLimit=${config.batchLimit}, concurrency=${config.concurrency}, deadlineIntervalMs=${config.deadlineExpirationIntervalMs}.`,
       );

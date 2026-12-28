@@ -1,0 +1,88 @@
+name: Controlled Isolated Integration Tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_isolated_branch:
+        description: 'Confirm execution targets isolated test branch aos-m3-6-1-test ONLY (type "aos-m3-6-1-test")'
+        required: true
+        default: 'aos-m3-6-1-test'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: isolated-integration-tests
+  cancel-in-progress: false
+
+jobs:
+  isolated-postgres-integration:
+    name: Isolated Neon PostgreSQL Integration Verification
+    runs-on: ubuntu-latest
+    environment: isolated-test
+    if: github.event.inputs.confirm_isolated_branch == 'aos-m3-6-1-test'
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Verify isolated test secrets are configured (fail closed)
+        env:
+          TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+          TEST_DIRECT_URL: ${{ secrets.TEST_DIRECT_URL }}
+          TEST_DB_NEON_PROJECT_ID: ${{ secrets.TEST_DB_NEON_PROJECT_ID }}
+          TEST_DB_EXPECTED_BRANCH_ID: ${{ secrets.TEST_DB_EXPECTED_BRANCH_ID }}
+          TEST_DB_EXPECTED_ENDPOINT_ID: ${{ secrets.TEST_DB_EXPECTED_ENDPOINT_ID }}
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+        run: |
+          set -euo pipefail
+          for var in TEST_DATABASE_URL TEST_DIRECT_URL TEST_DB_NEON_PROJECT_ID TEST_DB_EXPECTED_BRANCH_ID TEST_DB_EXPECTED_ENDPOINT_ID NEON_API_KEY; do
+            if [ -z "${!var:-}" ]; then
+              echo "ERROR: Missing required isolated-test secret $var"
+              exit 1
+            fi
+          done
+
+      - name: Install backend dependencies
+        run: npm ci
+
+      - name: Generate Prisma Client
+        env:
+          DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+        run: npx prisma generate
+
+      - name: Verify isolated test-database migrations and identity
+        env:
+          INTEGRATION_TEST_DB_ENABLED: 'true'
+          TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+          TEST_DIRECT_URL: ${{ secrets.TEST_DIRECT_URL }}
+          TEST_DB_NEON_PROJECT_ID: ${{ secrets.TEST_DB_NEON_PROJECT_ID }}
+          TEST_DB_EXPECTED_PROJECT_NAME: ${{ vars.TEST_DB_EXPECTED_PROJECT_NAME || 'opportunity-scout-test' }}
+          TEST_DB_EXPECTED_BRANCH_ID: ${{ secrets.TEST_DB_EXPECTED_BRANCH_ID }}
+          TEST_DB_EXPECTED_ENDPOINT_ID: ${{ secrets.TEST_DB_EXPECTED_ENDPOINT_ID }}
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+        run: npm run db:migrate:test
+
+      - name: Run full isolated PostgreSQL integration test suite
+        env:
+          INTEGRATION_TEST_DB_ENABLED: 'true'
+          TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+          TEST_DIRECT_URL: ${{ secrets.TEST_DIRECT_URL }}
+          TEST_DB_NEON_PROJECT_ID: ${{ secrets.TEST_DB_NEON_PROJECT_ID }}
+          TEST_DB_EXPECTED_PROJECT_NAME: ${{ vars.TEST_DB_EXPECTED_PROJECT_NAME || 'opportunity-scout-test' }}
+          TEST_DB_EXPECTED_BRANCH_ID: ${{ secrets.TEST_DB_EXPECTED_BRANCH_ID }}
+          TEST_DB_EXPECTED_ENDPOINT_ID: ${{ secrets.TEST_DB_EXPECTED_ENDPOINT_ID }}
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          JWT_SECRET: ${{ secrets.CI_TEST_JWT_SECRET || 'ci_isolated_integration_test_jwt_secret_minimum_64_chars_long_token' }}
+          NVIDIA_API_KEY: ${{ secrets.CI_TEST_NVIDIA_API_KEY || 'nvapi-ci-mock-offline-only' }}
+          NVIDIA_MODEL: 'nvidia/nemotron-3.5-super-vl-120b-a12b'
+        run: npm run test:integration

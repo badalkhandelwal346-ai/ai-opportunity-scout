@@ -5,6 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { createApp, type CreateAppOptions } from './app.js';
 import { type AppEnv, getEnv, parseAdminEmails } from './config/env.js';
 import { defaultApiLogger, type StructuredLogger } from './config/logger.js';
+import {
+  defaultMetrics,
+  emitMetricsSnapshot,
+  type MetricsRecorder,
+} from './config/metrics.js';
 import { prisma as defaultPrisma } from './config/prisma.js';
 import {
   createShutdownCoordinator,
@@ -31,6 +36,7 @@ export interface StartApiServerDeps {
     CreateAppOptions,
     'db' | 'shutdownCoordinator' | 'frontendUrl' | 'publicBackendUrl' | 'nodeEnv' | 'trustedProxyHops'
   >;
+  metrics?: MetricsRecorder;
   logger?: {
     info: (message: string, meta?: Record<string, unknown>) => void;
     warn: (message: string, meta?: Record<string, unknown>) => void;
@@ -57,11 +63,13 @@ export async function startApiServer(
   const env = deps.env ?? getEnv();
   const db = deps.db ?? defaultPrisma;
   const logger = deps.logger ?? defaultApiLogger;
+  const metrics = deps.metrics ?? defaultMetrics;
 
   let httpServer: http.Server | null = null;
   let serverClosePromise: Promise<void> | null = null;
   let dbConnected = false;
   let dbDisconnectPromise: Promise<void> | null = null;
+  let metricsTimer: ReturnType<typeof setInterval> | null = null;
 
   const effectiveShutdownTimeoutMs = deps.shutdownTimeoutMs ?? env.SHUTDOWN_TIMEOUT_MS;
   const effectiveForceExitTimeoutMs =
@@ -151,6 +159,10 @@ export async function startApiServer(
     enableForceExitTimer: deps.enableForceExitTimer ?? true,
     logger,
     onStopAcceptingWork: () => {
+      if (metricsTimer) {
+        clearInterval(metricsTimer);
+        metricsTimer = null;
+      }
       if (!httpServer) {
         return;
       }
@@ -168,6 +180,7 @@ export async function startApiServer(
       }
     },
     onDisconnectDatabase: async () => {
+      emitMetricsSnapshot(logger, 'api', metrics);
       await ensureDatabaseDisconnected();
     },
     onExit: deps.onExit,
@@ -241,8 +254,18 @@ export async function startApiServer(
     adminEmails: deps.appOptions?.adminEmails ?? parseAdminEmails(env.ADMIN_EMAILS),
     readinessTimeoutMs: deps.appOptions?.readinessTimeoutMs ?? env.READY_CHECK_TIMEOUT_MS,
     logger: forwardedAppLogger,
+    metrics: deps.appOptions?.metrics ?? metrics,
     shutdownCoordinator,
   });
+
+  if (env.METRICS_LOG_INTERVAL_MS > 0) {
+    metricsTimer = setInterval(() => {
+      emitMetricsSnapshot(logger, 'api', metrics);
+    }, env.METRICS_LOG_INTERVAL_MS);
+    if (typeof metricsTimer.unref === 'function') {
+      metricsTimer.unref();
+    }
+  }
 
   const listenPort = deps.port ?? env.PORT;
   const listenHost = deps.host;

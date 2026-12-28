@@ -4,6 +4,7 @@ import {
   getCurrentRequestId,
   type StructuredLogger,
 } from '../config/logger.js';
+import { defaultMetrics } from '../config/metrics.js';
 import { ShutdownAbortedError } from '../config/shutdownCoordinator.js';
 import { parseRetryAfterMs } from '../ingestion/httpClient.js';
 import {
@@ -1015,6 +1016,10 @@ export class NemotronGateway {
 
     const logFailure = (level: 'warn' | 'error', error: AppError, attemptCount: number) => {
       const meta = getNemotronErrorMetadata(error);
+      defaultMetrics.recordAiCall({
+        failed: true,
+        rateLimited: meta?.httpStatus === 429 || meta?.failureCategory === 'rate_limited',
+      });
       this.logger[level]('nemotron.gateway.failed', {
         requestId,
         operation: request.operation,
@@ -1130,6 +1135,7 @@ export class NemotronGateway {
         }
 
         if (outcome.result) {
+          defaultMetrics.recordAiCall({ failed: false });
           const durationMs = Math.max(0, this.now() - startedAtMs);
           this.logger.info('nemotron.gateway.completed', {
             requestId,

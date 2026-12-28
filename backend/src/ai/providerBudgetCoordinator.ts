@@ -4,6 +4,7 @@ import {
   getCurrentRequestId,
   type StructuredLogger,
 } from '../config/logger.js';
+import { defaultMetrics } from '../config/metrics.js';
 import { prisma as defaultPrisma } from '../config/prisma.js';
 import { ShutdownAbortedError } from '../config/shutdownCoordinator.js';
 import type { PrismaClient } from '../generated/prisma/client.js';
@@ -962,14 +963,32 @@ export function createCoordinatedNemotronGateway(
     async completeJson(
       request: NemotronCompletionRequest,
     ): Promise<NemotronCompletionResult> {
-      const lease = await options.coordinator.reserveRequest({
-        providerKey,
-        priorityClass: options.priorityClass,
-        ownerId: options.ownerId,
-        estimatedTokens: estimateChatRequestTokens(request),
-        leaseTtlMs: options.leaseTtlMs,
-        signal: request.signal,
-      });
+      let lease: ReservedProviderLease;
+      try {
+        lease = await options.coordinator.reserveRequest({
+          providerKey,
+          priorityClass: options.priorityClass,
+          ownerId: options.ownerId,
+          estimatedTokens: estimateChatRequestTokens(request),
+          leaseTtlMs: options.leaseTtlMs,
+          signal: request.signal,
+        });
+      } catch (reserveErr) {
+        const rejectionCode =
+          reserveErr instanceof AppError ? reserveErr.code : null;
+        if (
+          rejectionCode === 'PROVIDER_CIRCUIT_OPEN' ||
+          rejectionCode === 'HALF_OPEN_PROBE_IN_FLIGHT' ||
+          rejectionCode === 'AI_BUDGET_CONCURRENCY_EXHAUSTED' ||
+          rejectionCode === 'AI_BUDGET_RPM_EXHAUSTED' ||
+          rejectionCode === 'AI_BUDGET_TPM_EXHAUSTED'
+        ) {
+          defaultMetrics.recordAiCall({ failed: true, budgetExhausted: true });
+        } else {
+          defaultMetrics.recordAiCall({ failed: true });
+        }
+        throw reserveErr;
+      }
 
       let outcomeRecorded = false;
       try {

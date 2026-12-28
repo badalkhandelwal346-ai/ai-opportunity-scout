@@ -8,6 +8,7 @@ import {
   defaultWorkerLogger,
   type StructuredLogger,
 } from '../config/logger.js';
+import { defaultMetrics, type MetricsRecorder } from '../config/metrics.js';
 import { prisma as defaultPrisma } from '../config/prisma.js';
 import {
   resolveShutdownConfig,
@@ -15,6 +16,10 @@ import {
   ShutdownRejectedError,
   type ShutdownCoordinator,
 } from '../config/shutdownCoordinator.js';
+import {
+  WorkerHealthTracker,
+  type WorkerHealthSnapshot,
+} from '../config/workerHealth.js';
 import type { PrismaClient } from '../generated/prisma/client.js';
 import {
   isTransientDbConflictError,
@@ -98,6 +103,7 @@ export interface CreateMatchingWorkerDeps {
   keepEventLoopAlive?: boolean;
   signal?: AbortSignal;
   shutdownCoordinator?: ShutdownCoordinator;
+  metrics?: MetricsRecorder;
   logger?: StructuredLogger;
   gateway?: NemotronGatewayLike;
   providerBudgetCoordinator?: ProviderBudgetCoordinator | null;
@@ -128,6 +134,7 @@ export interface MatchingWorker {
   isRunning: () => boolean;
   isStopping: () => boolean;
   isCycleActive: () => boolean;
+  getHealthSnapshot?: () => WorkerHealthSnapshot;
   runCycle: (explicitNow?: Date) => Promise<MatchingWorkerCycleResult>;
   start: () => Promise<{ started: boolean; reason?: string }>;
   stop: (options?: { timeoutMs?: number }) => Promise<{ drained: boolean; timedOut: boolean }>;
@@ -551,6 +558,7 @@ export async function executeClaimedMatchJob(
 export function createMatchingWorker(deps: CreateMatchingWorkerDeps = {}): MatchingWorker {
   const db = deps.db ?? defaultPrisma;
   const logger = deps.logger ?? defaultWorkerLogger;
+  const metrics = deps.metrics ?? defaultMetrics;
   const nowFn = deps.now ?? (() => new Date());
   const shutdownCfg = resolveShutdownConfig(
     { shutdownTimeoutMs: deps.shutdownTimeoutMs },
@@ -595,6 +603,12 @@ export function createMatchingWorker(deps: CreateMatchingWorkerDeps = {}): Match
   let pollTimer: ReturnType<typeof setTimeout> | null = null;
   let activeAbortController: AbortController | null = null;
   let inFlightCyclePromise: Promise<MatchingWorkerCycleResult> | null = null;
+  const healthTracker = new WorkerHealthTracker({
+    workerType: 'matching',
+    workerId: config.workerId,
+    enabled: config.enabled,
+    now: nowFn,
+  });
 
   const emptyCycle = (skippedBecauseStopped: boolean, skippedBecauseCycleInProgress = false): MatchingWorkerCycleResult => ({
     skippedBecauseCycleInProgress,
@@ -630,6 +644,7 @@ export function createMatchingWorker(deps: CreateMatchingWorkerDeps = {}): Match
     const runUnwrapped = async (): Promise<MatchingWorkerCycleResult> => {
       const now = explicitNow ?? nowFn();
       const result = emptyCycle(false, false);
+      healthTracker.markCycleStarted(now);
 
       try {
         if (lastReconcileAtMs === 0 || now.getTime() - lastReconcileAtMs >= config.reconcileIntervalMs) {
@@ -704,12 +719,46 @@ export function createMatchingWorker(deps: CreateMatchingWorkerDeps = {}): Match
 
         await Promise.all(Array.from({ length: config.concurrency }, () => workerLoop()));
 
+        healthTracker.markCycleSucceeded(nowFn());
+        metrics.recordMatchingCycle({
+          ranReconciliation: result.ranReconciliation,
+          fanoutChunksProcessed: result.fanoutChunksProcessed,
+          fanoutJobsEnqueued: result.fanoutJobsEnqueued,
+          jobsClaimed: result.jobsClaimed,
+          jobsSucceeded: result.jobsSucceeded,
+          jobsFallbackRequeued: result.jobsFallbackRequeued,
+          jobsFallbackSuppressed: result.jobsFallbackSuppressed,
+          jobsStaleDeferred: result.jobsStaleDeferred,
+          jobsStaleExhausted: result.jobsStaleExhausted,
+          jobsOperationalRetried: result.jobsOperationalRetried,
+          jobsReleasedOnShutdown: result.jobsReleasedOnShutdown,
+        });
+
         logger.info('matching.worker.cycle_completed', {
           workerId: config.workerId,
           ...result,
         });
 
         return result;
+      } catch (error) {
+        const failureStatus = healthTracker.markCycleFailed(error, nowFn());
+        metrics.recordMatchingCycle({ failed: true });
+        if (failureStatus.dbUnavailable) {
+          logger.error('worker.db_unavailable', {
+            workerType: 'matching',
+            workerId: config.workerId,
+            consecutiveFailures: failureStatus.consecutiveFailures,
+            error: serializeSafeError(error, { includeStack: false }),
+          });
+        } else if (failureStatus.repeatedFailures) {
+          logger.error('worker.repeated_failures_detected', {
+            workerType: 'matching',
+            workerId: config.workerId,
+            consecutiveFailures: failureStatus.consecutiveFailures,
+            error: serializeSafeError(error, { includeStack: false }),
+          });
+        }
+        throw error;
       } finally {
         cycleActive = false;
         inFlightCyclePromise = null;
@@ -764,6 +813,7 @@ export function createMatchingWorker(deps: CreateMatchingWorkerDeps = {}): Match
     isRunning: () => started && !stopped,
     isStopping: () => stopped,
     isCycleActive: () => cycleActive,
+    getHealthSnapshot: () => healthTracker.getSnapshot(),
     runCycle: (explicitNow?: Date) => executeCycle(explicitNow),
     async start() {
       if (!config.enabled) {
@@ -775,6 +825,7 @@ export function createMatchingWorker(deps: CreateMatchingWorkerDeps = {}): Match
       if (stopped || deps.signal?.aborted || deps.shutdownCoordinator?.isShuttingDown()) {
         stopped = true;
         started = false;
+        healthTracker.markStopped();
         return { started: false, reason: 'SHUTDOWN_REQUESTED' };
       }
       if (started) {
@@ -782,10 +833,12 @@ export function createMatchingWorker(deps: CreateMatchingWorkerDeps = {}): Match
       }
 
       started = true;
+      healthTracker.markStarted(nowFn());
       await executeCycle().catch(() => undefined);
       if (stopped || deps.signal?.aborted || deps.shutdownCoordinator?.isShuttingDown()) {
         started = false;
         stopped = true;
+        healthTracker.markStopped();
         return { started: false, reason: 'SHUTDOWN_REQUESTED' };
       }
 
@@ -795,6 +848,7 @@ export function createMatchingWorker(deps: CreateMatchingWorkerDeps = {}): Match
     async stop(stopOptions?: { timeoutMs?: number }) {
       stopped = true;
       started = false;
+      healthTracker.markStopping();
       if (pollTimer) {
         clearTimeout(pollTimer);
         pollTimer = null;
@@ -805,6 +859,7 @@ export function createMatchingWorker(deps: CreateMatchingWorkerDeps = {}): Match
 
       const active = inFlightCyclePromise;
       if (!active) {
+        healthTracker.markStopped();
         return { drained: true, timedOut: false };
       }
 
@@ -822,6 +877,9 @@ export function createMatchingWorker(deps: CreateMatchingWorkerDeps = {}): Match
         }),
       ]);
       if (timer) clearTimeout(timer);
+      if (!cycleActive) {
+        healthTracker.markStopped();
+      }
       return { drained: outcome === 'drained', timedOut: outcome === 'timedOut' };
     },
   };

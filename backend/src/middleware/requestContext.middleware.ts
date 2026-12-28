@@ -5,6 +5,7 @@ import {
   runWithRequestContext,
   type StructuredLogger,
 } from '../config/logger.js';
+import { defaultMetrics, type MetricsRecorder } from '../config/metrics.js';
 
 export const REQUEST_ID_HEADER = 'x-request-id';
 export const RESPONSE_REQUEST_ID_HEADER = 'X-Request-Id';
@@ -32,6 +33,7 @@ export function parseValidIncomingRequestId(rawHeader: unknown): string | null {
 
 export interface CreateRequestContextMiddlewareOptions {
   logger?: StructuredLogger;
+  metrics?: MetricsRecorder;
 }
 
 /**
@@ -42,6 +44,7 @@ export function createRequestContextMiddleware(
   options: CreateRequestContextMiddlewareOptions = {},
 ): RequestHandler {
   const logger = options.logger ?? defaultApiLogger;
+  const metrics = options.metrics ?? defaultMetrics;
 
   return (req: Request, res: Response, next: NextFunction): void => {
     const incoming = parseValidIncomingRequestId(req.headers[REQUEST_ID_HEADER]);
@@ -57,6 +60,7 @@ export function createRequestContextMiddleware(
         const durationMs =
           Math.round((Number(process.hrtime.bigint() - startNs) / 1_000_000) * 100) / 100;
         const statusCode = res.statusCode;
+        metrics.recordHttpRequest(statusCode, durationMs);
 
         // Log path without query string to avoid leaking tokens/parameters in access logs.
         const pathOnly = req.path || '/';

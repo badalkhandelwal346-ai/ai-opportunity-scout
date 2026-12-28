@@ -4535,4 +4535,24 @@ describe('M3.6.4.0 — Real PostgreSQL Integration Suite (Isolated Neon Test Bra
       await cleanupExactRecords(testDb, tracker);
     }
   });
+
+  it('Scenario U: API /api/v1/health and /api/v1/ready pass against isolated Neon PostgreSQL without starting workers', async () => {
+    const app = createApp({
+      db: testDb,
+      frontendUrl: 'http://localhost:3000',
+      jwtSecret: 'integration_test_jwt_secret_minimum_64_characters_long_for_verification',
+    });
+
+    const healthRes = await request(app).get('/api/v1/health');
+    expect(healthRes.status).toBe(200);
+    expect(healthRes.body.data.status).toBe('ok');
+
+    const readyRes = await request(app).get('/api/v1/ready');
+    expect(readyRes.status).toBe(200);
+    expect(readyRes.body.data).toEqual({
+      status: 'ready',
+      service: 'ai-opportunity-scout-backend',
+      checks: { database: 'up' },
+    });
+  });
 });

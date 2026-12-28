@@ -27,6 +27,74 @@ if (fs.existsSync(localEnvPath)) {
   dotenv.config({ path: backendRootEnvPath });
 }
 
+const BASIC_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const PLACEHOLDER_SECRET_MARKERS = [
+  'replace_with_',
+  'paste_your_',
+  'your_neon_',
+  'your_dev_',
+  'your_isolated_',
+  'changeme',
+  '<your',
+  'example_secret',
+];
+
+function isPlaceholderCredential(value: string): boolean {
+  const normalized = value.trim().toLowerCase();
+  if (!normalized) return true;
+  if (PLACEHOLDER_SECRET_MARKERS.some((marker) => normalized.includes(marker))) {
+    return true;
+  }
+  if (/^(.)\1{15,}$/.test(normalized)) {
+    return true;
+  }
+  return false;
+}
+
+function isLocalDatabaseHostname(hostname: string): boolean {
+  const normalized = hostname.trim().toLowerCase();
+  return (
+    normalized === 'localhost' ||
+    normalized === '127.0.0.1' ||
+    normalized === '::1' ||
+    normalized === '[::1]' ||
+    normalized === '0.0.0.0' ||
+    normalized.endsWith('.localhost')
+  );
+}
+
+function validateProductionDatabaseUrl(
+  rawUrl: string,
+  fieldName: 'DATABASE_URL' | 'DIRECT_URL',
+  ctx: z.RefinementCtx,
+): void {
+  try {
+    const parsed = new URL(rawUrl);
+    if (isLocalDatabaseHostname(parsed.hostname)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `${fieldName} cannot point to a local host (${parsed.hostname}) in production.`,
+        path: [fieldName],
+      });
+    }
+    const sslmode = parsed.searchParams.get('sslmode')?.trim().toLowerCase();
+    if (sslmode === 'disable' || sslmode === 'allow' || sslmode === 'prefer') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `${fieldName} must not downgrade TLS (sslmode=${sslmode}) in production.`,
+        path: [fieldName],
+      });
+    }
+  } catch {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: `${fieldName} must be a valid PostgreSQL connection URL.`,
+      path: [fieldName],
+    });
+  }
+}
+
 const postgresUrlSchema = z
   .string()
   .trim()
@@ -136,6 +204,29 @@ const envSchema = z.object({
     .min(100)
     .max(30_000)
     .default(3_000),
+  INGESTION_WORKER_HEALTH_PORT: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(65535)
+    .optional(),
+  MATCHING_WORKER_HEALTH_PORT: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(65535)
+    .optional(),
+  METRICS_LOG_INTERVAL_MS: z.coerce
+    .number()
+    .int()
+    .refine(
+      (val) => val === 0 || (val >= 5_000 && val <= 86_400_000),
+      'METRICS_LOG_INTERVAL_MS must be 0 (disabled) or between 5000 and 86400000 ms',
+    )
+    .default(0),
+  INTEGRATION_TEST_DB_ENABLED: z.string().trim().optional(),
+  TEST_DATABASE_URL: z.string().trim().optional(),
+  TEST_DIRECT_URL: z.string().trim().optional(),
 }).refine(
   (env) => env.INGESTION_HEARTBEAT_INTERVAL_MS < env.INGESTION_LEASE_DURATION_MS,
   {
@@ -195,6 +286,108 @@ const envSchema = z.object({
       message: `SHUTDOWN_FORCE_EXIT_TIMEOUT_MS (${effectiveForceExitTimeoutMs}) must be strictly greater than SHUTDOWN_TIMEOUT_MS (${env.SHUTDOWN_TIMEOUT_MS}).`,
       path: ['SHUTDOWN_FORCE_EXIT_TIMEOUT_MS'],
     });
+  }
+
+  for (const email of parseAdminEmails(env.ADMIN_EMAILS)) {
+    if (!BASIC_EMAIL_REGEX.test(email)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `ADMIN_EMAILS contains an invalid email address: "${email}".`,
+        path: ['ADMIN_EMAILS'],
+      });
+      break;
+    }
+  }
+
+  const runtimeUrls = new Set(
+    [env.DATABASE_URL, env.DIRECT_URL].filter(
+      (value): value is string => typeof value === 'string' && value.length > 0,
+    ),
+  );
+  if (env.TEST_DATABASE_URL && runtimeUrls.has(env.TEST_DATABASE_URL)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'TEST_DATABASE_URL must never match runtime DATABASE_URL or DIRECT_URL.',
+      path: ['TEST_DATABASE_URL'],
+    });
+  }
+  if (env.TEST_DIRECT_URL && runtimeUrls.has(env.TEST_DIRECT_URL)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'TEST_DIRECT_URL must never match runtime DATABASE_URL or DIRECT_URL.',
+      path: ['TEST_DIRECT_URL'],
+    });
+  }
+
+  if (
+    env.INGESTION_WORKER_HEALTH_PORT !== undefined &&
+    env.INGESTION_WORKER_HEALTH_PORT === env.PORT
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'INGESTION_WORKER_HEALTH_PORT must differ from API PORT.',
+      path: ['INGESTION_WORKER_HEALTH_PORT'],
+    });
+  }
+  if (
+    env.MATCHING_WORKER_HEALTH_PORT !== undefined &&
+    env.MATCHING_WORKER_HEALTH_PORT === env.PORT
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'MATCHING_WORKER_HEALTH_PORT must differ from API PORT.',
+      path: ['MATCHING_WORKER_HEALTH_PORT'],
+    });
+  }
+  if (
+    env.INGESTION_WORKER_HEALTH_PORT !== undefined &&
+    env.MATCHING_WORKER_HEALTH_PORT !== undefined &&
+    env.INGESTION_WORKER_HEALTH_PORT === env.MATCHING_WORKER_HEALTH_PORT
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'INGESTION_WORKER_HEALTH_PORT and MATCHING_WORKER_HEALTH_PORT must differ.',
+      path: ['MATCHING_WORKER_HEALTH_PORT'],
+    });
+  }
+
+  if (isProduction) {
+    if (env.INTEGRATION_TEST_DB_ENABLED?.toLowerCase() === 'true') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'INTEGRATION_TEST_DB_ENABLED must never be "true" when NODE_ENV=production.',
+        path: ['INTEGRATION_TEST_DB_ENABLED'],
+      });
+    }
+
+    if (!env.NVIDIA_BASE_URL.startsWith('https://')) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'NVIDIA_BASE_URL must use https:// when NODE_ENV=production.',
+        path: ['NVIDIA_BASE_URL'],
+      });
+    }
+
+    if (isPlaceholderCredential(env.JWT_SECRET)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'JWT_SECRET cannot use a template placeholder or repeated-character secret in production.',
+        path: ['JWT_SECRET'],
+      });
+    }
+
+    if (isPlaceholderCredential(env.NVIDIA_API_KEY)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'NVIDIA_API_KEY cannot use a template placeholder value in production.',
+        path: ['NVIDIA_API_KEY'],
+      });
+    }
+
+    validateProductionDatabaseUrl(env.DATABASE_URL, 'DATABASE_URL', ctx);
+    if (env.DIRECT_URL) {
+      validateProductionDatabaseUrl(env.DIRECT_URL, 'DIRECT_URL', ctx);
+    }
   }
 });
 
