@@ -12,7 +12,7 @@ import {
 } from '../config/logger.js';
 import { ShutdownAbortedError } from '../config/shutdownCoordinator.js';
 import type { MatchConfidence, MatchEligibilityStatus } from '../generated/prisma/enums.js';
-import { AppError } from '../utils/appError.js';
+import { AppError, BadGatewayError } from '../utils/appError.js';
 import {
   computeOpportunityContentDigest,
   computeProfileContentDigest,
@@ -455,7 +455,24 @@ export async function evaluateHybridMatch(
       ...(input.maxRetries !== undefined ? { maxRetries: input.maxRetries } : {}),
     });
 
-    completion = await gateway.completeJson(gatewayRequest);
+    try {
+      // Disable hidden reasoning/thinking tokens for Nemotron semantic scoring so bounded
+      // JSON evaluations complete in a few seconds instead of exhausting attempt timeouts.
+      completion = await gateway.completeJson({
+        ...gatewayRequest,
+        reasoningEffort: undefined,
+        chatTemplateKwargs: { enable_thinking: false },
+      });
+    } catch (gatewayErr) {
+      if (
+        gatewayErr instanceof BadGatewayError &&
+        gatewayErr.code === 'AI_UNSUPPORTED_PARAMETER'
+      ) {
+        completion = await gateway.completeJson(gatewayRequest);
+      } else {
+        throw gatewayErr;
+      }
+    }
     const parsedOutput = parseSemanticModelOutput(completion.content);
     verifiedSemantic = verifySemanticOutput(parsedOutput, builtPrompt.catalog);
   } catch (error) {

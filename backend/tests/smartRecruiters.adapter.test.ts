@@ -934,4 +934,100 @@ describe('SmartRecruiters pagination, detail enrichment, normalization, and safe
     expect(detailFailureRun.updatedCount).toBe(1);
     expect(detailFailureRun.markedMissingCount).toBe(0);
   });
+
+  it('10. accepts numeric department and customField identifiers in detail responses (e.g. CERN)', async () => {
+    const { client, getOpportunities } = createInMemoryPrismaMock();
+    const sourceRow = await createOrUpdateSourceDefinition(
+      {
+        sourceKey: 'sr-cern-numeric',
+        name: 'CERN Numeric IDs',
+        provider: 'SMARTRECRUITERS',
+        baseUrl: 'https://api.smartrecruiters.com/v1/companies',
+        config: { companyIdentifier: 'CERN', pageSize: 10, maxPages: 1 },
+      },
+      client,
+    );
+
+    const numericIdFetch = vi.fn<IngestionFetchLike>(async (input) => {
+      const url = String(input);
+      if (url.includes('/postings?destination=PUBLIC')) {
+        return jsonResponse({
+          offset: 0,
+          limit: 10,
+          totalFound: 1,
+          content: [
+            {
+              id: '744000168463119',
+              name: 'Research Fellowship (Experimental Physics)',
+              company: { identifier: 'CERN', name: 'CERN' },
+              department: { id: 934293, label: 'EP' },
+              typeOfEmployment: { id: 'permanent', label: 'Full-time' },
+              customField: [
+                {
+                  fieldId: '581b3d7ae4b07094e608f782',
+                  fieldLabel: 'Programme',
+                  valueId: '7a2e6e62-0ba9-4c0c-9933-ced35aa46180',
+                  valueLabel: 'Research Fellows',
+                },
+              ],
+            },
+          ],
+        });
+      }
+      if (url.endsWith('/postings/744000168463119')) {
+        return jsonResponse({
+          id: '744000168463119',
+          name: 'Research Fellowship (Experimental Physics)',
+          company: { identifier: 'CERN', name: 'CERN' },
+          location: { city: 'Meyrin', region: 'Geneve', country: 'ch', remote: false, hybrid: false },
+          department: { id: 934293, label: 'EP' },
+          function: { id: 'research', label: 'Research' },
+          typeOfEmployment: { id: 'permanent', label: 'Full-time' },
+          experienceLevel: { id: 'mid_senior_level', label: 'Mid-Senior Level' },
+          customField: [
+            { fieldId: 589309, fieldLabel: 'Department', valueId: 934293, valueLabel: 'EP' },
+            {
+              fieldId: '581b3d7ae4b07094e608f782',
+              fieldLabel: 'Programme',
+              valueId: '7a2e6e62-0ba9-4c0c-9933-ced35aa46180',
+              valueLabel: 'Research Fellows',
+            },
+          ],
+          applyUrl: 'https://jobs.smartrecruiters.com/CERN/744000168463119',
+          postingUrl: 'https://jobs.smartrecruiters.com/CERN/744000168463119',
+          jobAd: {
+            sections: {
+              jobDescription: { title: 'Job Description', text: '<p>Research fellowship at CERN.</p>' },
+            },
+          },
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const sourceMeta = {
+      id: sourceRow.id,
+      sourceKey: sourceRow.sourceKey,
+      name: sourceRow.name,
+      provider: sourceRow.provider,
+      baseUrl: sourceRow.baseUrl,
+      boardUrl: sourceRow.boardUrl,
+      pollIntervalMinutes: sourceRow.pollIntervalMinutes,
+      config: sourceRow.config as Record<string, unknown>,
+    };
+
+    const run = await executeSourceAdapter(
+      smartRecruitersAdapter,
+      sourceMeta,
+      { httpClient: createFastHttpClient(numericIdFetch) },
+      { db: client },
+    );
+
+    expect(run.status).toBe('SUCCESS');
+    expect(run.createdCount).toBe(1);
+    expect(run.failedCount).toBe(0);
+    expect(getOpportunities()).toHaveLength(1);
+    expect(getOpportunities()[0]?.category).toBe('FELLOWSHIP');
+    expect(getOpportunities()[0]?.countryCode).toBe('CH');
+  });
 });

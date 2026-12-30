@@ -25,7 +25,7 @@ import {
   computeProfileContentDigest,
 } from '../utils/matchingDigests.js';
 import { serializeSafeError } from '../utils/redaction.js';
-import { isPairSuppressedByFallback } from './matchSuppression.service.js';
+import { findActiveSuppressedPairKeysInBatch } from './matchSuppression.service.js';
 
 export const DEFAULT_FANOUT_CHUNK_SIZE = 50;
 export const DEFAULT_FANOUT_LEASE_DURATION_MS = 60_000;
@@ -338,6 +338,108 @@ export async function enqueueMatchRecalculationJobInTx(
   `;
 
   return jobId;
+}
+
+/**
+ * Batch-enqueues or coalesces `MatchRecalculationJob` rows in deterministic
+ * `(profileId ASC, opportunityId ASC)` order inside one round-trip to avoid
+ * Neon interactive-transaction timeouts during fanout chunk expansion.
+ */
+export async function enqueueMatchRecalculationJobsBatchInTx(
+  tx: Pick<Prisma.TransactionClient, '$executeRaw'>,
+  inputs: readonly EnqueueJobInTxInput[],
+): Promise<number> {
+  if (inputs.length === 0) {
+    return 0;
+  }
+
+  const ordered = [...inputs].sort((a, b) => {
+    const profileCmp = a.profileId.localeCompare(b.profileId);
+    if (profileCmp !== 0) return profileCmp;
+    return a.opportunityId.localeCompare(b.opportunityId);
+  });
+
+  const ids: string[] = [];
+  const profileIds: string[] = [];
+  const opportunityIds: string[] = [];
+  const configVersions: string[] = [];
+  const profileDigests: Array<string | null> = [];
+  const oppDigests: Array<string | null> = [];
+  const priorities: number[] = [];
+
+  for (const item of ordered) {
+    ids.push(`mrj-${randomUUID()}`);
+    profileIds.push(item.profileId);
+    opportunityIds.push(item.opportunityId);
+    configVersions.push(item.matchingConfigVersion ?? DEFAULT_MATCHING_CONFIG_VERSION);
+    profileDigests.push(item.targetProfileDigest);
+    oppDigests.push(item.targetOpportunityDigest);
+    priorities.push(item.priority ?? 0);
+  }
+
+  await tx.$executeRaw`
+    INSERT INTO "MatchRecalculationJob" (
+      "id",
+      "profileId",
+      "opportunityId",
+      "matchingConfigVersion",
+      "targetProfileDigest",
+      "targetOpportunityDigest",
+      "triggerGeneration",
+      "priority",
+      "status",
+      "availableAt",
+      "createdAt",
+      "updatedAt"
+    )
+    SELECT
+      u."id",
+      u."profileId",
+      u."opportunityId",
+      u."matchingConfigVersion",
+      u."targetProfileDigest",
+      u."targetOpportunityDigest",
+      1,
+      u."priority",
+      'QUEUED'::"MatchRecalculationJobStatus",
+      clock_timestamp(),
+      clock_timestamp(),
+      clock_timestamp()
+    FROM unnest(
+      ${ids}::text[],
+      ${profileIds}::text[],
+      ${opportunityIds}::text[],
+      ${configVersions}::text[],
+      ${profileDigests}::text[],
+      ${oppDigests}::text[],
+      ${priorities}::int[]
+    ) AS u(
+      "id",
+      "profileId",
+      "opportunityId",
+      "matchingConfigVersion",
+      "targetProfileDigest",
+      "targetOpportunityDigest",
+      "priority"
+    )
+    ORDER BY u."profileId" ASC, u."opportunityId" ASC
+    ON CONFLICT ("profileId", "opportunityId")
+    WHERE "status" IN ('QUEUED', 'RUNNING')
+    DO UPDATE SET
+      "matchingConfigVersion" = EXCLUDED."matchingConfigVersion",
+      "targetProfileDigest" = COALESCE(EXCLUDED."targetProfileDigest", "MatchRecalculationJob"."targetProfileDigest"),
+      "targetOpportunityDigest" = COALESCE(EXCLUDED."targetOpportunityDigest", "MatchRecalculationJob"."targetOpportunityDigest"),
+      "triggerGeneration" = "MatchRecalculationJob"."triggerGeneration" + 1,
+      "priority" = GREATEST("MatchRecalculationJob"."priority", EXCLUDED."priority"),
+      "availableAt" = CASE
+        WHEN "MatchRecalculationJob"."status" = 'QUEUED'
+          THEN LEAST("MatchRecalculationJob"."availableAt", clock_timestamp())
+        ELSE "MatchRecalculationJob"."availableAt"
+      END,
+      "updatedAt" = clock_timestamp()
+  `;
+
+  return ordered.length;
 }
 
 /**
@@ -692,7 +794,13 @@ export async function expandFanoutChunk(
           const sortedProfileIds = [...profileDigests.keys()].sort();
           const sortedOpportunityIds = [...oppDigests.keys()].sort();
 
-          let enqueuedJobsCount = 0;
+          const suppressedPairKeys = await findActiveSuppressedPairKeysInBatch(tx, {
+            profileIds: sortedProfileIds,
+            opportunityIds: sortedOpportunityIds,
+            matchingConfigVersion: claimed.matchingConfigVersion,
+          });
+
+          const jobsToEnqueue: EnqueueJobInTxInput[] = [];
           let skippedCurrentCount = 0;
           let skippedSuppressedCount = 0;
 
@@ -716,29 +824,23 @@ export async function expandFanoutChunk(
                 continue;
               }
 
-              const suppressed = await isPairSuppressedByFallback(tx, {
-                profileId: pId,
-                opportunityId: oId,
-                profileDigest: pDigest,
-                opportunityDigest: oDigest,
-                matchingConfigVersion: claimed.matchingConfigVersion,
-              });
-
-              if (suppressed) {
+              const suppressionKey = `${pId}\0${oId}\0${pDigest}\0${oDigest}`;
+              if (suppressedPairKeys.has(suppressionKey)) {
                 skippedSuppressedCount += 1;
                 continue;
               }
 
-              await enqueueMatchRecalculationJobInTx(tx, {
+              jobsToEnqueue.push({
                 profileId: pId,
                 opportunityId: oId,
                 targetProfileDigest: pDigest,
                 targetOpportunityDigest: oDigest,
                 matchingConfigVersion: claimed.matchingConfigVersion,
               });
-              enqueuedJobsCount += 1;
             }
           }
+
+          const enqueuedJobsCount = await enqueueMatchRecalculationJobsBatchInTx(tx, jobsToEnqueue);
 
           // Step 4: Advance cursor & status atomically in the exact same commit.
           if (hasMore) {

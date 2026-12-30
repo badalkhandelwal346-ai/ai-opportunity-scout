@@ -68,9 +68,14 @@ export const smartRecruitersSourceConfigSchema = z
 
 export type SmartRecruitersSourceConfig = z.infer<typeof smartRecruitersSourceConfigSchema>;
 
+const smartRecruitersIdSchema = z
+  .union([z.string(), z.number().transform((value) => String(value))])
+  .nullable()
+  .optional();
+
 const labelValueSchema = z
   .object({
-    id: z.string().nullable().optional(),
+    id: smartRecruitersIdSchema,
     label: z.string().nullable().optional(),
   })
   .passthrough();
@@ -118,9 +123,9 @@ const smartRecruitersJobAdSchema = z
 
 const customFieldEntrySchema = z
   .object({
-    fieldId: z.string().nullable().optional(),
+    fieldId: smartRecruitersIdSchema,
     fieldLabel: z.string().nullable().optional(),
-    valueId: z.string().nullable().optional(),
+    valueId: smartRecruitersIdSchema,
     valueLabel: z.string().nullable().optional(),
   })
   .passthrough();

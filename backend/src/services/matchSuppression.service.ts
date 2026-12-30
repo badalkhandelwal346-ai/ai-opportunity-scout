@@ -320,6 +320,69 @@ export async function isPairSuppressedByFallback(
   return rows[0]?.suppressed === true;
 }
 
+export interface FindSuppressedPairsBatchInput {
+  profileIds: readonly string[];
+  opportunityIds: readonly string[];
+  matchingConfigVersion: string;
+}
+
+interface RawActiveSuppressionPairRow {
+  profileId: string;
+  opportunityId: string;
+  profileDigest: string;
+  opportunityDigest: string;
+}
+
+/**
+ * Batch-fetches active, un-superseded fallback suppressions across a chunk's profile and
+ * opportunity ID sets in one query so fanout expansion does not hit N+1 Neon round-trips.
+ */
+export async function findActiveSuppressedPairKeysInBatch(
+  db: Pick<PrismaClient, '$queryRaw'> | Pick<Prisma.TransactionClient, '$queryRaw'>,
+  input: FindSuppressedPairsBatchInput,
+): Promise<Set<string>> {
+  if (input.profileIds.length === 0 || input.opportunityIds.length === 0) {
+    return new Set();
+  }
+
+  const rows = await db.$queryRaw<RawActiveSuppressionPairRow[]>`
+    SELECT DISTINCT
+      s."profileId",
+      s."opportunityId",
+      s."profileDigest",
+      s."opportunityDigest"
+    FROM "MatchFallbackSuppression" s
+    WHERE s."profileId" = ANY(${[...input.profileIds]}::text[])
+      AND s."opportunityId" = ANY(${[...input.opportunityIds]}::text[])
+      AND s."matchingConfigVersion" = ${input.matchingConfigVersion}
+      AND s."suppressUntil" > clock_timestamp()
+      AND NOT EXISTS (
+        SELECT 1
+        FROM "MatchSuppressionResetEvent" r
+        WHERE r."epoch" > s."baselineEpoch"
+          AND (
+            r."scope" = 'GLOBAL'
+            OR (r."scope" = 'CONFIG' AND r."matchingConfigVersion" = s."matchingConfigVersion")
+            OR (
+              r."scope" = 'PAIR'
+              AND r."profileId" = s."profileId"
+              AND r."opportunityId" = s."opportunityId"
+              AND (
+                r."matchingConfigVersion" IS NULL
+                OR r."matchingConfigVersion" = s."matchingConfigVersion"
+              )
+            )
+          )
+      )
+  `;
+
+  const keys = new Set<string>();
+  for (const row of rows) {
+    keys.add(`${row.profileId}\0${row.opportunityId}\0${row.profileDigest}\0${row.opportunityDigest}`);
+  }
+  return keys;
+}
+
 /**
  * Inserts a terminal fallback suppression row inside an active `J9` transaction that ALREADY holds
  * global parent/job/match locks (`Profile FOR NO KEY UPDATE` -> `Opportunity FOR NO KEY UPDATE` ->
