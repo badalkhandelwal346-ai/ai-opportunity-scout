@@ -645,4 +645,123 @@ describe('NVIDIA Nemotron extraction service', () => {
 
     expect(getProfiles()).toHaveLength(0);
   });
+
+  it('15. disables thinking tokens via chat_template_kwargs and falls back cleanly if provider rejects the parameter', async () => {
+    const validPayload = {
+      fullName: 'Meera Krishnan',
+      email: 'meera@example.edu',
+      phone: null,
+      location: null,
+      headline: null,
+      summary: null,
+      profileLinks: [],
+      educations: [],
+      skills: [{ name: 'Python', category: 'Languages', evidenceType: 'claimed' }],
+      projects: [],
+      experiences: [],
+      achievements: [],
+      interests: [],
+      researchWorks: [],
+      leadershipRoles: [],
+      extracurriculars: [],
+      competitiveProfiles: [],
+    };
+
+    const callBodies: Array<Record<string, unknown>> = [];
+    let callIndex = 0;
+    const fallbackFetch: NemotronFetchLike = async (_url, init) => {
+      callIndex += 1;
+      callBodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+      if (callIndex === 1) {
+        return new Response(
+          JSON.stringify({ error: { message: 'Unknown parameter chat_template_kwargs' } }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify(chatCompletionEnvelope(JSON.stringify(validPayload))), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    };
+
+    const result = await extractProfileFromCvText('Meera Krishnan\nSkills: Python', {
+      ...TEST_OPTIONS,
+      fetchImpl: fallbackFetch,
+    });
+
+    expect(result.fullName).toBe('Meera Krishnan');
+    expect(callBodies).toHaveLength(2);
+    expect(callBodies[0]?.chat_template_kwargs).toEqual({ enable_thinking: false });
+    expect(callBodies[0]?.reasoning_effort).toBeUndefined();
+    expect(callBodies[1]?.chat_template_kwargs).toBeUndefined();
+    expect(callBodies[1]?.reasoning_effort).toBe('low');
+  });
+
+  it('16. tolerates benign LLM placeholder strings and null descriptions while preserving security checks', async () => {
+    const noisyPayload = {
+      fullName: 'Kabir Das',
+      email: 'N/A',
+      phone: 'not provided',
+      location: 'none',
+      headline: null,
+      summary: 'null',
+      profileLinks: [
+        { platform: 'email', label: 'Email', url: 'mailto:kabir@example.com' },
+        { platform: 'github', label: null, url: 'github.com/kabir-das' },
+      ],
+      educations: [
+        {
+          institution: 'IIT Madras',
+          degree: 'B.Tech',
+          fieldOfStudy: null,
+          startDate: '2022',
+          endDate: '2026',
+          description: 'none',
+        },
+      ],
+      skills: [{ name: 'Go', category: 'N/A', evidenceType: 'demonstrated' }],
+      projects: [
+        {
+          title: 'EdgeCache',
+          description: null,
+          technologies: ['Go'],
+          url: 'N/A',
+          startDate: null,
+          endDate: null,
+          status: 'not specified',
+        },
+      ],
+      experiences: [],
+      achievements: [],
+      interests: [],
+      researchWorks: [],
+      leadershipRoles: [],
+      extracurriculars: [],
+      competitiveProfiles: [],
+    };
+
+    const { fetchImpl } = createJsonFetchMock(
+      200,
+      chatCompletionEnvelope(JSON.stringify(noisyPayload)),
+    );
+
+    const extracted = await extractProfileFromCvText('Kabir Das\nIIT Madras\nEdgeCache', {
+      ...TEST_OPTIONS,
+      fetchImpl,
+    });
+
+    expect(extracted.email).toBeNull();
+    expect(extracted.phone).toBeNull();
+    expect(extracted.location).toBeNull();
+    expect(extracted.summary).toBeNull();
+    expect(extracted.profileLinks).toEqual([
+      { platform: 'github', label: null, url: 'https://github.com/kabir-das' },
+    ]);
+    expect(extracted.educations[0]?.fieldOfStudy).toBe('');
+    expect(extracted.educations[0]?.description).toBeNull();
+    expect(extracted.skills[0]?.category).toBeNull();
+    expect(extracted.projects[0]?.description).toBe('');
+    expect(extracted.projects[0]?.url).toBeNull();
+    expect(extracted.projects[0]?.status).toBeNull();
+  });
 });

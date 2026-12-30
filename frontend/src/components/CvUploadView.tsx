@@ -286,14 +286,33 @@ export function CvUploadView() {
                   Profile extracted and saved
                   {extractedProfile.fullName ? ` for ${extractedProfile.fullName}` : ''}.
                 </p>
+                {extractedProfile.headline && (
+                  <p className="text-xs text-[#1E5631]">{extractedProfile.headline}</p>
+                )}
                 <p className="text-xs">
                   Captured {extractedProfile.educations.length} education{' '}
                   {extractedProfile.educations.length === 1 ? 'entry' : 'entries'},{' '}
                   {extractedProfile.skills.length} skills,{' '}
-                  {extractedProfile.projects.length} projects, and{' '}
+                  {extractedProfile.projects.length} projects,{' '}
                   {extractedProfile.experiences.length} experience{' '}
-                  {extractedProfile.experiences.length === 1 ? 'entry' : 'entries'}.
+                  {extractedProfile.experiences.length === 1 ? 'entry' : 'entries'},{' '}
+                  {extractedProfile.researchWorks?.length ?? 0} research{' '}
+                  {(extractedProfile.researchWorks?.length ?? 0) === 1 ? 'entry' : 'entries'}, and{' '}
+                  {extractedProfile.leadershipRoles?.length ?? 0} leadership/volunteering{' '}
+                  {(extractedProfile.leadershipRoles?.length ?? 0) === 1 ? 'role' : 'roles'}.
                 </p>
+                {extractedProfile.skills.length > 0 && (
+                  <p className="text-xs text-[#1E5631]">
+                    Top extracted skills:{' '}
+                    {extractedProfile.skills
+                      .slice(0, 6)
+                      .map((skill) => skill.name)
+                      .join(', ')}
+                    {extractedProfile.skills.length > 6
+                      ? ` (+${extractedProfile.skills.length - 6} more)`
+                      : ''}
+                  </p>
+                )}
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <Link
@@ -356,9 +375,10 @@ export function CvUploadView() {
             </li>
           </ul>
           <div className="rounded-md border border-[#E2DDD2] bg-white p-3 text-xs text-[#5B6675]">
-            <p className="font-medium text-[#122033]">Local Development Notice</p>
+            <p className="font-medium text-[#122033]">Private Account &amp; Match Evaluation</p>
             <p className="mt-1">
-              This workspace runs in single-user local development mode without authentication.
+              Your extracted CV profile is scoped to your signed-in account. After saving, open the
+              Match Dashboard to evaluate opportunities against your updated profile.
             </p>
           </div>
         </aside>

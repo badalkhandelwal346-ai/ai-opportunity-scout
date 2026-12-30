@@ -96,6 +96,7 @@ export interface NemotronCompletionRequest {
   temperature?: number;
   maxTokens: number;
   reasoningEffort?: 'low' | 'medium' | 'high';
+  chatTemplateKwargs?: Record<string, unknown>;
   responseFormat?: Record<string, unknown>;
   promptVersion?: string | null;
   signal?: AbortSignal;
@@ -152,7 +153,7 @@ const INVALID_MODEL_PATTERN =
   /(?:\bmodel\b.*(?:\bnot found\b|\bdoes not exist\b|\bunavailable\b|\bnot supported\b)|\b(?:unknown|invalid)\s+model\b)/i;
 
 const UNSUPPORTED_PARAM_PATTERN =
-  /(?:\bunsupported\b.*\b(?:parameter|field|option|reasoning_effort|response_format|json_schema|temperature|max_tokens|tools)\b|\b(?:reasoning_effort|response_format|json_schema|extra_forbidden|unrecognized field|unknown parameter)\b)/i;
+  /(?:\bunsupported\b.*\b(?:parameter|field|option|reasoning_effort|chat_template_kwargs|response_format|json_schema|temperature|max_tokens|tools)\b|\b(?:reasoning_effort|chat_template_kwargs|response_format|json_schema|extra_forbidden|unrecognized field|unknown parameter|extra inputs are not permitted)\b)/i;
 
 export function attachNemotronErrorMetadata<T extends AppError>(
   error: T,
@@ -984,6 +985,7 @@ export class NemotronGateway {
       max_tokens: request.maxTokens,
       messages: request.messages,
       ...(request.reasoningEffort ? { reasoning_effort: request.reasoningEffort } : {}),
+      ...(request.chatTemplateKwargs ? { chat_template_kwargs: request.chatTemplateKwargs } : {}),
       ...(request.responseFormat ? { response_format: request.responseFormat } : {}),
     };
 

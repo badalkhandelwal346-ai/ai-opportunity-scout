@@ -6,6 +6,7 @@ import {
   type NemotronFetchLike,
 } from '../ai/nemotronGateway.js';
 import { getEnv } from '../config/env.js';
+import { defaultApiLogger, getCurrentRequestId } from '../config/logger.js';
 import { BadGatewayError } from '../utils/appError.js';
 import {
   extractedProfileSchema,
@@ -247,7 +248,7 @@ Mandatory extraction rules:
 10. Athletics & Extracurriculars (extracurriculars): Extract sports tournaments, performing arts, and extracurricular activities (excluding plain interest lists).
 11. Competitive Programming (competitiveProfiles): Extract explicit competitive programming platforms (e.g. LeetCode, Codeforces, CodeChef) with platform, handle (if stated, else null), profileUrl (if stated, else null), integer problemsSolved (e.g. 300 for "300+"), integer rating (e.g. 1600 for "1600+"), and details preserving the exact source wording (e.g. "Contest Rating 1600+; Solved 300+ problems...").
 12. Interests & Hobbies (interests): Extract EVERY individual interest or hobby explicitly listed anywhere in the CV (including final bullets like "Interests & Hobbies: A, B, C" -> separate entries for A, B, C).
-13. Return null for unavailable scalar fields and empty arrays [] for genuinely absent sections. Do not guess age, eligibility, or seniority from incomplete dates. If fieldOfStudy, project description, experience description, research description, leadership description, or extracurricular description is not stated, use "".
+13. Return null for unavailable scalar fields (never placeholder strings like "N/A" or "none", and never "mailto:" URLs in profileLinks) and empty arrays [] for genuinely absent sections. Do not guess age, eligibility, or seniority from incomplete dates. If fieldOfStudy, project description, experience description, research description, leadership description, or extracurricular description is not stated, use "".
 14. Output ONLY valid JSON matching the exact schema with no extra fields.`;
 
 export const CV_EXTRACTION_MAX_RESPONSE_BYTES = 2 * 1024 * 1024; // 2 MB cap for rich CV payloads
@@ -349,39 +350,57 @@ export async function extractProfileFromCvText(
 ): Promise<ExtractedProfileInput> {
   const gateway = options.gateway ?? defaultNemotronGateway;
   const cvTimeoutMs = resolveCvTimeoutMs(options.timeoutMs);
+  const attemptTimeoutMs = cvTimeoutMs > 60_000 ? 60_000 : cvTimeoutMs;
+
+  const baseGatewayRequest = {
+    operation: 'cv_extraction',
+    fetchImpl: options.fetchImpl,
+    apiKey: options.apiKey,
+    model: options.model,
+    baseUrl: options.baseUrl,
+    timeoutMs: cvTimeoutMs,
+    attemptTimeoutMs,
+    signal: options.signal,
+    temperature: 0,
+    maxTokens: 16384,
+    maxResponseBytes: CV_EXTRACTION_MAX_RESPONSE_BYTES,
+    maxRequestBodyBytes: CV_EXTRACTION_MAX_REQUEST_BODY_BYTES,
+    responseFormat: {
+      type: 'json_schema',
+      json_schema: {
+        name: 'cv_profile_extraction',
+        strict: true,
+        schema: CV_EXTRACTION_JSON_SCHEMA,
+      },
+    },
+    messages: [
+      { role: 'system' as const, content: SYSTEM_INSTRUCTION },
+      {
+        role: 'user' as const,
+        content: `Extract structured profile data from the following CV text:\n\n${cvText}`,
+      },
+    ],
+  };
 
   let result;
   try {
-    result = await gateway.completeJson({
-      operation: 'cv_extraction',
-      fetchImpl: options.fetchImpl,
-      apiKey: options.apiKey,
-      model: options.model,
-      baseUrl: options.baseUrl,
-      timeoutMs: cvTimeoutMs,
-      attemptTimeoutMs: cvTimeoutMs,
-      signal: options.signal,
-      temperature: 0,
-      maxTokens: 24576,
-      reasoningEffort: 'low',
-      maxResponseBytes: CV_EXTRACTION_MAX_RESPONSE_BYTES,
-      maxRequestBodyBytes: CV_EXTRACTION_MAX_REQUEST_BODY_BYTES,
-      responseFormat: {
-        type: 'json_schema',
-        json_schema: {
-          name: 'cv_profile_extraction',
-          strict: true,
-          schema: CV_EXTRACTION_JSON_SCHEMA,
-        },
-      },
-      messages: [
-        { role: 'system', content: SYSTEM_INSTRUCTION },
-        {
-          role: 'user',
-          content: `Extract structured profile data from the following CV text:\n\n${cvText}`,
-        },
-      ],
-    });
+    try {
+      // Disable hidden reasoning/thinking tokens for deterministic JSON extraction so real
+      // multi-page CVs complete in ~10-15s instead of burning >100s in reasoning tokens.
+      result = await gateway.completeJson({
+        ...baseGatewayRequest,
+        chatTemplateKwargs: { enable_thinking: false },
+      });
+    } catch (error) {
+      if (error instanceof BadGatewayError && error.code === 'AI_UNSUPPORTED_PARAMETER') {
+        result = await gateway.completeJson({
+          ...baseGatewayRequest,
+          reasoningEffort: 'low',
+        });
+      } else {
+        throw error;
+      }
+    }
   } catch (error) {
     normalizeLegacyCvAuthError(error);
   }
@@ -398,6 +417,15 @@ export async function extractProfileFromCvText(
 
   const validated = extractedProfileSchema.safeParse(parsedJson);
   if (!validated.success) {
+    defaultApiLogger.warn('nemotron.cv_extraction.schema_validation_failed', {
+      requestId: getCurrentRequestId(),
+      model: result.model,
+      issueCount: validated.error.issues.length,
+      issues: validated.error.issues.slice(0, 10).map((issue) => ({
+        path: issue.path.join('.'),
+        code: issue.code,
+      })),
+    });
     throw new BadGatewayError(
       'NVIDIA Nemotron response did not match the required profile schema.',
       'AI_SCHEMA_VALIDATION_FAILED',

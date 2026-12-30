@@ -5,11 +5,33 @@ export const MAX_CV_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
 const PDF_MAGIC_SIGNATURE = '%PDF-';
 const MIN_ALPHANUMERIC_CHARS = 15;
 
+const PDF_SIGNATURE_SCAN_LIMIT_BYTES = 1024;
+
 export function hasPdfSignature(buffer: Buffer): boolean {
   if (!Buffer.isBuffer(buffer) || buffer.length < PDF_MAGIC_SIGNATURE.length) {
     return false;
   }
-  return buffer.subarray(0, PDF_MAGIC_SIGNATURE.length).toString('ascii') === PDF_MAGIC_SIGNATURE;
+  const head = buffer.subarray(0, Math.min(buffer.length, PDF_SIGNATURE_SCAN_LIMIT_BYTES));
+  let offset = 0;
+  // Skip optional UTF-8 BOM if present
+  if (head.length >= 3 && head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf) {
+    offset = 3;
+  }
+  // Skip leading ASCII whitespace bytes before the PDF header
+  while (
+    offset < head.length &&
+    (head[offset] === 0x20 ||
+      head[offset] === 0x09 ||
+      head[offset] === 0x0a ||
+      head[offset] === 0x0d ||
+      head[offset] === 0x00)
+  ) {
+    offset += 1;
+  }
+  return (
+    head.subarray(offset, offset + PDF_MAGIC_SIGNATURE.length).toString('ascii') ===
+    PDF_MAGIC_SIGNATURE
+  );
 }
 
 export function normalizePdfText(rawText: string): string {

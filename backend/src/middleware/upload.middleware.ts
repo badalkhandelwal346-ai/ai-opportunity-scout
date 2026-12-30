@@ -4,7 +4,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { BadRequestError, PayloadTooLargeError } from '../utils/appError.js';
 import { hasPdfSignature, MAX_CV_FILE_SIZE_BYTES } from '../utils/pdf.js';
 
-const ALLOWED_MIME_TYPES = new Set(['application/pdf']);
+const ALLOWED_MIME_TYPES = new Set(['application/pdf', 'application/x-pdf']);
 
 const upload = multer({
   storage: multer.memoryStorage(),

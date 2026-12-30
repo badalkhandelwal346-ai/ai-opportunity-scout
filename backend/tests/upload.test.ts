@@ -186,4 +186,29 @@ describe('Upload validation & PDF extraction', () => {
     expect(text).toContain('IIIT Hyderabad');
     expect(text).toContain('TypeScript');
   });
+
+  it('accepts a spec-valid PDF with UTF-8 BOM / leading whitespace and application/x-pdf MIME type', async () => {
+    const { app, cookieHeader } = createUploadTestApp();
+    const basePdf = createSimplePdfBuffer([
+      'Priya Nair',
+      'M.Sc. Computer Science, IISc Bengaluru',
+      'Research in Distributed Consensus Protocols',
+    ]);
+    const bomPrefixedPdf = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf, 0x20, 0x0a]), basePdf]);
+
+    const res = await request(app)
+      .post('/api/v1/profile/cv')
+      .set('Origin', 'http://localhost:3000')
+      .set('Cookie', [cookieHeader])
+      .attach('cv', bomPrefixedPdf, {
+        filename: 'priya-cv.pdf',
+        contentType: 'application/x-pdf',
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({
+      success: true,
+      data: { id: 'prof_1' },
+    });
+  });
 });

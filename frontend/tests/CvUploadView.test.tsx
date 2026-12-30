@@ -89,6 +89,24 @@ describe('CvUploadView', () => {
     );
   });
 
+  it('accepts .pdf files when browser reports empty MIME type and displays extracted summary', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(api, 'uploadCvWithProgress').mockResolvedValue(MOCK_PROFILE);
+
+    render(<CvUploadView />);
+
+    const fileInput = screen.getByLabelText('Upload CV PDF');
+    const pdfFile = new File(['%PDF-1.4\nSample CV'], 'resume.pdf', { type: '' });
+
+    await user.upload(fileInput, pdfFile);
+    await user.click(screen.getByRole('button', { name: 'Upload & Extract Profile' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent('Profile extracted and saved for Riya Kapoor.');
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('Top extracted skills: TypeScript');
+  });
+
   it('displays error message when backend upload fails', async () => {
     const user = userEvent.setup();
     vi.spyOn(api, 'uploadCvWithProgress').mockRejectedValue(

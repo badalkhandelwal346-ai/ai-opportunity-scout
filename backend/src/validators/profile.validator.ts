@@ -4,12 +4,52 @@ import {
   OPPORTUNITY_WORK_MODE_VALUES,
 } from './opportunity.validator.js';
 
+const LLM_NULL_PLACEHOLDERS = new Set([
+  'n/a',
+  'na',
+  'none',
+  'null',
+  'nil',
+  'not provided',
+  'not specified',
+  'not available',
+  'unavailable',
+  'unknown',
+]);
+
 const emptyStringToNull = (val: unknown): unknown => {
   if (typeof val === 'string') {
     const trimmed = val.trim();
-    return trimmed.length === 0 ? null : trimmed;
+    if (trimmed.length === 0 || LLM_NULL_PLACEHOLDERS.has(trimmed.toLowerCase())) {
+      return null;
+    }
+    return trimmed;
   }
   return val;
+};
+
+const nullToEmptyString = (val: unknown): unknown => {
+  if (val === null || val === undefined) {
+    return '';
+  }
+  return val;
+};
+
+const sanitizeExtractedProfileLinks = (val: unknown): unknown => {
+  if (!Array.isArray(val)) return val;
+  return val.filter((item) => {
+    if (!item || typeof item !== 'object') return true;
+    const rawUrl = (item as { url?: unknown }).url;
+    if (typeof rawUrl !== 'string') return true;
+    const trimmed = rawUrl.trim();
+    if (trimmed.length === 0 || LLM_NULL_PLACEHOLDERS.has(trimmed.toLowerCase())) {
+      return false;
+    }
+    if (trimmed.toLowerCase().startsWith('mailto:')) {
+      return false;
+    }
+    return true;
+  });
 };
 
 const normalizeDomainLikeUrl = (val: unknown): unknown => {
@@ -83,7 +123,7 @@ const extractedEducationSchema = z
   .object({
     institution: z.string().trim().min(1).max(255),
     degree: z.string().trim().min(1).max(255),
-    fieldOfStudy: z.string().trim().max(255),
+    fieldOfStudy: z.preprocess(nullToEmptyString, z.string().trim().max(255)),
     startDate: nullableShortTextSchema,
     endDate: nullableShortTextSchema,
     description: z.preprocess(emptyStringToNull, z.string().trim().min(1).max(4000).nullable()),
@@ -101,7 +141,7 @@ const extractedSkillSchema = z
 const extractedProjectSchema = z
   .object({
     title: z.string().trim().min(1).max(255),
-    description: z.string().trim().max(4000),
+    description: z.preprocess(nullToEmptyString, z.string().trim().max(4000)),
     technologies: z.array(z.string().trim().min(1).max(100)),
     url: nullableHttpUrlSchema,
     startDate: nullableShortTextSchema,
@@ -114,7 +154,7 @@ const extractedExperienceSchema = z
   .object({
     organization: z.string().trim().min(1).max(255),
     role: z.string().trim().min(1).max(255),
-    description: z.string().trim().max(4000),
+    description: z.preprocess(nullToEmptyString, z.string().trim().max(4000)),
     startDate: nullableShortTextSchema,
     endDate: nullableShortTextSchema,
   })
@@ -141,7 +181,7 @@ const extractedResearchWorkSchema = z
     status: nullableShortTextSchema,
     startDate: nullableShortTextSchema,
     endDate: nullableShortTextSchema,
-    description: z.string().trim().max(4000),
+    description: z.preprocess(nullToEmptyString, z.string().trim().max(4000)),
   })
   .strict();
 
@@ -153,7 +193,7 @@ const extractedLeadershipRoleSchema = z
     location: nullableShortTextSchema,
     startDate: nullableShortTextSchema,
     endDate: nullableShortTextSchema,
-    description: z.string().trim().max(4000),
+    description: z.preprocess(nullToEmptyString, z.string().trim().max(4000)),
   })
   .strict();
 
@@ -161,7 +201,7 @@ const extractedExtracurricularSchema = z
   .object({
     title: z.string().trim().min(1).max(255),
     category: nullableShortTextSchema,
-    description: z.string().trim().max(4000),
+    description: z.preprocess(nullToEmptyString, z.string().trim().max(4000)),
     startDate: nullableShortTextSchema,
     endDate: nullableShortTextSchema,
   })
@@ -186,7 +226,10 @@ export const extractedProfileSchema = z
     location: nullableShortTextSchema,
     headline: z.preprocess(emptyStringToNull, z.string().trim().min(1).max(300).nullable()),
     summary: z.preprocess(emptyStringToNull, z.string().trim().min(1).max(4000).nullable()),
-    profileLinks: z.array(extractedProfileLinkSchema),
+    profileLinks: z.preprocess(
+      sanitizeExtractedProfileLinks,
+      z.array(extractedProfileLinkSchema),
+    ),
     educations: z.array(extractedEducationSchema),
     skills: z.array(extractedSkillSchema),
     projects: z.array(extractedProjectSchema),

@@ -34,7 +34,12 @@ export function validateCvFile(file: File): string | null {
   if (!file.name.toLowerCase().endsWith('.pdf')) {
     return 'Only .pdf files are supported.';
   }
-  if (file.type !== 'application/pdf') {
+  const normalizedType = file.type.trim().toLowerCase();
+  if (
+    normalizedType.length > 0 &&
+    normalizedType !== 'application/pdf' &&
+    normalizedType !== 'application/x-pdf'
+  ) {
     return 'Invalid file type. Please select a valid PDF document.';
   }
   if (file.size === 0) {
@@ -121,6 +126,20 @@ export function uploadCvWithProgress(
           'Unable to reach the backend server. Ensure the API server is running.',
           0,
           'NETWORK_ERROR',
+        ),
+      );
+    };
+
+    xhr.onabort = () => {
+      reject(new ApiClientError('CV upload was cancelled.', 0, 'UPLOAD_ABORTED'));
+    };
+
+    xhr.ontimeout = () => {
+      reject(
+        new ApiClientError(
+          'CV upload timed out before extraction finished. Please retry.',
+          408,
+          'UPLOAD_TIMEOUT',
         ),
       );
     };
