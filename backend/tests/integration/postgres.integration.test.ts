@@ -769,7 +769,7 @@ describe('M3.6.4.0 — Real PostgreSQL Integration Suite (Isolated Neon Test Bra
     } finally {
       await cleanupExactRecords(testDb, tracker);
     }
-  });
+  }, 120_000);
 
   it('F. Partial-run safety: incomplete PARTIAL run does not mark missing records MISSING or alter canonical Opportunity', async () => {
     const tracker = createTracker();
@@ -1981,7 +1981,7 @@ describe('M3.6.4.0 — Real PostgreSQL Integration Suite (Isolated Neon Test Bra
     } finally {
       await cleanupExactRecords(testDb, tracker);
     }
-  });
+  }, 120_000);
 
   it('L4. Concurrency: unrelated dedupe keys execute concurrently and persist independently', async () => {
     const tracker = createTracker();

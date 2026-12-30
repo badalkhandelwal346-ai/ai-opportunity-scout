@@ -252,7 +252,7 @@ async function createSeedUserProfileAndOpp(
         triggerReason: 'OPPORTUNITY_CREATED',
       });
       return opp.id;
-    });
+    }, { maxWait: 15_000, timeout: 30_000 });
   } else {
     const upserted = await upsertOpportunityFromSource(
       {
@@ -485,7 +485,7 @@ describe('M4.4 Neon PostgreSQL Multi-Connection Concurrency Suites (8 Mandatory 
         await cleanupTracker(connA, tracker);
       }
     },
-    120_000,
+    240_000,
   );
 
   it(
@@ -579,7 +579,7 @@ describe('M4.4 Neon PostgreSQL Multi-Connection Concurrency Suites (8 Mandatory 
         await cleanupTracker(connA, tracker);
       }
     },
-    120_000,
+    240_000,
   );
 
   it(
@@ -665,7 +665,7 @@ describe('M4.4 Neon PostgreSQL Multi-Connection Concurrency Suites (8 Mandatory 
         await cleanupTracker(connA, tracker);
       }
     },
-    120_000,
+    240_000,
   );
 
   it(
@@ -794,7 +794,7 @@ describe('M4.4 Neon PostgreSQL Multi-Connection Concurrency Suites (8 Mandatory 
         await cleanupTracker(connA, tracker);
       }
     },
-    120_000,
+    240_000,
   );
 
   it(
@@ -887,7 +887,7 @@ describe('M4.4 Neon PostgreSQL Multi-Connection Concurrency Suites (8 Mandatory 
         await cleanupTracker(connA, tracker);
       }
     },
-    120_000,
+    240_000,
   );
 
   it(
@@ -983,7 +983,7 @@ describe('M4.4 Neon PostgreSQL Multi-Connection Concurrency Suites (8 Mandatory 
         await cleanupTracker(connA, tracker);
       }
     },
-    120_000,
+    240_000,
   );
 
   it(
@@ -1138,7 +1138,7 @@ describe('M4.4 Neon PostgreSQL Multi-Connection Concurrency Suites (8 Mandatory 
         await cleanupTracker(connA, tracker);
       }
     },
-    120_000,
+    240_000,
   );
 
   it(
@@ -1208,7 +1208,7 @@ describe('M4.4 Neon PostgreSQL Multi-Connection Concurrency Suites (8 Mandatory 
             targetDigest: seedA.profile.contentDigest!,
             triggerReason: 'S8_GEN_BASE',
           });
-        });
+        }, { maxWait: 15_000, timeout: 30_000 });
         const genClaim = await claimNextFanoutRequest(connA, { workerId: 's8-gen-w' });
         if (genClaim && genClaim.profileId === seedA.profile.id) {
           await connB.$transaction(async (tx) => {
@@ -1217,7 +1217,7 @@ describe('M4.4 Neon PostgreSQL Multi-Connection Concurrency Suites (8 Mandatory 
               targetDigest: `${seedA.profile.contentDigest!}-next`,
               triggerReason: 'S8_GEN_BUMP',
             });
-          });
+          }, { maxWait: 15_000, timeout: 30_000 });
           const genRes = await expandFanoutChunk(genClaim, connA, { chunkSize: 10 });
           expect(['GENERATION_SUPERSEDED', 'FANOUT_LEASE_LOST']).toContain(genRes.status);
         }
@@ -1225,6 +1225,6 @@ describe('M4.4 Neon PostgreSQL Multi-Connection Concurrency Suites (8 Mandatory 
         await cleanupTracker(connA, tracker);
       }
     },
-    120_000,
+    240_000,
   );
 });

@@ -24,7 +24,8 @@
     "db:migrate": "tsx scripts/deploy-migrations.ts --dev",
     "db:migrate:deploy": "tsx scripts/deploy-migrations.ts",
     "db:migrate:test": "tsx scripts/migrate-test-db.ts",
-    "db:migrate:audit": "tsx scripts/check-migration-safety.ts"
+    "db:migrate:audit": "tsx scripts/check-migration-safety.ts",
+    "db:verify-target": "tsx scripts/verify-db-identity.ts"
   },
   "keywords": [],
   "author": "",

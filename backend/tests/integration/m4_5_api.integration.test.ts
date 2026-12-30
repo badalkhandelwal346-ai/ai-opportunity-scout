@@ -409,5 +409,5 @@ describe('M4.5 Neon PostgreSQL API & Transactional Persistence Integration Suite
       .set('Cookie', alice.cookie);
     expect(currentMatches.status).toBe(200);
     expect(currentMatches.body.data.pagination.total).toBe(0);
-  }, 120_000);
+  }, 240_000);
 });

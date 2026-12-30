@@ -256,5 +256,18 @@ Verified security controls:
 
 ## 9. CI/CD Workflows
 
-- [ci.yml](file:///Users/badalkhandelwal/ai-opportunity-scout/.github/workflows/ci.yml): Automatic verification on `main` push and PRs (`secret-hygiene`, `backend-ci`, `frontend-ci`) running `prisma validate`, `db:migrate:audit`, `typecheck`, `lint`, unit suites, production builds (`build:webpack` on frontend), and `--omit=dev --audit-level=critical` audits without requiring production secrets.
+- [ci.yml](file:///Users/badalkhandelwal/ai-opportunity-scout/.github/workflows/ci.yml): Automatic verification on `main` push and PRs (`secret-hygiene`, `backend-ci`, `frontend-ci`) running `prisma validate`, `db:migrate:audit`, `typecheck`, `lint`, unit suites, production builds (`build:webpack` on frontend), and both full (`dev` + `prod`) and `--omit=dev` dependency audits (`--audit-level=high`) without requiring production secrets.
 - [isolated-integration.yml](file:///Users/badalkhandelwal/ai-opportunity-scout/.github/workflows/isolated-integration.yml): Manual `workflow_dispatch`-only workflow locked to the `isolated-test` GitHub environment requiring explicit branch confirmation (`aos-m3-6-1-test`) and isolated `TEST_DATABASE_URL` / `TEST_DIRECT_URL` secrets; never targets development or production databases.
+
+---
+
+## 10. Staging Pre-Flight, Monitoring Gaps & Security Escalation (`M4.7`)
+
+- **Staging Templates & Pre-Migration Identity Check:** See [deploy/staging/README.md](file:///Users/badalkhandelwal/ai-opportunity-scout/deploy/staging/README.md) and `npm --prefix backend run db:verify-target` ([verify-db-identity.ts](file:///Users/badalkhandelwal/ai-opportunity-scout/backend/scripts/verify-db-identity.ts)).
+- **Current Monitoring & Alerting Gaps (Requires Platform Wiring During Staging/Prod Provisioning):**
+  - Application processes emit structured JSON logs (`metrics.snapshot`, `worker.db_unavailable`, `worker.repeated_failures_detected`, `http.request.unhandled_error`) and expose `/api/v1/health`, `/api/v1/ready`, and optional worker `/health` + `/ready` HTTP endpoints.
+  - External log aggregation, uptime monitors, and paging/webhook alert rules (PagerDuty/Slack/email/Metrics sink) are **not** provisioned or tested in code alone and remain an operational prerequisite prior to launch.
+- **Security Incident Escalation Procedure:**
+  1. Immediately quiesce affected API/worker replicas if active credential abuse or SSRF/auth bypass is suspected.
+  2. Rotate compromised credentials (`JWT_SECRET`, `NVIDIA_API_KEY`, Neon role credentials, `NEON_API_KEY`), clear stale sessions (`JWT_SECRET` rotation invalidates active cookies), and audit `IngestionRun` / `MatchSuppressionResetEvent` / admin logs for unauthorized mutations.
+  3. Capture sanitized JSON logs (`requestId` correlation) and restore/verify clean database state from pre-incident Neon branch/snapshot before reopening traffic.
