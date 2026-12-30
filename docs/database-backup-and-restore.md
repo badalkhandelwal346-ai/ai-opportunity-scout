@@ -122,7 +122,7 @@ Run every check below **before** restoring user or worker traffic:
    npm --prefix backend exec prisma migrate status
    ```
    Confirm migration history matches the intended pre-incident baseline with zero failed/pending inconsistencies.
-3. **Critical Table Existence (All 18 Core Tables + `_prisma_migrations`):**
+3. **Critical Table Existence (All 28 Core Tables + `_prisma_migrations`):**
    ```sql
    SELECT table_name
    FROM information_schema.tables
@@ -130,7 +130,8 @@ Run every check below **before** restoring user or worker traffic:
      AND table_type = 'BASE TABLE'
    ORDER BY table_name;
    ```
-   Confirm presence of: `_prisma_migrations`, `User`, `Profile`, `Education`, `Skill`, `Project`, `Experience`, `Achievement`, `Interest`, `ProfileLink`, `ResearchWork`, `LeadershipRole`, `ExtracurricularActivity`, `CompetitiveProgrammingProfile`, `SourceDefinition`, `IngestionRun`, `Opportunity`, `OpportunitySkill`, `OpportunitySourceRecord`.
+   Confirm presence of `_prisma_migrations` and all application tables (`User`, `Profile`, `ProfilePreference`, `Education`, `Skill`, `Project`, `Experience`, `Achievement`, `Interest`, `ProfileLink`, `ResearchWork`, `LeadershipRole`, `ExtracurricularActivity`, `CompetitiveProgrammingProfile`, `SourceDefinition`, `IngestionRun`, `Opportunity`, `OpportunitySkill`, `OpportunitySourceRecord`, `OpportunityMatch`, `MatchFanoutRequest`, `MatchRecalculationJob`, `MatchFallbackSuppression`, `MatchSuppressionResetEvent`, `MatchSuppressionState`, `AiProviderBudgetState`, `AiProviderRequestLease`) matching `EXPECTED_CORE_TABLES` in `backend/src/config/targetIdentityCheck.ts`.
+   > **Current Operational Status (`M4.7`):** While this procedure and `npm --prefix backend run db:verify-target` are verified, an end-to-end backup & restore drill remains **BLOCKED** until a dedicated staging database project/branch and `pg_dump`/`pg_restore` CLI tooling are provisioned.
 4. **Row-Count Verification:**
    Compare row counts against the pre-migration baseline recorded in Checkpoint 1:
    ```sql

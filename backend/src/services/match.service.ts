@@ -458,6 +458,41 @@ async function loadOwnedProfile(
   return profile;
 }
 
+async function resolveOptionalOwnedProfileDigest(
+  db: Pick<PrismaClient, 'profile'>,
+  userId: string,
+): Promise<{ id: string; contentDigest: string } | null> {
+  const row = await db.profile.findUnique({
+    where: { userId },
+    select: { id: true, contentDigest: true },
+  });
+  if (!row) {
+    return null;
+  }
+  if (row.contentDigest !== null) {
+    return { id: row.id, contentDigest: row.contentDigest };
+  }
+  const hydrated = await loadOwnedProfile(db, userId);
+  return {
+    id: hydrated.id,
+    contentDigest: computeProfileContentDigest(hydrated),
+  };
+}
+
+async function resolveOwnedProfileDigest(
+  db: Pick<PrismaClient, 'profile'>,
+  userId: string,
+): Promise<{ id: string; contentDigest: string }> {
+  const resolved = await resolveOptionalOwnedProfileDigest(db, userId);
+  if (!resolved) {
+    throw new NotFoundError(
+      'No profile found for this account. Upload a CV or create a profile first.',
+      'PROFILE_NOT_FOUND',
+    );
+  }
+  return resolved;
+}
+
 class MatchStaleInputConflictError extends ConflictError {
   constructor() {
     super(
@@ -646,8 +681,8 @@ export async function listUserMatches(
   const query = listMatchesQuerySchema.parse(rawQuery ?? {});
   const now = (serviceOptions.now ?? (() => new Date()))();
   const activeModelId = resolveConfiguredModelId(serviceOptions.model);
-  const profile = await loadOwnedProfile(db, ownerId);
-  const currentProfileDigest = computeProfileContentDigest(profile);
+  const profile = await resolveOwnedProfileDigest(db, ownerId);
+  const currentProfileDigest = profile.contentDigest;
 
   const deadlineCutoff =
     query.deadlineWithinDays !== undefined
@@ -830,8 +865,8 @@ export async function getUserMatchForOpportunity(
   const targetOpportunityId = assertOpportunityId(opportunityId);
   const now = (serviceOptions.now ?? (() => new Date()))();
   const activeModelId = resolveConfiguredModelId(serviceOptions.model);
-  const profile = await loadOwnedProfile(db, ownerId);
-  const currentProfileDigest = computeProfileContentDigest(profile);
+  const profile = await resolveOwnedProfileDigest(db, ownerId);
+  const currentProfileDigest = profile.contentDigest;
 
   const opportunity = await db.opportunity.findUnique({
     where: { id: targetOpportunityId },
@@ -867,6 +902,24 @@ export async function recomputeUserMatchForOpportunity(
   rawOptions: RecomputeMatchOptions = {},
   db: PrismaClient = prisma,
   serviceOptions: MatchServiceOptions = {},
+): Promise<RecomputeMatchResult> {
+  return recomputeUserMatchInternal(userId, opportunityId, rawOptions, db, serviceOptions);
+}
+
+interface PreloadedMatchSnapshot {
+  profile: PersistedProfile;
+  currentProfileDigest: string;
+  opportunity: PersistedOpportunity;
+  existingMatch: PersistedMatchWithOpportunity | null;
+}
+
+async function recomputeUserMatchInternal(
+  userId: string,
+  opportunityId: string,
+  rawOptions: RecomputeMatchOptions = {},
+  db: PrismaClient = prisma,
+  serviceOptions: MatchServiceOptions = {},
+  preloadedSnapshot?: PreloadedMatchSnapshot,
 ): Promise<RecomputeMatchResult> {
   const ownerId = assertUserId(userId);
   const targetOpportunityId = assertOpportunityId(opportunityId);
@@ -912,29 +965,38 @@ export async function recomputeUserMatchForOpportunity(
     assertNotAborted(signal);
     const evalNow = resolveEvaluationNow(rawOptions.now, serviceOptions.now);
 
-    const profile = await loadOwnedProfile(db, ownerId);
-    const opportunity = await db.opportunity.findUnique({
-      where: { id: targetOpportunityId },
-      include: MATCH_OPPORTUNITY_INCLUDE,
-    });
+    const usePreloaded = attempt === 0 && preloadedSnapshot !== undefined;
+    const profile = usePreloaded
+      ? preloadedSnapshot.profile
+      : await loadOwnedProfile(db, ownerId);
+    const opportunity = usePreloaded
+      ? preloadedSnapshot.opportunity
+      : await db.opportunity.findUnique({
+          where: { id: targetOpportunityId },
+          include: MATCH_OPPORTUNITY_INCLUDE,
+        });
 
     if (!opportunity) {
       throw new NotFoundError('Opportunity not found.', 'OPPORTUNITY_NOT_FOUND');
     }
 
-    const snapshotProfileDigest = computeProfileContentDigest(profile);
+    const snapshotProfileDigest = usePreloaded
+      ? preloadedSnapshot.currentProfileDigest
+      : computeProfileContentDigest(profile);
     const snapshotOpportunityDigest = computeOpportunityContentDigest(opportunity);
 
     if (!parsedBody.force && attempt === 0) {
-      const existing = await db.opportunityMatch.findUnique({
-        where: {
-          profileId_opportunityId: {
-            profileId: profile.id,
-            opportunityId: opportunity.id,
-          },
-        },
-        include: MATCH_INCLUDE,
-      });
+      const existing = usePreloaded
+        ? preloadedSnapshot.existingMatch
+        : await db.opportunityMatch.findUnique({
+            where: {
+              profileId_opportunityId: {
+                profileId: profile.id,
+                opportunityId: opportunity.id,
+              },
+            },
+            include: MATCH_INCLUDE,
+          });
 
       if (existing) {
         const dto = toOpportunityMatchDto(
@@ -1092,7 +1154,12 @@ export async function recomputeDueMatchesForUser(
     ];
   }
 
-  const selectedCandidates: Array<{ opportunityId: string; isCurrentHit: boolean }> = [];
+  const selectedCandidates: Array<{
+    opportunityId: string;
+    isCurrentHit: boolean;
+    opportunity?: PersistedOpportunity;
+    existingMatch?: PersistedMatchWithOpportunity | null;
+  }> = [];
   let scannedCount = 0;
 
   if (parsed.opportunityIds && parsed.opportunityIds.length > 0) {
@@ -1121,7 +1188,7 @@ export async function recomputeDueMatchesForUser(
         selectedCandidates.push({ opportunityId: id, isCurrentHit: false });
         continue;
       }
-      const existing = matchByOppId.get(id);
+      const existing = matchByOppId.get(id) ?? null;
       let isCurrent = false;
       if (existing && !parsed.force) {
         const oppDigest = computeOpportunityContentDigest(opp);
@@ -1135,7 +1202,12 @@ export async function recomputeDueMatchesForUser(
         });
         isCurrent = freshness.freshnessStatus === 'CURRENT';
       }
-      selectedCandidates.push({ opportunityId: id, isCurrentHit: isCurrent });
+      selectedCandidates.push({
+        opportunityId: id,
+        isCurrentHit: isCurrent,
+        opportunity: opp,
+        existingMatch: existing,
+      });
     }
   } else {
     let skip = 0;
@@ -1169,7 +1241,7 @@ export async function recomputeDueMatchesForUser(
         if (selectedCandidates.length >= parsed.limit) {
           break;
         }
-        const existing = matchByOppId.get(opp.id);
+        const existing = matchByOppId.get(opp.id) ?? null;
         if (!parsed.force && existing) {
           const oppDigest = computeOpportunityContentDigest(opp);
           const freshness = assessMatchFreshness({
@@ -1184,7 +1256,12 @@ export async function recomputeDueMatchesForUser(
             continue;
           }
         }
-        selectedCandidates.push({ opportunityId: opp.id, isCurrentHit: false });
+        selectedCandidates.push({
+          opportunityId: opp.id,
+          isCurrentHit: false,
+          opportunity: opp,
+          existingMatch: existing,
+        });
       }
 
       if (pageOpps.length < take) {
@@ -1226,7 +1303,31 @@ export async function recomputeDueMatchesForUser(
       const candidate = selectedCandidates[currentIdx]!;
 
       try {
-        const recomputeResult = await recomputeUserMatchForOpportunity(
+        if (candidate.isCurrentHit && candidate.existingMatch && !parsed.force) {
+          results[currentIdx] = {
+            opportunityId: candidate.opportunityId,
+            status: 'CACHE_HIT',
+            match: toOpportunityMatchDto(
+              candidate.existingMatch,
+              currentProfileDigest,
+              activeModelId,
+              evalNow,
+            ),
+            error: null,
+          };
+          continue;
+        }
+
+        const preloadedSnapshot: PreloadedMatchSnapshot | undefined = candidate.opportunity
+          ? {
+              profile,
+              currentProfileDigest,
+              opportunity: candidate.opportunity,
+              existingMatch: candidate.existingMatch ?? null,
+            }
+          : undefined;
+
+        const recomputeResult = await recomputeUserMatchInternal(
           ownerId,
           candidate.opportunityId,
           {
@@ -1243,6 +1344,7 @@ export async function recomputeDueMatchesForUser(
           },
           db,
           serviceOptions,
+          preloadedSnapshot,
         );
 
         results[currentIdx] = {
@@ -1355,10 +1457,7 @@ export async function getUserMatchingStatus(
   const dueSoonCutoff = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000);
 
   const [profile, upcomingOpenDeadlinesCount, dueWithin14DaysCount] = await Promise.all([
-    db.profile.findUnique({
-      where: { userId: ownerId },
-      include: PROFILE_INCLUDE,
-    }),
+    resolveOptionalOwnedProfileDigest(db, ownerId),
     db.opportunity.count({
       where: {
         status: 'OPEN',
@@ -1402,7 +1501,7 @@ export async function getUserMatchingStatus(
     };
   }
 
-  const currentProfileDigest = computeProfileContentDigest(profile);
+  const currentProfileDigest = profile.contentDigest;
   const isCurrentSql = buildMatchFreshnessIsCurrentSql({
     currentProfileDigest,
     activeModelId,

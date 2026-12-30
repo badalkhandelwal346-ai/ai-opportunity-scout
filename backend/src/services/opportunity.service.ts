@@ -1108,6 +1108,33 @@ function buildUserMatchSummary(
   };
 }
 
+async function resolveOptionalDiscoveryProfileDigest(
+  db: PrismaClient,
+  userId: string,
+): Promise<{ id: string; contentDigest: string } | null> {
+  const row = await db.profile.findUnique({
+    where: { userId },
+    select: { id: true, contentDigest: true },
+  });
+  if (!row) {
+    return null;
+  }
+  if (row.contentDigest !== null) {
+    return { id: row.id, contentDigest: row.contentDigest };
+  }
+  const hydrated = await db.profile.findUnique({
+    where: { userId },
+    include: DISCOVERY_PROFILE_INCLUDE,
+  });
+  if (!hydrated) {
+    return null;
+  }
+  return {
+    id: hydrated.id,
+    contentDigest: computeProfileContentDigest(hydrated),
+  };
+}
+
 export async function listOpportunitiesForUser(
   userId: string,
   rawQuery: Partial<DiscoverOpportunitiesQuery> | unknown = {},
@@ -1168,10 +1195,7 @@ export async function listOpportunitiesForUser(
   const skip = (query.page - 1) * query.limit;
 
   const [ownedProfile, items, total] = await Promise.all([
-    db.profile.findUnique({
-      where: { userId: ownerId },
-      include: DISCOVERY_PROFILE_INCLUDE,
-    }),
+    resolveOptionalDiscoveryProfileDigest(db, ownerId),
     db.opportunity.findMany({
       where,
       include: OPPORTUNITY_INCLUDE,
@@ -1182,9 +1206,7 @@ export async function listOpportunitiesForUser(
     db.opportunity.count({ where }),
   ]);
 
-  const currentProfileDigest = ownedProfile
-    ? computeProfileContentDigest(ownedProfile)
-    : null;
+  const currentProfileDigest = ownedProfile ? ownedProfile.contentDigest : null;
 
   const matchByOpportunityId = new Map<
     string,
@@ -1295,16 +1317,11 @@ export async function getOpportunityDetailForUser(
   const activeModelId = resolveConfiguredModelId(options.model);
 
   const [ownedProfile, opportunity] = await Promise.all([
-    db.profile.findUnique({
-      where: { userId: ownerId },
-      include: DISCOVERY_PROFILE_INCLUDE,
-    }),
+    resolveOptionalDiscoveryProfileDigest(db, ownerId),
     getOpportunityById(opportunityId, db),
   ]);
 
-  const currentProfileDigest = ownedProfile
-    ? computeProfileContentDigest(ownedProfile)
-    : null;
+  const currentProfileDigest = ownedProfile ? ownedProfile.contentDigest : null;
 
   const ownedMatch = ownedProfile
     ? await db.opportunityMatch.findUnique({

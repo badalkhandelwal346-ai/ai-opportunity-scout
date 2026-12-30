@@ -70,6 +70,47 @@ async function measureLatencies(
   };
 }
 
+async function measureConcurrentLatencies(
+  concurrency: number,
+  totalRequests: number,
+  fn: (index: number) => Promise<number>,
+): Promise<{
+  concurrency: number;
+  count: number;
+  errors: number;
+  p50Ms: number;
+  p95Ms: number;
+  maxMs: number;
+}> {
+  const samples: number[] = [];
+  let errors = 0;
+  let cursor = 0;
+
+  const worker = async () => {
+    while (true) {
+      const idx = cursor;
+      cursor += 1;
+      if (idx >= totalRequests) return;
+      const start = performance.now();
+      const status = await fn(idx);
+      const elapsed = performance.now() - start;
+      if (status >= 400) errors += 1;
+      samples.push(elapsed);
+    }
+  };
+
+  await Promise.all(Array.from({ length: concurrency }, () => worker()));
+  const sorted = [...samples].sort((a, b) => a - b);
+  return {
+    concurrency,
+    count: totalRequests,
+    errors,
+    p50Ms: percentile(sorted, 50),
+    p95Ms: percentile(sorted, 95),
+    maxMs: Math.round((sorted[sorted.length - 1] ?? 0) * 100) / 100,
+  };
+}
+
 describe('M4.7 Pre-Staging Multi-Process E2E, Worker, Security & Performance Suite', () => {
   let testDb: PrismaClient;
   let identity: VerifiedTestDatabaseIdentity;
@@ -584,6 +625,7 @@ describe('M4.7 Pre-Staging Multi-Process E2E, Worker, Security & Performance Sui
       expect(detailOpp.status).toBe(200);
 
       // Step 11-13: Single recompute, batch recompute, evidence, and dashboard status
+      const singleStart = performance.now();
       const recomputeSingle = await fetch(
         `${apiBase}/api/v1/matches/${createdOpps[1]!.id}/recompute`,
         {
@@ -596,6 +638,7 @@ describe('M4.7 Pre-Staging Multi-Process E2E, Worker, Security & Performance Sui
           body: JSON.stringify({}),
         },
       );
+      const singleRecomputeMs = Math.round((performance.now() - singleStart) * 100) / 100;
       expect(recomputeSingle.status).toBe(200);
 
       const batchStart = performance.now();
@@ -667,10 +710,16 @@ describe('M4.7 Pre-Staging Multi-Process E2E, Worker, Security & Performance Sui
       expect(beforeExpiryRow?.status).toBe('OPEN');
 
       const futureExpiryNow = new Date(baseNow.getTime() + 24 * 60 * 60 * 1000);
+      const ingestStart = performance.now();
       const ingestCycle = await ingestionBoot.worker!.runCycle(futureExpiryNow);
+      const ingestionCycleMs = Math.round((performance.now() - ingestStart) * 100) / 100;
       expect(ingestCycle.ranDeadlineSweep).toBe(true);
       expect(ingestCycle.expiredOpportunitiesCount).toBeGreaterThanOrEqual(1);
       expect(ingestMetrics.getSnapshot().ingestion.deadlinesExpiredTotal).toBeGreaterThanOrEqual(1);
+
+      const warmMatchStart = performance.now();
+      await matchingBoot.worker!.runCycle(futureExpiryNow);
+      const warmMatchCycleMs = Math.round((performance.now() - warmMatchStart) * 100) / 100;
 
       const secondSweepCount = await expirePassedDeadlines(futureExpiryNow, testDb);
       expect(secondSweepCount).toBe(0);
@@ -695,12 +744,26 @@ describe('M4.7 Pre-Staging Multi-Process E2E, Worker, Security & Performance Sui
           )
         ).status,
       );
+      const oppDetailLat = await measureLatencies(5, async () =>
+        (
+          await fetch(`${apiBase}/api/v1/opportunities/${createdOpps[1]!.id}`, {
+            headers: { Cookie: aliceCookie },
+          })
+        ).status,
+      );
       const matchListLat = await measureLatencies(5, async () =>
         (
           await fetch(
             `${apiBase}/api/v1/matches?page=1&limit=5&search=${encodeURIComponent('M4.7')}`,
             { headers: { Cookie: aliceCookie } },
           )
+        ).status,
+      );
+      const matchDetailLat = await measureLatencies(5, async () =>
+        (
+          await fetch(`${apiBase}/api/v1/matches/${createdOpps[1]!.id}`, {
+            headers: { Cookie: aliceCookie },
+          })
         ).status,
       );
       const statusLat = await measureLatencies(5, async () =>
@@ -710,6 +773,16 @@ describe('M4.7 Pre-Staging Multi-Process E2E, Worker, Security & Performance Sui
           })
         ).status,
       );
+      const concurrentLoadLat = await measureConcurrentLatencies(4, 12, async (idx) => {
+        const endpoint =
+          idx % 3 === 0
+            ? `${apiBase}/api/v1/opportunities?page=1&limit=5&search=${encodeURIComponent('M4.7')}`
+            : idx % 3 === 1
+              ? `${apiBase}/api/v1/matches?page=1&limit=5&search=${encodeURIComponent('M4.7')}`
+              : `${apiBase}/api/v1/matches/status`;
+        return (await fetch(endpoint, { headers: { Cookie: aliceCookie } })).status;
+      });
+      expect(concurrentLoadLat.errors).toBe(0);
 
       // Bounded graceful shutdown timing for all 3 live processes
       const shutdownStart = performance.now();
@@ -731,15 +804,21 @@ describe('M4.7 Pre-Staging Multi-Process E2E, Worker, Security & Performance Sui
               ingestionWorker: ingestionStartupMs,
             },
             shutdownMs,
+            singleRecomputeMs,
             batchRecompute2Ms: batchMs,
             matchingWorkerCycleMs: workerCycleMs,
+            matchingWorkerIdleCycleMs: warmMatchCycleMs,
+            ingestionWorkerCycleMs: ingestionCycleMs,
             matchingJobsClaimed: cycleOut.jobsClaimed,
             endpoints: {
               health: healthLat,
               ready: readyLat,
               opportunitiesList: oppListLat,
+              opportunityDetail: oppDetailLat,
               matchesList: matchListLat,
+              matchDetail: matchDetailLat,
               matchesStatus: statusLat,
+              concurrentReadLoad: concurrentLoadLat,
             },
           },
         }),

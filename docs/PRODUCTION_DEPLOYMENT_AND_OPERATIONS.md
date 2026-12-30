@@ -233,7 +233,7 @@ Verified security controls:
 - **SSRF & Upload Hardening:** Outbound ingestion adapters enforce DNS-pinned private/loopback IPv4/IPv6 CIDR blocking and manual redirect verification; CV uploads restrict extension (`.pdf`), MIME (`application/pdf`), 5 MB max size, and `%PDF-` magic-byte header verification.
 - **Dependency Audit Baseline (`npm audit`):**
   - **Backend (`npm --prefix backend audit` and `npm --prefix backend audit --omit=dev`):** **`0` vulnerabilities** (`prisma@^7.10.1`, `@prisma/client@^7.10.1`, `@prisma/adapter-neon@^7.10.1`, with semver-compatible `3.x` `overrides` pinning `effect@^3.22.6` to resolve `GHSA-7589-6fvf-x4pw` and `mysql2@^3.27.0` to resolve `GHSA-f763-mv98-7rv9`).
-  - **Frontend (`npm --prefix frontend audit` and `npm --prefix frontend audit --omit=dev`):** **`0` vulnerabilities** (`next@^16.5.0`, `react@^19.3.1`, `react-dom@^19.3.1`, `vitest@^5.1.2`, `@vitest/coverage-v8@^5.1.2`, `@vitejs/plugin-react@^5.2.0` -> `vite@7.3.8`, `jsdom@^31.3.0` -> `parse5@8.1.1`). Zero overrides required in `frontend`.
+  - **Frontend (`npm --prefix frontend audit` and `npm --prefix frontend audit --omit=dev`):** **`0` vulnerabilities** (`next@^16.5.0`, `react@^19.3.1`, `react-dom@^19.3.1`, `vitest@^5.1.2`, `@vitest/coverage-v8@^5.1.2`, `@vitejs/plugin-react@^5.2.0` -> `vite@7.3.8`, `jsdom@^31.3.0` -> `parse5@8.1.1`, `@typescript-eslint/typescript-estree` transitive `minimatch@11.0.31` resolving `GHSA-p9q2-3w37-w9wr`). Zero overrides required in `frontend`.
 
 ---
 
@@ -256,7 +256,7 @@ Verified security controls:
 
 ## 9. CI/CD Workflows
 
-- [ci.yml](file:///Users/badalkhandelwal/ai-opportunity-scout/.github/workflows/ci.yml): Automatic verification on `main` push and PRs (`secret-hygiene`, `backend-ci`, `frontend-ci`) running `prisma validate`, `db:migrate:audit`, `typecheck`, `lint`, unit suites, production builds (`build:webpack` on frontend), and both full (`dev` + `prod`) and `--omit=dev` dependency audits (`--audit-level=high`) without requiring production secrets.
+- [ci.yml](file:///Users/badalkhandelwal/ai-opportunity-scout/.github/workflows/ci.yml): Automatic verification on `main` push and PRs (`secret-hygiene`, `backend-ci`, `frontend-ci`) running `prisma validate`, `db:migrate:audit`, `typecheck`, `lint`, unit suites, production builds (`build:webpack` on frontend), and both full (`dev` + `prod`) and `--omit=dev` dependency audits (`--audit-level=low`, catching critical/high/moderate/low vulnerabilities) without requiring production secrets.
 - [isolated-integration.yml](file:///Users/badalkhandelwal/ai-opportunity-scout/.github/workflows/isolated-integration.yml): Manual `workflow_dispatch`-only workflow locked to the `isolated-test` GitHub environment requiring explicit branch confirmation (`aos-m3-6-1-test`) and isolated `TEST_DATABASE_URL` / `TEST_DIRECT_URL` secrets; never targets development or production databases.
 
 ---
@@ -264,9 +264,12 @@ Verified security controls:
 ## 10. Staging Pre-Flight, Monitoring Gaps & Security Escalation (`M4.7`)
 
 - **Staging Templates & Pre-Migration Identity Check:** See [deploy/staging/README.md](file:///Users/badalkhandelwal/ai-opportunity-scout/deploy/staging/README.md) and `npm --prefix backend run db:verify-target` ([verify-db-identity.ts](file:///Users/badalkhandelwal/ai-opportunity-scout/backend/scripts/verify-db-identity.ts)).
-- **Current Monitoring & Alerting Gaps (Requires Platform Wiring During Staging/Prod Provisioning):**
+- **Code-Level Read & Worker Query Optimizations (`M4.7`):** Read-only discovery/match/status endpoints resolve cached `Profile.contentDigest` via single-row lookup (falling back to full hydration only when `null`), `recomputeDueMatchesForUser` short-circuits already-loaded `CURRENT` cache hits and passes preloaded entities into `attempt === 0`, and `executeClaimedMatchJob` reuses parent snapshots fetched by `claimNextMatchRecalculationJob`.
+- **Target Staging Performance Budgets (Co-Located Region Deployment):** `/api/v1/health` p95 `< 25 ms`, `/api/v1/ready` p95 `< 150 ms`, read endpoints (`opportunities`, `matches`, `matches/status`) p95 `< 500 ms`, single match recompute `< 3 s` excluding external LLM time, zero HTTP `5xx` under 4-way concurrent read load. Cross-region developer-laptop measurements against US-East-2 Neon add ~300 ms RTT per roundtrip and are tracked separately from deployed same-region baselines.
+- **Empirical Live NVIDIA NIM Latency Note (`M4.7`):** Controlled synthetic live CV extraction against `nvidia/nemotron-3.5-super-vl-120b-a12b` (`https://integrate.api.nvidia.com/v1`) succeeded (`HTTP 200`) in `43.29 s` (`886` prompt / `3626` completion tokens) and failed closed (`AI_SERVICE_TIMEOUT` `504`) under an aggressive `30 s` ceiling. Staging ingress/reverse proxies serving synchronous `POST /api/v1/profile/cv` and `POST /api/v1/matches/*/recompute` **must** allow upstream request timeouts `>= 120 s` (matching `NVIDIA_TIMEOUT_MS=120000`).
+- **Current Monitoring, Infra & Backup Gaps (Requires Platform Wiring During Staging Provisioning):**
   - Application processes emit structured JSON logs (`metrics.snapshot`, `worker.db_unavailable`, `worker.repeated_failures_detected`, `http.request.unhandled_error`) and expose `/api/v1/health`, `/api/v1/ready`, and optional worker `/health` + `/ready` HTTP endpoints.
-  - External log aggregation, uptime monitors, and paging/webhook alert rules (PagerDuty/Slack/email/Metrics sink) are **not** provisioned or tested in code alone and remain an operational prerequisite prior to launch.
+  - Cloud hosting for the 4 processes, dedicated staging Neon database + backup/restore drill, live deployed browser E2E, staging-specific `NVIDIA_API_KEY`, and external log aggregation/alert webhooks remain **BLOCKED** until provisioned/authorized.
 - **Security Incident Escalation Procedure:**
   1. Immediately quiesce affected API/worker replicas if active credential abuse or SSRF/auth bypass is suspected.
   2. Rotate compromised credentials (`JWT_SECRET`, `NVIDIA_API_KEY`, Neon role credentials, `NEON_API_KEY`), clear stale sessions (`JWT_SECRET` rotation invalidates active cookies), and audit `IngestionRun` / `MatchSuppressionResetEvent` / admin logs for unauthorized mutations.

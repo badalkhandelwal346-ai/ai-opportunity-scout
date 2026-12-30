@@ -20,7 +20,7 @@ import {
   WorkerHealthTracker,
   type WorkerHealthSnapshot,
 } from '../config/workerHealth.js';
-import type { PrismaClient } from '../generated/prisma/client.js';
+import type { Prisma, PrismaClient } from '../generated/prisma/client.js';
 import {
   isTransientDbConflictError,
   DEFAULT_MATCHING_CONFIG_VERSION,
@@ -261,12 +261,21 @@ export async function executeClaimedMatchJob(
     }
 
     const evalNow = nowFn();
+    type LoadedProfile = Prisma.ProfileGetPayload<{ include: typeof PROFILE_INCLUDE }>;
+    type LoadedOpportunity = Prisma.OpportunityGetPayload<{ include: typeof WORKER_OPP_INCLUDE }>;
+    const cachedProfile = claim.preloadedProfile as LoadedProfile | undefined;
+    const cachedOpportunity = claim.preloadedOpportunity as LoadedOpportunity | undefined;
+
     const [profile, opportunity, existingMatch] = await Promise.all([
-      db.profile.findUnique({ where: { id: claim.profileId }, include: PROFILE_INCLUDE }),
-      db.opportunity.findUnique({
-        where: { id: claim.opportunityId },
-        include: WORKER_OPP_INCLUDE,
-      }),
+      cachedProfile !== undefined
+        ? Promise.resolve(cachedProfile)
+        : db.profile.findUnique({ where: { id: claim.profileId }, include: PROFILE_INCLUDE }),
+      cachedOpportunity !== undefined
+        ? Promise.resolve(cachedOpportunity)
+        : db.opportunity.findUnique({
+            where: { id: claim.opportunityId },
+            include: WORKER_OPP_INCLUDE,
+          }),
       db.opportunityMatch.findUnique({
         where: {
           profileId_opportunityId: {

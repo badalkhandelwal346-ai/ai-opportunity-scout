@@ -60,6 +60,8 @@ export interface ClaimedMatchRecalculationJob {
   staleDeferralCount: number;
   workerId: string;
   leaseToken: string;
+  preloadedProfile?: unknown;
+  preloadedOpportunity?: unknown;
 }
 
 export interface JobLeaseFence {
@@ -371,6 +373,8 @@ export async function claimNextMatchRecalculationJob(
     staleDeferralCount: claimedRow.staleDeferralCount,
     workerId: claimedRow.workerId,
     leaseToken: claimedRow.leaseToken,
+    preloadedProfile: profile,
+    preloadedOpportunity: opportunity,
   };
 }
 
