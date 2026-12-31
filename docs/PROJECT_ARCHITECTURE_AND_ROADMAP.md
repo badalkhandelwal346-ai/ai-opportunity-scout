@@ -28,10 +28,10 @@ This document is the central technical architecture, implementation status, and 
 ### Git & Milestone Snapshot
 
 - **Branch:** `main` (synchronized with `origin/main`)
-- **Last Verified Commit Before M4.6:** `9e3d2cc` — M4.5 Matching & Opportunity Discovery Experience
-- **Latest Implemented Milestone:** **M4.6 — Production Readiness & Deployment Hardening** *(code/config/runbooks/CI complete; live cloud production deployment not yet executed)*
-- **Current Phase:** End-to-end backend matching, background recalculation worker (`M4.4`), authenticated discovery/preferences/status APIs, Next.js user workbench (`M4.5`), and production readiness/deployment hardening (`M4.6`) are implemented and verified.
-- **Immediate Next Milestone:** **Live Staging/Production Provisioning & M5 — Deadline Alerts, Application Tracking & Ingestion Source Enablement** (`PROPOSED`)
+- **Latest Verified Baseline Commit:** `537bb30` — `fix(matching): reject invalid worker model overrides`
+- **Latest Implemented Milestone:** **M4.6 — Production Readiness & Deployment Hardening (`COMPLETE`); M4.7 — Staging & Zero-Cost Proxy Preparation (`IN PROGRESS` — live cloud deployment & staging verification pending `M4.7.3`)**
+- **Current Phase:** End-to-end backend matching, background recalculation worker (`M4.4`), authenticated discovery/preferences/status APIs, Next.js user workbench (`M4.5`), production readiness/deployment hardening (`M4.6`), and same-origin Vercel `/api/*` rewrite proxy & staging template alignment (`M4.7.2`) are implemented. Live cloud deployment and staging verification remain pending `M4.7.3`.
+- **Immediate Next Milestone:** **M4.7.3 — Authorized Live Staging Validation** (Vercel + Render Free API + Neon Staging) followed by **M4.8 / M5** (Async CV extraction, notifications, and tracking).
 
 ### Completed vs Planned Milestone Matrix
 
@@ -47,17 +47,19 @@ This document is the central technical architecture, implementation status, and 
 | **M4.2.3.3** | Hybrid semantic matching engine (`m4.2.3-hybrid-v1` + resilient deterministic fallback) | **COMPLETE** | `6e4e56d` |
 | **M4.3** | Matching persistence service (`match.service.ts`) & authenticated API (`/api/v1/matches`) | **COMPLETE** | `1ccec25` |
 | **M4.4** | Automated matching worker, fanout queues, suppression state & provider budget coordinator | **COMPLETE** | `d204ea1` |
-| **M4.5** | Discovery API (`/api/v1/opportunities`), transactional `PATCH /api/v1/profile/preferences`, `/api/v1/matches/status`, SQL freshness/deadline queries, and Next.js `/dashboard`, `/opportunities`, `/opportunities/[opportunityId]`, `/preferences` UI | **COMPLETE** | `9e3d2cc` |
-| **M4.6** | Fail-closed prod config validation, low-cardinality metrics, worker health states & optional probe HTTP servers, static migration safety audit, Next.js security headers, CI/CD workflows & operations runbook | **COMPLETE** *(not yet deployed to live cloud)* | Pending M4.6 commit |
-| **M5–M8** | Deadline notifications/alerts, application tracker, and multi-replica scaling hardening | **PROPOSED** | *Formal specifications not yet approved* |
+| **M4.5** | Discovery API (`/api/v1/opportunities`), transactional `PATCH /api/v1/profile/preferences`, `/api/v1/matches/status`, SQL freshness/deadline queries, and Next.js `/dashboard`, `/opportunities`, `/opportunities/[opportunityId]`, `/matches/[opportunityId]`, `/preferences` UI | **COMPLETE** | `9e3d2cc` |
+| **M4.6** | Fail-closed prod config validation, low-cardinality metrics, worker health states & optional probe HTTP servers, static migration safety audit, Next.js security headers, CI/CD workflows & operations runbook | **COMPLETE** *(Pre-deploy)* | `2ce47e5`, `1323f63`, `39e858e` |
+| **M4.7** | Staging templates (`deploy/staging/`), target DB identity verification, CV/ingestion/model hardening, same-origin Vercel `/api/*` rewrite (`M4.7.2`) | **IN PROGRESS** *(Live staging deploy & verification pending `M4.7.3`)* | `72fba65`, `27fa3f2`, `3fbd8b6`, `e454822`, `b8d764e`, `537bb30` |
+| **M5–M8** | Asynchronous CV extraction, deadline notifications/alerts, application tracking, and multi-replica scaling hardening | **PROPOSED** | *Formal specifications not yet approved* |
 
 ### Outstanding Architecture Decisions & Known System Limitations
 
-1. **Both background workers ship opt-in:** Registered ingestion adapters implement the ingestion contract and `matchingWorker.ts` implements automated fanout/recalculation, while shipped `SourceDefinition` configurations (`sr-cern`, `euraxess-rss-job-feed`, `curated-programmes-v1`) default to `enabled: false`, `INGESTION_WORKER_ENABLED` defaults to `false`, and `MATCHING_WORKER_ENABLED` defaults to `false`.
-2. **Database queue state vs worker liveness:** `/api/v1/matches/status` reports PostgreSQL `MatchFanoutRequest` and `MatchRecalculationJob` counts honestly and explicitly notes that queue rows alone cannot guarantee whether a standalone worker process is actively polling.
-3. **Per-process rate limiting:** `express-rate-limit` uses in-memory `MemoryStore`; horizontally scaled multi-replica deployments will require edge/WAF limits or a shared rate-limit store.
-4. **Live NVIDIA NIM tests require explicit manual verification:** Automated test suites verify `NemotronGateway` and matching with deterministic fetch mocks (`NemotronFetchLike`) rather than calling live NVIDIA endpoints in CI.
-5. **Frontend Turbopack IPC constraint in sandboxed/local macOS environments:** Default `next build` (Turbopack) hits host loopback IPC `EPERM` on restricted hosts, while `next build --webpack` compiles the complete Next.js production bundle cleanly.
+1. **Both background workers remain disabled for initial `$0` deployment:** Registered ingestion adapters implement the ingestion contract and `matchingWorker.ts` implements automated fanout/recalculation, while shipped `SourceDefinition` configurations (`sr-cern`, `euraxess-rss-job-feed`, `curated-programmes-v1`) default to `enabled: false` and both `INGESTION_WORKER_ENABLED` and `MATCHING_WORKER_ENABLED` default to `"false"` (automated background execution is deferred in the initial Vercel Hobby + Render Free `$0` staging topology).
+2. **Same-origin Vercel `/api/*` proxy & cold-start CV timeout risk:** Production frontend builds require `BACKEND_ORIGIN` (`https://`) to rewrite `/api/:path*` → `${BACKEND_ORIGIN}/api/:path*` (`next.config.ts`) and force `getApiBaseUrl()` to `''` (ignoring `NEXT_PUBLIC_API_URL`) so browser requests use relative `/api/v1/...` paths with host-only `SameSite=Lax` cookies; however, Vercel's external rewrite timeout is `120 s`, creating a cold-start timeout risk for synchronous `POST /api/v1/profile/cv` (`~50–60 s` Render Free wake + `~43 s` observed live CV extraction). Live cookie, CSRF, `TRUSTED_PROXY_HOPS` (explicitly omitted rather than guessed in `env.api.staging.example`, because incorrect hop counts distort `req.ip` client-IP extraction and rate limiting), and upload validation remain pending `M4.7.3`.
+3. **Database queue state vs worker liveness:** `/api/v1/matches/status` reports PostgreSQL `MatchFanoutRequest` and `MatchRecalculationJob` counts honestly and explicitly notes that queue rows alone cannot guarantee whether a standalone worker process is actively polling.
+4. **Per-process rate limiting:** `express-rate-limit` uses in-memory `MemoryStore`; horizontally scaled multi-replica deployments will require edge/WAF limits or a shared rate-limit store.
+5. **Live NVIDIA NIM tests require explicit manual verification:** Automated test suites verify `NemotronGateway` and matching with deterministic fetch mocks (`NemotronFetchLike`) rather than calling live NVIDIA endpoints in CI.
+6. **Frontend Turbopack IPC constraint in sandboxed/local macOS environments:** Default `next build` (Turbopack) hits host loopback IPC `EPERM` on restricted hosts, while `next build --webpack` compiles the complete Next.js production bundle cleanly.
 
 ---
 
@@ -72,13 +74,13 @@ AI Opportunity Scout helps students, researchers, and early-career engineers ide
 | 1 | User registers and signs in | **IMPLEMENTED** | Email/password auth + `HttpOnly` JWT cookie + `/login` and `/register` pages |
 | 2 | User uploads a PDF CV | **IMPLEMENTED** | Next.js upload view (`/`), `multer` 5 MB memory check, `%PDF-` signature validation |
 | 3 | Nemotron extracts structured profile data | **IMPLEMENTED** | Strict JSON schema via `NemotronGateway` + Zod anti-fabrication validation |
-| 4 | User reviews and edits their profile & preferences | **PARTIALLY IMPLEMENTED** | Full CV profile sections editable at `/profile` + `PATCH /api/v1/profile`; `ProfilePreference` API/UI is `PLANNED` |
-| 5 | Platform collects opportunities from supported providers | **IMPLEMENTED (Requires Operator Enablement)** | Ingestion adapters, orchestrator, and worker are implemented, **but** shipped sources default to `enabled: false` and background scheduling requires an operator to enable target sources and run [worker.ts](../backend/src/worker.ts) with `INGESTION_WORKER_ENABLED=true` (or trigger manual admin retries) |
+| 4 | User reviews and edits their profile & preferences | **IMPLEMENTED** | Full CV profile sections (`/profile`, `PATCH /api/v1/profile`) and all 9 matching preference fields (`/preferences`, `PATCH /api/v1/profile/preferences`) |
+| 5 | Platform collects opportunities from supported providers | **IMPLEMENTED (Requires Operator Enablement)** | Ingestion adapters, orchestrator, and worker are implemented (`M3`), **but** shipped sources default to `enabled: false` and background workers remain disabled in the initial `$0` deployment (manual admin retries supported) |
 | 6 | Opportunities are normalized, deduplicated, and tracked | **IMPLEMENTED** | URL canonicalization, `dedupeKey`, advisory-locked upserts, and per-source provenance records |
 | 7 | Matching engine evaluates eligibility & relevance | **IMPLEMENTED** | Deterministic (`M4.2.2`) + PII-scrubbed semantic + verified hybrid scoring (`M4.2.3.3`) |
-| 8 | Matches are persisted & served through authenticated APIs | **IMPLEMENTED** | `OpportunityMatch` persistence + `GET`/`POST /api/v1/matches` (`M4.3`) |
-| 9 | User explores opportunities, match evidence & deadlines in UI | **PLANNED** | Backend `/api/v1/matches` API ready; frontend dashboard & detail pages not yet implemented |
-| 10 | Automated match refreshes, deadline alerts & tracking | **PLANNED** | Background matching deferred to `M4.4` (`PENDING DESIGN REVIEW`); notifications & tracking `PROPOSED` |
+| 8 | Matches are persisted & served through authenticated APIs | **IMPLEMENTED** | `OpportunityMatch` persistence + `/api/v1/matches` (`M4.3`) + `/api/v1/opportunities` & `/api/v1/matches/status` (`M4.5`) |
+| 9 | User explores opportunities, match evidence & deadlines in UI | **IMPLEMENTED** | Next.js `/dashboard`, `/opportunities`, `/opportunities/[opportunityId]`, and `/matches/[opportunityId]` (`M4.5`) |
+| 10 | Automated match refreshes, deadline alerts & tracking | **PARTIALLY IMPLEMENTED / PROPOSED** | `M4.4` matching worker (`matchingWorker.ts`) is implemented in code (deferred/disabled in initial `$0` deploy); notifications & application tracking remain `PROPOSED` |
 
 ---
 
@@ -87,22 +89,20 @@ AI Opportunity Scout helps students, researchers, and early-career engineers ide
 The frontend ([frontend/](../frontend)) uses Next.js 16 App Router, React 19, TypeScript, and Tailwind CSS 4. Every user-facing capability is classified strictly from actual frontend routes ([frontend/src/app/](../frontend/src/app)) and mounted backend routers ([backend/src/routes/](../backend/src/routes)):
 
 ### Authentication — **IMPLEMENTED**
-- **Registration, Login & Session Controls:** `/register` (`RegisterView`), `/login` (`LoginView`), `AuthProvider`, navbar controls, and cookie-authenticated requests (`credentials: 'include'`) backed by `/api/v1/auth/*`.
+- **Registration, Login & Session Controls:** `/register` (`RegisterView`), `/login` (`LoginView`), `AuthProvider`, navbar controls, and cookie-authenticated requests (`credentials: 'include'`) routed via Vercel same-origin `/api/*` rewrites (enforced in production) or `NEXT_PUBLIC_API_URL` / localhost fallback (dev/test only) backed by `/api/v1/auth/*`.
 
-### Profile — **PARTIALLY IMPLEMENTED**
-- **CV Extraction & Profile Editing:** **IMPLEMENTED** — `/` (`CvUploadView`), `/profile` (`ProfileEditorView`) covering headline, summary, location, links, skills (`demonstrated` vs `claimed`), education, projects, experiences, research works, achievements, leadership roles, extracurriculars, interests, and competitive programming profiles via `POST /api/v1/profile/cv`, `GET /api/v1/profile`, `PATCH /api/v1/profile`, and `GET /api/v1/profile/skills`.
-- **Matching Preferences Editing (`ProfilePreference`):** **PLANNED** — Schema, canonical digests, and scoring support exist in backend, but no HTTP mutation API or frontend preferences UI exists yet.
+### Profile & Preferences — **IMPLEMENTED**
+- **CV Extraction & Profile Editing:** `/` (`CvUploadView`), `/profile` (`ProfileEditorView`) covering headline, summary, location, links, skills (`demonstrated` vs `claimed`), education, projects, experiences, research works, achievements, leadership roles, extracurriculars, interests, and competitive programming profiles via `POST /api/v1/profile/cv`, `GET /api/v1/profile`, `PATCH /api/v1/profile`, and `GET /api/v1/profile/skills`.
+- **Matching Preferences Editing (`ProfilePreference`):** `/preferences` (`PreferencesEditorView`) edits all 9 preference fields atomically via `PATCH /api/v1/profile/preferences`, syncing `Profile.contentDigest` and coalescing fanout recalculation in one transaction (`M4.5`).
 
-### Dashboard — **PLANNED**
-- Personalized recommendations, match scores, eligibility overview cards, recent opportunities feed, upcoming deadline widgets, and profile completeness scoring are not yet implemented in the frontend.
+### Dashboard — **IMPLEMENTED**
+- **Matching Workbench (`/dashboard`, `MatchingDashboardView`):** Displays KPI summary cards, queue backlog indicators, bounded status polling, `<= 20` batch recompute trigger, filters/sorting, and onboarding/empty states via `GET /api/v1/matches/status` and `GET /api/v1/matches`.
 
-### Opportunity Discovery — **PARTIALLY IMPLEMENTED (Backend Matching API Only)**
-- **Authenticated User Match Listing API:** **IMPLEMENTED** (`GET /api/v1/matches` with `eligibilityStatus`, `confidence`, `freshnessStatus`, `minScore`, `category`, `workMode`, `countryCode`, `search`, sorting by `score`/`computedAt`, and pagination).
-- **Standalone Opportunity Catalog API & Discovery Frontend UI:** **PLANNED** (`listOpportunities` exists as an internal service helper, not yet mounted as an HTTP route; no discovery UI exists in `frontend/`).
+### Opportunity Discovery — **IMPLEMENTED**
+- **Discovery Catalog (`/opportunities`, `OpportunityDiscoveryView`):** Authenticated browsing/filtering/sorting of persisted opportunities (`GET /api/v1/opportunities`), showing both evaluated matches and unevaluated postings (`"Not yet evaluated"`, zero fabricated scores) plus on-demand fit evaluation.
 
-### Opportunity Details — **PARTIALLY IMPLEMENTED (Backend Match Detail API Only)**
-- **Authenticated Single Match Detail API:** **IMPLEMENTED** (`GET /api/v1/matches/:opportunityId` exposes full breakdown, `eligibilityChecks`, `componentScores`, `matchingSkills`, `missingSkills`, `strengths`, `weaknesses`, `verifiedEvidence`, `aiEvaluationStatus`, `freshnessStatus`, and `opportunity` summary including `applicationUrl`).
-- **Frontend Opportunity Detail View:** **PLANNED** — No opportunity detail page exists in `frontend/src/app/`.
+### Opportunity & Match Details — **IMPLEMENTED**
+- **Combined Detail Views (`/opportunities/[opportunityId]` & `/matches/[opportunityId]`, `OpportunityMatchDetailView`):** Renders full posting metadata, `ELIGIBILITY_UNKNOWN` / `STALE` / `FALLBACK_DETERMINISTIC` disclosures, `UNAVAILABLE` vs numeric component scores, verified citation provenance (`EvidenceProvenancePanel`), and safe `http:`/`https:` apply links.
 
 ### Notifications — **PLANNED**
 - Opportunity match alerts, deadline reminders, and Telegram or email delivery have no schema, service, worker, or UI implementation yet (`PROPOSED`).
@@ -117,15 +117,16 @@ The frontend ([frontend/](../frontend)) uses Next.js 16 App Router, React 19, Ty
 
 ```mermaid
 flowchart TB
-  subgraph Client["Frontend Layer (Next.js 16 + React 19 + Tailwind CSS 4)"]
-    UIAuth["Auth, CV Upload & Profile Editor Pages (IMPLEMENTED)"]
-    UIFuture["Dashboard, Match Discovery, Preferences & Admin UI (PLANNED)"]
+  subgraph Client["Frontend Layer (Vercel Hobby: Next.js 16 + React 19 + Tailwind CSS 4)"]
+    UIAuth["Auth, CV Upload, Profile, Preferences, Dashboard & Discovery UI (IMPLEMENTED)"]
+    Proxy["Same-Origin /api/* Rewrite Proxy (BACKEND_ORIGIN, <=120s gateway)"]
+    UIFuture["Admin Web Console & Notification Settings (PLANNED)"]
   end
 
-  subgraph ApiServer["Backend HTTP API (Node.js + Express 5 + TypeScript ESM)"]
+  subgraph ApiServer["Render Free API Service (Node.js + Express 5 + Workers Disabled)"]
     Security["Helmet, CORS, Request ID, CSRF Origin Check, Rate Limits, Shutdown Guard"]
     AuthAPI["/api/v1/auth & /api/v1/profile (IMPLEMENTED)"]
-    MatchAPI["/api/v1/matches Single & Batch API (IMPLEMENTED)"]
+    MatchAPI["/api/v1/opportunities & /api/v1/matches (IMPLEMENTED)"]
     AdminAPI["/api/v1/admin/ingestion Operations API (IMPLEMENTED)"]
   end
 
@@ -136,24 +137,25 @@ flowchart TB
     MatchService["Match Persistence Service (Digests, Snapshot Re-verify, Advisory Locks)"]
   end
 
-  subgraph IngestionPipeline["Opportunity Ingestion Subsystem (IMPLEMENTED - Operator Gated)"]
-    Worker["Standalone Scheduler Worker (worker.ts - Opt-in INGESTION_WORKER_ENABLED)"]
+  subgraph IngestionPipeline["Opportunity Ingestion Subsystem (IMPLEMENTED - Disabled at $0)"]
+    Worker["Standalone Ingestion Worker (worker.ts - Opt-in INGESTION_WORKER_ENABLED=false)"]
     Orchestrator["Orchestrator + Execution Coordinator (Leases & Heartbeats)"]
     Adapters["Adapter Registry (Greenhouse, Lever, Ashby, SmartRecruiters, EURAXESS, GitHub, Curated)"]
     HttpGuard["IngestionHttpClient (SSRF DNS Pinning, Redirect & Size Guards, Host Rate Limiter)"]
     OppService["Opportunity Normalization, Deduplication & Status Reconciliation"]
   end
 
-  subgraph Database["Database Layer (Neon PostgreSQL + Prisma 7)"]
-    DB[("Neon PostgreSQL: 20 Models, PgBouncer Runtime Pool + Direct Migrations")]
+  subgraph Database["Database Layer (Neon Staging PostgreSQL + Prisma 7)"]
+    DB[("Neon PostgreSQL: 27 Domain + Migration Tables, PgBouncer Pool + Direct Migrations")]
   end
 
-  subgraph FutureAutomation["Future Capabilities (PLANNED / PROPOSED)"]
-    M44["M4.4 Automated Match Recalculation Workers (PLANNED)"]
-    Notify["M5+ Notification Dispatch: Email / Telegram Alerts (PROPOSED)"]
+  subgraph DeferredAndFuture["Background Workers (Disabled at $0) & Proposed Capabilities"]
+    M44["M4.4 Matching Worker (matchingWorker.ts - IMPLEMENTED, Deferred at $0)"]
+    Notify["M6+ Notification Dispatch: Email / Telegram Alerts (PROPOSED)"]
   end
 
-  UIAuth -->|HttpOnly Cookie + CORS| Security
+  UIAuth -->|Same-Origin Cookies + Relative /api/v1/*| Proxy
+  Proxy -->|HTTPS External Rewrite| Security
   UIFuture -.->|Planned UI Integration| Security
   Security --> AuthAPI
   Security --> MatchAPI
@@ -415,19 +417,21 @@ Implemented across [match.service.ts](../backend/src/services/match.service.ts),
 | **M2** | Authentication & Ownership | User registration/login, bcrypt cost 12, `HttpOnly` JWT cookies, CSRF Origin/Referer, per-endpoint rate limits, 1:1 User–Profile isolation | **COMPLETE** | M1 |
 | **M3** | Opportunity Ingestion & Reliability | 7 source adapters, immutable registry, SSRF DNS-pinning client, orchestrator, lifecycle/leases/heartbeat recovery, standalone worker (`worker.ts`), admin ops API, structured observability, shutdown coordinator, isolated Neon test suite | **COMPLETE** | M2 |
 | **M4.2–M4.3** | Matching Data Model, Engine & Persistence API | Content digests, deterministic eligibility/scoring (`M4.2.2`), `NemotronGateway` (`M4.2.3.1`), semantic catalogs & verifier (`M4.2.3.2`), hybrid scoring (`M4.2.3.3`), `OpportunityMatch` persistence & `/api/v1/matches` (`M4.3`) | **COMPLETE** | M1–M3 |
-| **M4.4** | Automated Matching & Background Recalculation | Asynchronous recalculation when matching-relevant profile or opportunity data changes; preference-triggered recalculation subject to the M4.4/M5 scope decision | **PLANNED — PENDING DESIGN REVIEW** | M4.3, `worker.ts` / coordinator patterns |
-| **M5** | Profile Preferences, Discovery & Match UX *(Scope illustrative)* | Preferences API/UI, `/api/v1/opportunities` browse API, Next.js Dashboard, Match Discovery & Detail views | **PROPOSED** | M4.3 / M4.4 |
-| **M6** | Notifications & Deadline Alerts *(Scope illustrative)* | Scheduled/digest notifications for high-fit matches and upcoming deadlines (email / Telegram channels) | **PROPOSED** | M4.4, M5 |
-| **M7** | Application Tracking & User Workflow *(Scope illustrative)* | Saved opportunities, application status workflow, feedback loop for match quality | **PROPOSED** | M5 |
-| **M8** | Production Scale & Multi-Replica Hardening *(Scope illustrative)* | Distributed rate limiting, expanded provider coverage, admin web UI, operational scaling | **PROPOSED** | M5–M7 |
+| **M4.4** | Automated Matching & Background Recalculation | Persistent `MatchFanoutRequest` / `MatchRecalculationJob` queues, `MatchFallbackSuppression`, transactional reset epoch, provider budget circuit breaker, and opt-in `matchingWorker.ts` | **COMPLETE** *(Disabled at `$0`)* | `d204ea1` |
+| **M4.5** | Profile Preferences, Discovery & Match UX | `PATCH /api/v1/profile/preferences`, `GET /api/v1/opportunities`, `GET /api/v1/matches/status`, SQL freshness/deadline queries, Next.js Dashboard, Explorer, Detail & Preferences views | **COMPLETE** | `9e3d2cc` |
+| **M4.6** | Production Readiness & Operational Hardening | Fail-closed prod config validation, metrics, worker health probes, migration safety auditor, Next.js security headers, CI workflows, operations runbook | **COMPLETE** *(Pre-deploy)* | `2ce47e5`, `1323f63`, `39e858e` |
+| **M4.7** | Staging Deployment, Same-Origin Proxy & Validation | Staging templates (`deploy/staging/`), target identity checks, CV/ingestion/model reliability hardening, Vercel same-origin `/api/*` rewrite (`M4.7.2`) | **IN PROGRESS** *(Live validation pending `M4.7.3`)* | `72fba65` through `537bb30` |
+| **M6** | Notifications & Deadline Alerts *(Scope illustrative)* | Scheduled/digest notifications for high-fit matches and upcoming deadlines (email / Telegram channels) | **PROPOSED** | M4.4–M4.7 |
+| **M7** | Application Tracking & User Workflow *(Scope illustrative)* | Saved opportunities, application status workflow, feedback loop for match quality | **PROPOSED** | M4.5 |
+| **M8** | Production Scale, Async CV & Worker Hosting *(Scope illustrative)* | Asynchronous CV extraction jobs (`202` + poll), distributed rate limiting, always-on worker hosting, admin web UI | **PROPOSED** | M4.7–M7 |
 
-### M4.4 — Next Planned Milestone (`PLANNED — PENDING DESIGN REVIEW`)
+### M4.4 — Automated Matching & Background Recalculation (`COMPLETE — d204ea1`)
 
-M4.4 targets automated match calculation and background recalculation reacting safely to matching-relevant `Profile` and `Opportunity` changes without manual API triggers. **No M4.4 application code, schema, or migrations exist yet; approval is pending completion of design review.** All existing behavior cited below for `M1–M4.3` is source-verified against [schema.prisma](../backend/prisma/schema.prisma), [prisma.config.ts](../backend/prisma.config.ts), [m3.6.5.4 migration](../backend/prisma/migrations/20261217000000_m3_6_5_4_ingestion_run_lease_recovery/migration.sql), [match.service.ts](../backend/src/services/match.service.ts), [opportunity.service.ts](../backend/src/services/opportunity.service.ts), [hybridEngine.ts](../backend/src/matching/hybridEngine.ts), and [nemotronGateway.ts](../backend/src/ai/nemotronGateway.ts). Every new model, enum, SQL query, and threshold introduced in this subsection is a **proposed M4.4 design specification**.
+M4.4 implements automated match calculation and background recalculation reacting safely to matching-relevant `Profile`, `ProfilePreference` (`M4.5`), and `Opportunity` changes (deferred/disabled via `MATCHING_WORKER_ENABLED="false"` in the initial `$0` Vercel + Render deployment). All design behavior below is implemented and verified against [schema.prisma](../backend/prisma/schema.prisma), [matchingWorker.service.ts](../backend/src/services/matchingWorker.service.ts), [matchRecalculation.service.ts](../backend/src/services/matchRecalculation.service.ts), [matchFanout.service.ts](../backend/src/services/matchFanout.service.ts), [matchSuppression.service.ts](../backend/src/services/matchSuppression.service.ts), and [providerBudgetCoordinator.ts](../backend/src/ai/providerBudgetCoordinator.ts).
 
-**Open Design Decision — `M4.4` / `M5` Preferences Dependency:**
-- Should `M4.4` include dedicated `ProfilePreference` mutation endpoint(s) so preference-triggered recalculation can be exercised end-to-end in `M4.4`, or should preference mutation APIs/UI remain in `M5` while `M4.4` focuses on `Profile` and `Opportunity` triggers?
-- Regardless of milestone split, any future preference mutation path must update `ProfilePreference` and `Profile.contentDigest` atomically (`syncProfileContentDigestInTransaction`) before triggering background match recalculation.
+**Implemented Scope Notes:**
+- Dedicated `ProfilePreference` mutation API (`PATCH /api/v1/profile/preferences`) and UI (`/preferences`) were delivered in **M4.5** (`9e3d2cc`), atomically updating `Profile.contentDigest` and enqueueing `MatchFanoutRequest` (`PROFILE_PREFERENCES_UPDATED`).
+- Subsequent hardening commits (`b8d764e`, `537bb30`) aligned `reconcileMatchingState` prompt/model freshness checks and eliminated runtime `model: null`/blank worker model overrides (`assertValidExplicitModelOverride`, `resolveExecutableModelId`).
 
 #### Architecture Overview & Coordination Boundaries
 

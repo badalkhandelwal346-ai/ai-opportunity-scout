@@ -113,7 +113,7 @@ jobs:
 
       - name: Frontend production build (Webpack explicit mode for deterministic CI reliability)
         env:
-          NEXT_PUBLIC_API_URL: https://api.example.com
+          BACKEND_ORIGIN: https://api.example.com
         run: npm run build:webpack
 
       - name: Frontend dependency vulnerability check (fail on any low/moderate/high/critical vulnerabilities)

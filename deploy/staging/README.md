@@ -1,18 +1,25 @@
-# Staging Deployment Templates & Pre-Flight Guide (`M4.7`)
+# Staging Deployment Templates & Pre-Flight Guide (`M4.7.2`)
 
-These templates define the **four independent runtime processes** required for a controlled AI Opportunity Scout staging deployment:
+This directory documents the **$0 staging deployment architecture** for AI Opportunity Scout:
 
-1. **Frontend Web App (`frontend`)** — `NODE_ENV=production npm --prefix frontend run start`
-2. **Backend API Server (`api`)** — `NODE_ENV=production node backend/dist/server.js` (`INGESTION_WORKER_ENABLED="false"`, `MATCHING_WORKER_ENABLED="false"`)
-3. **Standalone Matching Worker (`matching-worker`)** — `NODE_ENV=production MATCHING_WORKER_ENABLED="true" node backend/dist/matchingWorker.js`
-4. **Standalone Ingestion Worker (`ingestion-worker`)** — `NODE_ENV=production INGESTION_WORKER_ENABLED="true" node backend/dist/worker.js`
+`Browser → Vercel Hobby (same-origin /api/* rewrite via BACKEND_ORIGIN) → Render Free API (backend/dist/server.js) → Neon Staging PostgreSQL`
 
-## Prerequisites Requiring Authorization Before Live Staging Provisioning
+For the initial `$0` deployment, **both background workers remain disabled (`INGESTION_WORKER_ENABLED="false"`, `MATCHING_WORKER_ENABLED="false"`)**:
 
-- Provision an **isolated Neon staging project or dedicated staging branch** (separate from development and never copied from production user data).
-- Provision a hosting target (reverse-proxy TLS ingress + Node 22+ runtime processes) and inject secrets via the hosting platform's secret manager (never via committed `.env*` files).
-- Choose a `SameSite=Lax`-compatible custom domain topology (`https://staging.example.com` + `https://api.staging.example.com`, or unified origin `https://staging.example.com` + `/api/*`).
-- Provision a staging `NVIDIA_API_KEY` and operator alert webhooks/channels for log/probe failures.
+1. **Frontend Web App (`frontend`)** — Vercel Hobby (`npm --prefix frontend run build:webpack`, server-side HTTPS `BACKEND_ORIGIN`, `NEXT_PUBLIC_API_URL` unset; production always issues relative `/api/v1/...` requests and ignores `NEXT_PUBLIC_API_URL`).
+2. **Backend API Server (`api`)** — Render Free Web Service (`NODE_ENV=production node backend/dist/server.js`, pooled `DATABASE_URL`, `FRONTEND_URL` set to the Vercel origin, `PUBLIC_BACKEND_URL` omitted, `TRUSTED_PROXY_HOPS` left unset until measured live in `M4.7.3`).
+3. **Standalone Worker Templates (Deferred Automation — Disabled at `$0`)** — `env.ingestion-worker.staging.example` and `env.matching-worker.staging.example` apply only when always-on or scheduled worker execution is separately provisioned and authorized.
+
+## Local Development Workflow
+
+- Keep `NEXT_PUBLIC_API_URL="http://localhost:5001"` in `frontend/.env.local` (or set `BACKEND_ORIGIN="http://localhost:5001"` to test the Next.js `/api/*` rewrite locally without needing a deployed Render backend).
+- Production builds (`NODE_ENV=production`) unconditionally require a valid `https://` `BACKEND_ORIGIN` in `frontend/next.config.ts` (even if `NEXT_PUBLIC_API_URL` is set) and always emit relative `/api/v1/...` URLs rather than falling back to `localhost` or honoring `NEXT_PUBLIC_API_URL`.
+
+## Pending Live Staging Verification (`M4.7.3`) & Operational Caveats
+
+- Live `Set-Cookie`, `Origin`/`Referer` CSRF pass-through, exact `TRUSTED_PROXY_HOPS` along the live `Vercel → Render` request path, and `5 MB` multipart CV uploads have **not** been validated against live Vercel + Render infrastructure yet.
+- Do **not** assert `TRUSTED_PROXY_HOPS=0` or another guessed hop count in `env.api.staging.example` ahead of `M4.7.3`: an incorrect `TRUSTED_PROXY_HOPS` value corrupts `req.ip` client-IP extraction and breaks per-client rate limiting (too low groups distinct browsers under a shared proxy IP; too high or unstripped headers permit `X-Forwarded-For` spoofing).
+- Vercel external rewrites enforce a `120 s` request timeout ceiling (`ROUTER_EXTERNAL_TARGET_ERROR`). On a spun-down Render Free web service (`~50–60 s` cold wake-up) plus observed `~43 s` live Nemotron CV extraction, cold-start synchronous CV uploads carry tight timeout margin until asynchronous CV jobs are implemented in a future milestone.
 
 ## Pre-Migration Target Verification
 
@@ -22,7 +29,7 @@ Before running `npm --prefix backend run db:migrate:deploy` against any staging 
    ```bash
    npm --prefix backend run db:migrate:audit
    ```
-2. Verify target `DATABASE_URL` and `DIRECT_URL` endpoint pairing and applied migrations (read-only, zero secrets printed):
+2. Verify target `DATABASE_URL` (`-pooler` runtime) and `DIRECT_URL` (direct non-pooler migration-only) endpoint pairing and applied migrations (read-only, zero secrets printed):
    ```bash
    npm --prefix backend run db:verify-target
    ```

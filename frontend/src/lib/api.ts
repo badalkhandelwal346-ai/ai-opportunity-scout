@@ -23,9 +23,12 @@ import type {
 export const MAX_CV_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
 
 export function getApiBaseUrl(): string {
+  if (process.env.NODE_ENV === 'production') {
+    return '';
+  }
   const configured = process.env.NEXT_PUBLIC_API_URL?.trim();
   if (configured && configured.length > 0) {
-    return configured.replace(/\/$/, '');
+    return configured.replace(/\/+$/, '');
   }
   return 'http://localhost:5001';
 }

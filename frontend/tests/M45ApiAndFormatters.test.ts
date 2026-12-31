@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ApiClientError,
+  fetchCurrentUser,
   getMatchingStatus,
   getMatchForOpportunity,
   getOpportunityDetail,
@@ -9,6 +10,7 @@ import {
   recomputeBatchMatches,
   recomputeMatch,
   updateProfilePreferences,
+  uploadCvWithProgress,
 } from '@/lib/api';
 import {
   formatComponentName,
@@ -57,6 +59,80 @@ describe('M4.5 URL safety and formatters', () => {
 describe('M4.5 API client helpers', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it('issues relative /api/v1 requests in production even when NEXT_PUBLIC_API_URL is set while preserving credentials and upload progress', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('NEXT_PUBLIC_API_URL', 'https://disallowed-override.example.com');
+
+    const fetchMock = vi.fn().mockImplementation(async () =>
+      new Response(JSON.stringify({ success: true, data: { user: { id: 'u1', email: 'u@example.com' } } }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchCurrentUser();
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/v1/auth/me');
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
+      method: 'GET',
+      credentials: 'include',
+    });
+
+    await recomputeMatch('opp_123', { force: false });
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('/api/v1/matches/opp_123/recompute');
+    expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({
+      method: 'POST',
+      credentials: 'include',
+    });
+
+    const openedRequests: Array<{ method: string; url: string }> = [];
+    let lastWithCredentials = false;
+    const progressEvents: number[] = [];
+
+    class FakeXmlHttpRequest {
+      withCredentials = false;
+      status = 201;
+      responseText = JSON.stringify({
+        success: true,
+        data: { id: 'prof_1', fullName: 'Ada Lovelace' },
+      });
+      upload: { onprogress: ((event: ProgressEvent) => void) | null } = {
+        onprogress: null,
+      };
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      onabort: (() => void) | null = null;
+      ontimeout: (() => void) | null = null;
+
+      open(method: string, url: string) {
+        openedRequests.push({ method, url });
+      }
+
+      send() {
+        lastWithCredentials = this.withCredentials;
+        this.upload.onprogress?.({
+          lengthComputable: true,
+          loaded: 50,
+          total: 100,
+        } as ProgressEvent);
+        this.onload?.();
+      }
+    }
+
+    vi.stubGlobal('XMLHttpRequest', FakeXmlHttpRequest);
+    const pdfFile = new File(['%PDF-1.4\nhello'], 'cv.pdf', { type: 'application/pdf' });
+    const profile = await uploadCvWithProgress(pdfFile, (pct) => {
+      progressEvents.push(pct);
+    });
+
+    expect(openedRequests).toEqual([{ method: 'POST', url: '/api/v1/profile/cv' }]);
+    expect(lastWithCredentials).toBe(true);
+    expect(progressEvents).toEqual([50, 100]);
+    expect(profile.id).toBe('prof_1');
   });
 
   it('uses cookie credentials and builds accurate discovery, match, status, and preference requests', async () => {

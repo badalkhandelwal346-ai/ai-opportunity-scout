@@ -12,7 +12,7 @@ AI Opportunity Scout operates as **four logically separate runtime processes** b
 
 | Process | Entrypoint | Scaling / Cardinality | Responsibilities |
 | :--- | :--- | :--- | :--- |
-| **Frontend Web App** | `frontend` (`npm --prefix frontend run start`) | Horizontally scalable (stateless HTTP) | Next.js 16 App Router SSR/UI; communicates strictly with backend API via cookie-credentialed `fetch` using build-time `NEXT_PUBLIC_API_URL`. |
+| **Frontend Web App** | `frontend` (`npm --prefix frontend run start`) | Horizontally scalable (stateless HTTP) | Next.js 16 App Router UI; enforces same-origin `/api/*` rewrites (`BACKEND_ORIGIN`) and relative `/api/v1/...` credentialed requests in production (ignoring `NEXT_PUBLIC_API_URL`). |
 | **Backend API Server** | `backend/dist/server.js` (`npm --prefix backend run start`) | Horizontally scalable (stateless HTTP) | Auth, CSRF, CORS, rate limiting, CV PDF upload & synchronous extraction, profile/preference APIs, opportunity discovery, manual match evaluation/retrieval, admin ingestion endpoints, `/api/v1/health`, `/api/v1/ready`. **Never starts background workers.** |
 | **Ingestion Worker** | `backend/dist/worker.js` (`npm --prefix backend run worker:start`) | 1+ opt-in replicas (`INGESTION_WORKER_ENABLED="true"`) | Polls due enabled `SourceDefinition` rows, acquires PostgreSQL transaction advisory locks + run leases, fetches & normalizes opportunities, renews heartbeats, expires passed deadlines, emits structured logs/metrics, optional probe port. |
 | **Matching Worker** | `backend/dist/matchingWorker.js` (`npm --prefix backend run matching-worker:start`) | 1+ opt-in replicas (`MATCHING_WORKER_ENABLED="true"`) | Reconciles missed work, expands `MatchFanoutRequest` chunks with canonical ordering, claims/executes `MatchRecalculationJob` leases, coordinates shared DB-backed `AiProviderBudgetState` leases & circuit breaker for NVIDIA NIM, persists `OpportunityMatch` / `MatchFallbackSuppression`, optional probe port. |
@@ -36,8 +36,9 @@ AI Opportunity Scout operates as **four logically separate runtime processes** b
    - Auth uses `HttpOnly`, `SameSite=Lax` cookies (`Secure` enforced when `NODE_ENV=production`).
    - Browser frontend origin (`FRONTEND_URL`) and public API origin (`PUBLIC_BACKEND_URL`, if separate) **must share the same scheme (`https://`) and registrable site** (for example `https://app.example.com` and `https://api.example.com`) and must terminate TLS before Node.js.
 4. **Reverse Proxy Trust:**
-   - Keep `TRUSTED_PROXY_HOPS=0` if API receives direct connections.
-   - Set `TRUSTED_PROXY_HOPS=1` (or exact proxy hop count `0..5`) **only** when running behind a reverse proxy that strips/overwrites client `X-Forwarded-For` headers cleanly.
+   - Keep `TRUSTED_PROXY_HOPS=0` only when the API receives direct connections with no reverse proxy.
+   - Set `TRUSTED_PROXY_HOPS` (`1..5`) **only** to the measured number of trusted reverse-proxy hops that overwrite/strip untrusted client `X-Forwarded-For` headers cleanly.
+   - For the `Vercel → Render` staging path (`deploy/staging/env.api.staging.example`), **do not guess a hop count**: `TRUSTED_PROXY_HOPS` remains omitted/pending live M4.7.3 measurement because incorrect proxy trust corrupts `req.ip` client-IP extraction and rate-limit behavior.
 
 ---
 
@@ -105,7 +106,8 @@ All runtime environment parsing is fail-closed in [env.ts](file:///Users/badalkh
 
 | Variable | Required in Prod | Notes |
 | :--- | :---: | :--- |
-| `NEXT_PUBLIC_API_URL` | **Yes** | Embedded into the browser bundle **during `next build`**. Must use `https://` same-site backend API origin without trailing slash. |
+| `BACKEND_ORIGIN` | **Yes** | Server/build-only HTTPS origin unconditionally required in production by `frontend/next.config.ts` to rewrite `/api/:path*` → `${BACKEND_ORIGIN}/api/:path*`. Never prefix with `NEXT_PUBLIC_`. `NEXT_PUBLIC_API_URL` cannot bypass or replace it in `NODE_ENV=production`. |
+| `NEXT_PUBLIC_API_URL` | Dev / Test Only | **Ignored in production** (`NODE_ENV=production` always emits relative `/api/v1/...` URLs). Used only in local `development`/`test` environments (defaults to `http://localhost:5001` when unset). |
 
 ### E. Forbidden Production Mixing Guards
 
@@ -124,9 +126,9 @@ npm --prefix backend ci
 DATABASE_URL="postgresql://build:build@localhost:5432/build_only" npm --prefix backend run db:generate
 npm --prefix backend run build
 
-# Frontend (NEXT_PUBLIC_API_URL must be set at build time!)
+# Frontend (Vercel same-origin rewrite: set server-side BACKEND_ORIGIN, leave NEXT_PUBLIC_API_URL unset)
 npm --prefix frontend ci
-NEXT_PUBLIC_API_URL="https://api.example.com" npm --prefix frontend run build:webpack
+BACKEND_ORIGIN="https://api.example.com" npm --prefix frontend run build:webpack
 ```
 
 > **Next.js Build Mode Note:** Standard `next build` (Turbopack) fails in restricted/sandboxed loopback IPC environments (`connect EPERM 127.0.0.1`). `npm --prefix frontend run build:webpack` executes `next build --webpack` cleanly and deterministically in both CI and restricted hosts while leaving `npm --prefix frontend run build` intact.
@@ -266,7 +268,7 @@ Verified security controls:
 - **Staging Templates & Pre-Migration Identity Check:** See [deploy/staging/README.md](file:///Users/badalkhandelwal/ai-opportunity-scout/deploy/staging/README.md) and `npm --prefix backend run db:verify-target` ([verify-db-identity.ts](file:///Users/badalkhandelwal/ai-opportunity-scout/backend/scripts/verify-db-identity.ts)).
 - **Code-Level Read & Worker Query Optimizations (`M4.7`):** Read-only discovery/match/status endpoints resolve cached `Profile.contentDigest` via single-row lookup (falling back to full hydration only when `null`), `recomputeDueMatchesForUser` short-circuits already-loaded `CURRENT` cache hits and passes preloaded entities into `attempt === 0`, and `executeClaimedMatchJob` reuses parent snapshots fetched by `claimNextMatchRecalculationJob`.
 - **Target Staging Performance Budgets (Co-Located Region Deployment):** `/api/v1/health` p95 `< 25 ms`, `/api/v1/ready` p95 `< 150 ms`, read endpoints (`opportunities`, `matches`, `matches/status`) p95 `< 500 ms`, single match recompute `< 3 s` excluding external LLM time, zero HTTP `5xx` under 4-way concurrent read load. Cross-region developer-laptop measurements against US-East-2 Neon add ~300 ms RTT per roundtrip and are tracked separately from deployed same-region baselines.
-- **Empirical Live NVIDIA NIM Latency Note (`M4.7`):** Controlled synthetic live CV extraction against `nvidia/nemotron-3.5-super-vl-120b-a12b` (`https://integrate.api.nvidia.com/v1`) succeeded (`HTTP 200`) in `43.29 s` (`886` prompt / `3626` completion tokens) and failed closed (`AI_SERVICE_TIMEOUT` `504`) under an aggressive `30 s` ceiling. Staging ingress/reverse proxies serving synchronous `POST /api/v1/profile/cv` and `POST /api/v1/matches/*/recompute` **must** allow upstream request timeouts `>= 120 s` (matching `NVIDIA_TIMEOUT_MS=120000`).
+- **Zero-Cost Hosting & Synchronous CV Latency Note (`M4.7.2`):** For initial `$0` deployment (`Vercel Hobby` + `Render Free Web Service` + `Neon Staging`), both standalone background workers remain **disabled (`"false"`)** because Render Free services spin down after 15 minutes idle and free background workers/cron jobs are unavailable. Note also that Vercel's external `/api/*` rewrite timeout ceiling is `120 s`: a cold Render wake (`~50–60 s`) combined with observed `~43 s` live CV extraction leaves narrow margin for synchronous `POST /api/v1/profile/cv`; live cookie/CSRF pass-through, exact `TRUSTED_PROXY_HOPS` measurement on the live `Vercel → Render` path (omitted rather than guessed in `env.api.staging.example`, since incorrect proxy trust distorts `req.ip` client-IP extraction and rate limits), and upload timing remain pending `M4.7.3` live staging verification.
 - **Current Monitoring, Infra & Backup Gaps (Requires Platform Wiring During Staging Provisioning):**
   - Application processes emit structured JSON logs (`metrics.snapshot`, `worker.db_unavailable`, `worker.repeated_failures_detected`, `http.request.unhandled_error`) and expose `/api/v1/health`, `/api/v1/ready`, and optional worker `/health` + `/ready` HTTP endpoints.
   - Cloud hosting for the 4 processes, dedicated staging Neon database + backup/restore drill, live deployed browser E2E, staging-specific `NVIDIA_API_KEY`, and external log aggregation/alert webhooks remain **BLOCKED** until provisioned/authorized.
