@@ -178,6 +178,31 @@ describe('M4.2.3.1 NemotronGateway', () => {
       }),
     ).rejects.toMatchObject({ code: 'LOCAL_REQUEST_INVALID', statusCode: 400 });
 
+    for (const badModel of [null as unknown as string, '', '   ']) {
+      await expect(
+        gateway.completeJson({
+          operation: 'semantic_matching',
+          model: badModel,
+          maxTokens: 100,
+          messages: [{ role: 'user', content: 'hi' }],
+        }),
+      ).rejects.toMatchObject({ code: 'LOCAL_REQUEST_INVALID', statusCode: 400 });
+
+      const badExplicitGateway = new NemotronGateway({
+        fetchImpl: spy as unknown as NemotronFetchLike,
+        apiKey: 'nvapi-secret-test-key-123456',
+        model: badModel,
+        baseUrl: 'https://integrate.api.nvidia.com/v1',
+      });
+      await expect(
+        badExplicitGateway.completeJson({
+          operation: 'semantic_matching',
+          maxTokens: 100,
+          messages: [{ role: 'user', content: 'hi' }],
+        }),
+      ).rejects.toMatchObject({ code: 'LOCAL_REQUEST_INVALID', statusCode: 400 });
+    }
+
     try {
       await gateway.completeJson({
         operation: 'semantic_matching',

@@ -25,7 +25,11 @@ import {
   isTransientDbConflictError,
   DEFAULT_MATCHING_CONFIG_VERSION,
 } from '../matching/dbTransaction.js';
-import { resolveConfiguredModelId } from '../matching/freshness.js';
+import {
+  assertValidExplicitModelOverride,
+  resolveConfiguredModelId,
+  resolveExecutableModelId,
+} from '../matching/freshness.js';
 import {
   evaluateHybridMatch,
   type NemotronGatewayLike,
@@ -79,7 +83,7 @@ export interface MatchingWorkerConfig {
   maxStaleDeferrals: number;
   maxAttempts: number;
   matchingConfigVersion: string;
-  model: string | null;
+  model: string | undefined;
   workerId: string;
   shutdownTimeoutMs: number;
 }
@@ -100,7 +104,7 @@ export interface CreateMatchingWorkerDeps {
   maxStaleDeferrals?: number;
   maxAttempts?: number;
   matchingConfigVersion?: string;
-  model?: string | null;
+  model?: string;
   workerId?: string;
   shutdownTimeoutMs?: number;
   keepEventLoopAlive?: boolean;
@@ -184,7 +188,7 @@ export async function executeClaimedMatchJob(
     gateway?: NemotronGatewayLike;
     providerBudgetCoordinator?: ProviderBudgetCoordinator | null;
     evaluateHybridMatchImpl?: typeof evaluateHybridMatch;
-    model?: string | null;
+    model?: string;
     leaseDurationMs: number;
     heartbeatIntervalMs: number;
     suppressionTtlMs: number;
@@ -206,6 +210,7 @@ export async function executeClaimedMatchJob(
   | 'LEASE_LOST'
 > {
   const { db } = deps;
+  const activeModelId = resolveExecutableModelId(deps.model);
   const logger = deps.logger ?? defaultWorkerLogger;
   const nowFn = deps.now ?? (() => new Date());
   const evalFn = deps.evaluateHybridMatchImpl ?? evaluateHybridMatch;
@@ -304,8 +309,6 @@ export async function executeClaimedMatchJob(
       return 'CANCELLED';
     }
 
-    const activeModelId = resolveConfiguredModelId(deps.model);
-
     if (existingMatch) {
       const freshness = assessMatchFreshness({
         stored: existingMatch,
@@ -381,7 +384,7 @@ export async function executeClaimedMatchJob(
         opportunityDigest: claim.snapshotOpportunityDigest,
         aiFailureMode: 'resilient',
         gateway: coordinatedGateway,
-        ...(activeModelId !== null ? { model: activeModelId } : {}),
+        model: activeModelId,
         signal: jobController.signal,
         logger,
       });
@@ -581,8 +584,17 @@ export function createMatchingWorker(deps: CreateMatchingWorkerDeps = {}): Match
     process.env,
   );
 
+  const workerEnabled = deps.enabled ?? parseBoolEnv(process.env.MATCHING_WORKER_ENABLED, false);
+  const configuredModel =
+    deps.model !== undefined
+      ? assertValidExplicitModelOverride(deps.model, 'worker model')
+      : (resolveConfiguredModelId() ?? undefined);
+  if (workerEnabled && !configuredModel) {
+    resolveExecutableModelId(deps.model);
+  }
+
   const config: MatchingWorkerConfig = {
-    enabled: deps.enabled ?? parseBoolEnv(process.env.MATCHING_WORKER_ENABLED, false),
+    enabled: workerEnabled,
     pollIntervalMs: Math.max(500, deps.pollIntervalMs ?? DEFAULT_MATCHING_WORKER_POLL_INTERVAL_MS),
     fanoutChunkSize: Math.max(1, deps.fanoutChunkSize ?? DEFAULT_FANOUT_CHUNK_SIZE),
     fanoutBatchLimit: Math.max(1, deps.fanoutBatchLimit ?? DEFAULT_MATCHING_WORKER_FANOUT_BATCH_LIMIT),
@@ -608,7 +620,7 @@ export function createMatchingWorker(deps: CreateMatchingWorkerDeps = {}): Match
     maxStaleDeferrals: Math.max(1, deps.maxStaleDeferrals ?? DEFAULT_MAX_STALE_DEFERRALS),
     maxAttempts: Math.max(1, deps.maxAttempts ?? DEFAULT_MAX_JOB_ATTEMPTS),
     matchingConfigVersion: deps.matchingConfigVersion ?? DEFAULT_MATCHING_CONFIG_VERSION,
-    model: resolveConfiguredModelId(deps.model),
+    model: configuredModel,
     workerId: deps.workerId ?? `matching-worker-${process.pid}-${randomUUID().slice(0, 8)}`,
     shutdownTimeoutMs: shutdownCfg.shutdownTimeoutMs,
   };
@@ -661,13 +673,14 @@ export function createMatchingWorker(deps: CreateMatchingWorkerDeps = {}): Match
     const runUnwrapped = async (): Promise<MatchingWorkerCycleResult> => {
       const now = explicitNow ?? nowFn();
       const result = emptyCycle(false, false);
+      const activeCycleModel = resolveExecutableModelId(config.model);
       healthTracker.markCycleStarted(now);
 
       try {
         if (lastReconcileAtMs === 0 || now.getTime() - lastReconcileAtMs >= config.reconcileIntervalMs) {
           result.reconcileStats = await reconcileMatchingState(db, {
             matchingConfigVersion: config.matchingConfigVersion,
-            activeModelId: config.model,
+            activeModelId: activeCycleModel,
             batchLimit: config.reconcileBatchLimit,
             maxAttempts: config.maxAttempts,
           });
@@ -714,7 +727,7 @@ export function createMatchingWorker(deps: CreateMatchingWorkerDeps = {}): Match
               gateway: deps.gateway,
               providerBudgetCoordinator: deps.providerBudgetCoordinator,
               evaluateHybridMatchImpl: deps.evaluateHybridMatchImpl,
-              model: config.model,
+              model: activeCycleModel,
               leaseDurationMs: config.leaseDurationMs,
               heartbeatIntervalMs: config.heartbeatIntervalMs,
               suppressionTtlMs: config.suppressionTtlMs,

@@ -668,6 +668,28 @@ export class NemotronGateway {
     baseUrl: string;
     targetHost: string;
   } {
+    if (
+      request.model !== undefined &&
+      (typeof request.model !== 'string' || !request.model.trim())
+    ) {
+      throw createLocalValidationError(
+        'NVIDIA model identifier must not be empty.',
+        'LOCAL_REQUEST_INVALID',
+        'local_validation',
+      );
+    }
+    if (
+      request.model === undefined &&
+      this.explicitModel !== undefined &&
+      (typeof this.explicitModel !== 'string' || !this.explicitModel.trim())
+    ) {
+      throw createLocalValidationError(
+        'NVIDIA model identifier must not be empty.',
+        'LOCAL_REQUEST_INVALID',
+        'local_validation',
+      );
+    }
+
     const candidateApiKey = request.apiKey ?? this.explicitApiKey;
     const candidateModel = request.model ?? this.explicitModel;
     const candidateBaseUrl = request.baseUrl ?? this.explicitBaseUrl;

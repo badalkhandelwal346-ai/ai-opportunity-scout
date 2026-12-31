@@ -3,6 +3,7 @@ import type {
   MatchEligibilityStatus,
   OpportunityStatus,
 } from '../generated/prisma/enums.js';
+import { AppError } from '../utils/appError.js';
 import {
   HYBRID_SCORING_VERSION,
   type HybridAiEvaluationStatus,
@@ -70,10 +71,56 @@ export function areSemanticModelIdsEquivalent(
   );
 }
 
-export function resolveConfiguredModelId(explicitModel?: string | null): string | null {
-  return explicitModel !== undefined
-    ? canonicalizeSemanticModelId(explicitModel)
-    : canonicalizeSemanticModelId(process.env.NVIDIA_MODEL);
+export function assertValidExplicitModelOverride(
+  explicitModel: string,
+  context = 'model',
+): string {
+  if (typeof explicitModel !== 'string') {
+    throw new AppError(
+      `Invalid ${context}: expected a non-empty model string.`,
+      400,
+      'LOCAL_REQUEST_INVALID',
+    );
+  }
+  const canonical = canonicalizeSemanticModelId(explicitModel);
+  if (!canonical) {
+    throw new AppError(
+      `Invalid ${context}: model identifier must not be empty or whitespace.`,
+      400,
+      'LOCAL_REQUEST_INVALID',
+    );
+  }
+  return canonical;
+}
+
+/**
+ * Resolves the configured semantic model ID:
+ * - When `explicitModel` is omitted (`undefined`), reads and canonicalizes `NVIDIA_MODEL`
+ *   (returning `null` only if `NVIDIA_MODEL` is unset in read-only/unconfigured test envs).
+ * - When `explicitModel` is supplied, validates it as a non-empty string (`null`, `""`, and
+ *   whitespace-only values throw `LOCAL_REQUEST_INVALID`) and canonicalizes it.
+ */
+export function resolveConfiguredModelId(explicitModel?: string): string | null {
+  if (explicitModel !== undefined) {
+    return assertValidExplicitModelOverride(explicitModel, 'model');
+  }
+  return canonicalizeSemanticModelId(process.env.NVIDIA_MODEL);
+}
+
+/**
+ * Resolves a mandatory executable model identity for worker execution and hybrid evaluation.
+ * Rejects invalid explicit overrides and missing `NVIDIA_MODEL` with `LOCAL_REQUEST_INVALID`.
+ */
+export function resolveExecutableModelId(explicitModel?: string): string {
+  const resolved = resolveConfiguredModelId(explicitModel);
+  if (!resolved) {
+    throw new AppError(
+      'NVIDIA_MODEL must be configured before executing semantic matching.',
+      400,
+      'LOCAL_REQUEST_INVALID',
+    );
+  }
+  return resolved;
 }
 
 export function deserializePersistedVerifiedEvidence(

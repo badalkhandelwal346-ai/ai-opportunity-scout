@@ -9,9 +9,14 @@ import { validateEnv } from '../src/config/env.js';
 import { createStructuredLogger, type LogRecord } from '../src/config/logger.js';
 import { bootstrapMatchingWorker } from '../src/matchingWorker.js';
 import {
+  resolveConfiguredModelId,
+  resolveExecutableModelId,
+} from '../src/matching/freshness.js';
+import {
   DETERMINISTIC_SCORING_VERSION,
   HYBRID_SCORING_VERSION,
   SEMANTIC_PROMPT_VERSION,
+  evaluateHybridMatch,
   type HybridMatchResult,
 } from '../src/matching/index.js';
 import { isExistingMatchProtectedFromFallbackOverwrite } from '../src/matching/matchPersistenceHelper.js';
@@ -716,16 +721,44 @@ describe('M4.4 Reconciliation & Worker Model Identity Consistency', () => {
     });
     expect(r7.pairsEnqueued).toBe(0);
 
-    // 8. When activeModelId is null, model mismatch is ignored but promptVersion mismatch still reconciles
-    const nullActivePromptMismatch = createReconcileSqlHarness({
-      profiles: [baseProfile],
-      opportunities: [baseOpp],
-      matches: [{ ...baseMatch, modelId: null, promptVersion: 'old-prompt' }],
-    });
-    const r8 = await reconcileMatchingState(nullActivePromptMismatch.client, {
-      activeModelId: null,
-    });
-    expect(r8.pairsEnqueued).toBe(1);
+    // 8a. Explicit null or blank activeModelId is rejected loudly without querying DB
+    await expect(
+      reconcileMatchingState(deterministicMatches.client, {
+        activeModelId: null as unknown as string,
+      }),
+    ).rejects.toMatchObject({ code: 'LOCAL_REQUEST_INVALID', statusCode: 400 });
+    await expect(
+      reconcileMatchingState(deterministicMatches.client, {
+        activeModelId: '   ',
+      }),
+    ).rejects.toMatchObject({ code: 'LOCAL_REQUEST_INVALID', statusCode: 400 });
+
+    // 8b. Unconfigured env (NVIDIA_MODEL unset + activeModelId omitted) skips only model check while still enforcing promptVersion
+    const savedEnvModel = process.env.NVIDIA_MODEL;
+    delete process.env.NVIDIA_MODEL;
+    try {
+      const unconfiguredEnvPromptMismatch = createReconcileSqlHarness({
+        profiles: [baseProfile],
+        opportunities: [baseOpp],
+        matches: [{ ...baseMatch, modelId: null, promptVersion: 'old-prompt' }],
+      });
+      const r8 = await reconcileMatchingState(unconfiguredEnvPromptMismatch.client);
+      expect(r8.pairsEnqueued).toBe(1);
+
+      const unconfiguredEnvCurrentPrompt = createReconcileSqlHarness({
+        profiles: [baseProfile],
+        opportunities: [baseOpp],
+        matches: [{ ...baseMatch, modelId: 'some-prior-model' }],
+      });
+      const r8Current = await reconcileMatchingState(unconfiguredEnvCurrentPrompt.client);
+      expect(r8Current.pairsEnqueued).toBe(0);
+    } finally {
+      if (savedEnvModel === undefined) {
+        delete process.env.NVIDIA_MODEL;
+      } else {
+        process.env.NVIDIA_MODEL = savedEnvModel;
+      }
+    }
   });
 
   it('worker propagates injected model override consistently across freshness, evaluation, and reconciliation without leaking env defaults', async () => {
@@ -904,6 +937,8 @@ describe('M4.4 Reconciliation & Worker Model Identity Consistency', () => {
     expect(skippedAlreadyCurrent).toBe(false);
     expect(evalModelsSeen).toEqual(['nvidia/override-model']);
     expect(capturedReconcileValues[0]?.[7]).toEqual(['nvidia/override-model']);
+    const persistedAfterCycle1 = mock.getOpportunityMatches();
+    expect(persistedAfterCycle1[0]?.modelId).toBe('nvidia/override-model');
 
     // 2. Alias injection canonicalizes once: stored canonical match is treated CURRENT (skipped without eval)
     await mock.client.opportunityMatch.update({
@@ -995,5 +1030,160 @@ describe('M4.4 Reconciliation & Worker Model Identity Consistency', () => {
     expect(directOutcome).toBe('SUCCEEDED');
     expect(skippedAlreadyCurrent).toBe(true);
     expect(evalFn).not.toHaveBeenCalled();
+  });
+
+  it('rejects null, empty, and whitespace worker model overrides before reconciliation, evaluation, or persistence', async () => {
+    const previousNvidiaModel = process.env.NVIDIA_MODEL;
+    try {
+      process.env.NVIDIA_MODEL = 'nvidia/env-default-model';
+      const evalSpy = vi.fn();
+      const neverTouchedDb = {
+        $queryRaw: vi.fn(),
+        $executeRaw: vi.fn(),
+        profile: { findUnique: vi.fn(), findMany: vi.fn() },
+        opportunity: { findUnique: vi.fn(), findMany: vi.fn() },
+        opportunityMatch: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
+        $transaction: vi.fn(),
+      } as unknown as PrismaClient;
+
+      // 1. resolveConfiguredModelId / resolveExecutableModelId distinguish omitted env vs invalid explicit overrides
+      expect(resolveConfiguredModelId('private/nvidia/nemotron-3.5-super-120b-a12b')).toBe(
+        'nvidia/nemotron-3.5-super-vl-120b-a12b',
+      );
+      expect(() => resolveConfiguredModelId(null as unknown as string)).toThrowError(
+        /model identifier|expected a non-empty model string/i,
+      );
+      expect(() => resolveConfiguredModelId('')).toThrowError(/must not be empty/i);
+      expect(() => resolveConfiguredModelId('   ')).toThrowError(/must not be empty/i);
+
+      for (const invalidModel of [null as unknown as string, '', '   ']) {
+        expect(() => resolveExecutableModelId(invalidModel)).toThrowError();
+        expect(() =>
+          createMatchingWorker({
+            db: neverTouchedDb,
+            enabled: true,
+            model: invalidModel,
+            providerBudgetCoordinator: null,
+            evaluateHybridMatchImpl: evalSpy,
+          }),
+        ).toThrowError();
+        expect(() =>
+          createMatchingWorker({
+            db: neverTouchedDb,
+            enabled: false,
+            model: invalidModel,
+            providerBudgetCoordinator: null,
+            evaluateHybridMatchImpl: evalSpy,
+          }),
+        ).toThrowError();
+
+        await expect(
+          executeClaimedMatchJob(
+            {
+              id: 'job-invalid-model',
+              profileId: 'prof-1',
+              opportunityId: 'opp-1',
+              matchingConfigVersion: DEFAULT_MATCHING_CONFIG_VERSION,
+              attemptCount: 0,
+              staleDeferralCount: 0,
+              workerId: 'worker-test',
+              leaseToken: 'lease-1',
+              snapshotProfileDigest: 'pd',
+              snapshotOpportunityDigest: 'od',
+              baselineEpoch: 1n,
+            },
+            {
+              db: neverTouchedDb,
+              model: invalidModel,
+              providerBudgetCoordinator: null,
+              evaluateHybridMatchImpl: evalSpy,
+              leaseDurationMs: 30_000,
+              heartbeatIntervalMs: 0,
+              suppressionTtlMs: 60_000,
+              maxStaleDeferrals: 3,
+              maxAttempts: 3,
+            },
+          ),
+        ).rejects.toMatchObject({ code: 'LOCAL_REQUEST_INVALID', statusCode: 400 });
+      }
+
+      // 2. When NVIDIA_MODEL is missing, enabled worker and executable runCycle reject before touching DB or gateway
+      delete process.env.NVIDIA_MODEL;
+      expect(resolveConfiguredModelId()).toBeNull();
+      expect(() => resolveExecutableModelId()).toThrowError(/NVIDIA_MODEL/i);
+      expect(() =>
+        createMatchingWorker({
+          db: neverTouchedDb,
+          enabled: true,
+          providerBudgetCoordinator: null,
+          evaluateHybridMatchImpl: evalSpy,
+        }),
+      ).toThrowError(/NVIDIA_MODEL/i);
+
+      const disabledWorkerWithoutEnv = createMatchingWorker({
+        db: neverTouchedDb,
+        enabled: false,
+        providerBudgetCoordinator: null,
+        evaluateHybridMatchImpl: evalSpy,
+      });
+      expect(disabledWorkerWithoutEnv.config.model).toBeUndefined();
+      await expect(disabledWorkerWithoutEnv.runCycle()).rejects.toMatchObject({
+        code: 'LOCAL_REQUEST_INVALID',
+        statusCode: 400,
+      });
+
+      // 3. env.ts still requires NVIDIA_MODEL in validated runtime configuration
+      expect(() => validateEnv(createValidBaseEnv({ NVIDIA_MODEL: '   ' }))).toThrow(/NVIDIA_MODEL/);
+      expect(() => validateEnv(createValidBaseEnv({ NVIDIA_MODEL: undefined }))).toThrow(/NVIDIA_MODEL/);
+
+      // 4. evaluateHybridMatch also rejects null/empty model overrides in both resilient and strict modes without invoking gateway
+      const gatewaySpy = { completeJson: vi.fn() };
+      const mock = createInMemoryPrismaMock();
+      const user = await mock.client.user.create({
+        data: { email: 'hybrid-model@example.com', passwordHash: 'h', fullName: 'Hybrid Model' },
+      });
+      const prof = await mock.client.profile.create({
+        data: { userId: user.id, headline: 'ML Engineer', summary: 'PyTorch' },
+      });
+      const opp = await mock.client.opportunity.create({
+        data: {
+          dedupeKey: 'hybrid-model-opp',
+          title: 'AI Fellowship',
+          category: 'FELLOWSHIP',
+          description: 'Build ML systems with PyTorch.',
+          applicationUrl: 'https://example.com/fellowship',
+          canonicalApplicationUrl: 'https://example.com/fellowship',
+          countryCode: 'US',
+          workMode: 'REMOTE',
+          status: 'OPEN',
+          applicationDeadline: new Date('2027-01-01T00:00:00.000Z'),
+        },
+      });
+
+      for (const invalidModel of [null as unknown as string, '', '   ']) {
+        await expect(
+          evaluateHybridMatch({
+            profile: prof,
+            opportunity: opp,
+            now: new Date('2026-06-01T00:00:00.000Z'),
+            aiFailureMode: 'resilient',
+            model: invalidModel,
+            gateway: gatewaySpy,
+          }),
+        ).rejects.toMatchObject({ code: 'LOCAL_REQUEST_INVALID', statusCode: 400 });
+      }
+
+      expect(evalSpy).not.toHaveBeenCalled();
+      expect(gatewaySpy.completeJson).not.toHaveBeenCalled();
+      expect(neverTouchedDb.$queryRaw).not.toHaveBeenCalled();
+      expect(neverTouchedDb.$executeRaw).not.toHaveBeenCalled();
+      expect(neverTouchedDb.$transaction).not.toHaveBeenCalled();
+    } finally {
+      if (previousNvidiaModel === undefined) {
+        delete process.env.NVIDIA_MODEL;
+      } else {
+        process.env.NVIDIA_MODEL = previousNvidiaModel;
+      }
+    }
   });
 });

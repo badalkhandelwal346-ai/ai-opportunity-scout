@@ -767,6 +767,30 @@ describe('M4.2.3.3 Hybrid Matching Engine', () => {
         }),
       ).rejects.toMatchObject({ code: 'LOCAL_REQUEST_INVALID' });
 
+      for (const badModel of [null as unknown as string, '', '   ']) {
+        await expect(
+          evaluateHybridMatch({
+            profile,
+            opportunity,
+            now: NOW,
+            aiFailureMode: 'resilient',
+            model: badModel,
+            gateway: neverCalledGateway,
+          }),
+        ).rejects.toMatchObject({ code: 'LOCAL_REQUEST_INVALID', statusCode: 400 });
+
+        await expect(
+          evaluateHybridMatch({
+            profile,
+            opportunity,
+            now: NOW,
+            aiFailureMode: 'strict',
+            model: badModel,
+            gateway: neverCalledGateway,
+          }),
+        ).rejects.toMatchObject({ code: 'LOCAL_REQUEST_INVALID', statusCode: 400 });
+      }
+
       // Programming errors (e.g. TypeError inside gateway) are never confused with fallback
       const bugGateway: NemotronGatewayLike = {
         completeJson: async () => {

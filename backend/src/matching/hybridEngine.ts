@@ -19,7 +19,10 @@ import {
 } from '../utils/matchingDigests.js';
 import { serializeSafeError } from '../utils/redaction.js';
 import { evaluateEligibility } from './eligibility.js';
-import { canonicalizeSemanticModelId } from './freshness.js';
+import {
+  assertValidExplicitModelOverride,
+  canonicalizeSemanticModelId,
+} from './freshness.js';
 import { assertValidClock } from './normalization.js';
 import { evaluateDeterministicScore } from './scoring.js';
 import {
@@ -327,6 +330,11 @@ export async function evaluateHybridMatch(
     );
   }
 
+  const resolvedExplicitModel =
+    input.model !== undefined
+      ? assertValidExplicitModelOverride(input.model, 'hybrid matching model')
+      : undefined;
+
   if (input.signal?.aborted) {
     throw createCancellationError(input.signal);
   }
@@ -409,7 +417,7 @@ export async function evaluateHybridMatch(
         graduationYearMatched: eligibility.graduationYearDiagnostics.hasExactYearMatch,
       },
     },
-    input.model !== undefined ? { model: input.model } : {},
+    resolvedExplicitModel !== undefined ? { model: resolvedExplicitModel } : {},
   );
 
   // Sparse / truncated catalogs with zero eligible evidence for BOTH semantic components
@@ -445,7 +453,7 @@ export async function evaluateHybridMatch(
 
   try {
     const gatewayRequest = toSemanticGatewayRequest(builtPrompt, {
-      ...(input.model !== undefined ? { model: input.model } : {}),
+      ...(resolvedExplicitModel !== undefined ? { model: resolvedExplicitModel } : {}),
       ...(input.apiKey !== undefined ? { apiKey: input.apiKey } : {}),
       ...(input.baseUrl !== undefined ? { baseUrl: input.baseUrl } : {}),
       ...(input.signal !== undefined ? { signal: input.signal } : {}),

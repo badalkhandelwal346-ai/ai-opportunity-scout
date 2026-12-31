@@ -1408,7 +1408,7 @@ export async function reconcileMatchingState(
   db: PrismaClient = defaultPrisma,
   options: {
     matchingConfigVersion?: string;
-    activeModelId?: string | null;
+    activeModelId?: string;
     promptVersion?: string;
     batchLimit?: number;
     maxAttempts?: number;
