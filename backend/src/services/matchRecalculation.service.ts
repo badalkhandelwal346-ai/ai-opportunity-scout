@@ -19,8 +19,13 @@ import {
   runWithTransientDbRetry,
 } from '../matching/dbTransaction.js';
 import {
+  getEquivalentSemanticModelIds,
+  resolveConfiguredModelId,
+} from '../matching/freshness.js';
+import {
   DETERMINISTIC_SCORING_VERSION,
   HYBRID_SCORING_VERSION,
+  SEMANTIC_PROMPT_VERSION,
   type HybridMatchResult,
 } from '../matching/index.js';
 import {
@@ -1403,6 +1408,8 @@ export async function reconcileMatchingState(
   db: PrismaClient = defaultPrisma,
   options: {
     matchingConfigVersion?: string;
+    activeModelId?: string | null;
+    promptVersion?: string;
     batchLimit?: number;
     maxAttempts?: number;
     maxFanoutRetries?: number;
@@ -1417,6 +1424,10 @@ export async function reconcileMatchingState(
   pairsEnqueued: number;
 }> {
   const configVersion = options.matchingConfigVersion ?? DEFAULT_MATCHING_CONFIG_VERSION;
+  const effectiveActiveModel = resolveConfiguredModelId(options.activeModelId);
+  const equivalentModelIds =
+    effectiveActiveModel !== null ? getEquivalentSemanticModelIds(effectiveActiveModel) : [];
+  const activePromptVersion = options.promptVersion ?? SEMANTIC_PROMPT_VERSION;
   const batchLimit = Math.max(1, Math.min(500, Math.floor(options.batchLimit ?? DEFAULT_RECONCILE_BATCH_LIMIT)));
   const staleCooldownMs = Math.max(0, Math.floor(options.staleExhaustedCooldownMs ?? 0));
 
@@ -1458,7 +1469,7 @@ export async function reconcileMatchingState(
 
   // Reconcile missing or stale (Profile, Opportunity) pairs up to `batchLimit`.
   const pairsToEnqueue = await db.$queryRaw<RawPairDigestRow[]>`
-    SELECT
+    SELECT /* match:reconcile_pairs */
       p."id" AS "profileId",
       o."id" AS "opportunityId",
       p."contentDigest" AS "profileDigest",
@@ -1501,7 +1512,12 @@ export async function reconcileMatchingState(
           )
           AND (
             (om."eligibilityStatus" = 'INELIGIBLE'::"MatchEligibilityStatus" AND om."scoringVersion" = ${DETERMINISTIC_SCORING_VERSION})
-            OR (om."scoringVersion" = ${HYBRID_SCORING_VERSION} AND om."aiEvaluationStatus" = 'EVALUATED'::"MatchAiEvaluationStatus")
+            OR (
+              om."scoringVersion" = ${HYBRID_SCORING_VERSION}
+              AND om."aiEvaluationStatus" = 'EVALUATED'::"MatchAiEvaluationStatus"
+              AND om."promptVersion" = ${activePromptVersion}
+              AND (${effectiveActiveModel === null}::boolean OR om."modelId" = ANY(${equivalentModelIds}::text[]))
+            )
             OR (
               om."aiEvaluationStatus" = 'FALLBACK_DETERMINISTIC'::"MatchAiEvaluationStatus"
               AND om."scoringVersion" = ${DETERMINISTIC_SCORING_VERSION}

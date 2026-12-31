@@ -17,7 +17,12 @@ import {
   SEMANTIC_PROMPT_VERSION,
 } from '../src/matching/index.js';
 import {
+  assessMatchFreshness,
+  canonicalizeSemanticModelId,
+} from '../src/matching/freshness.js';
+import {
   createMatchService,
+  getUserMatchingStatus,
   listUserMatches,
   getUserMatchForOpportunity,
   recomputeDueMatchesForUser,
@@ -1049,5 +1054,301 @@ describe('M4.3 Match Persistence Service', () => {
     expect(resilientResult.match.aiFallback.reasonCode).toBe('AI_BUDGET_COORDINATOR_UNAVAILABLE');
     expect(resilientResult.match.freshnessStatus).toBe('STALE');
     expect(resilientResult.match.staleReasons).toContain('AI_FALLBACK_PENDING');
+  });
+
+  it('treats verified NVIDIA NIM provider model alias as CURRENT while marking genuinely different models STALE', async () => {
+    const mock = createInMemoryPrismaMock();
+    const { user, profile } = await seedUserWithProfile(mock, 'model-alias@example.com');
+    const opp = await seedOpportunity(mock, 'model-alias-1', {
+      applicationDeadline: new Date('2026-07-01T00:00:00.000Z'),
+    });
+
+    const aliasEchoSpy = vi.fn(async () =>
+      chatEnvelope(createValidModelJson(), 'private/nvidia/nemotron-3.5-super-120b-a12b'),
+    );
+    const { gateway } = createGatewayWithFetch(aliasEchoSpy as unknown as NemotronFetchLike);
+
+    // 1. New evaluation normalizes echoed NIM alias to canonical configured model ID
+    const computed = await recomputeUserMatchForOpportunity(
+      user.id,
+      opp.id,
+      { gateway, model: MODEL_ID, now: () => NOW },
+      mock.client,
+    );
+    expect(computed.match.modelId).toBe(MODEL_ID);
+    expect(computed.match.freshnessStatus).toBe('CURRENT');
+
+    // 2. Simulate legacy persisted row storing raw provider alias directly in PostgreSQL
+    await mock.client.opportunityMatch.update({
+      where: {
+        profileId_opportunityId: {
+          profileId: profile.id,
+          opportunityId: opp.id,
+        },
+      },
+      data: {
+        modelId: 'private/nvidia/nemotron-3.5-super-120b-a12b',
+      },
+    });
+
+    const fetched = await getUserMatchForOpportunity(user.id, opp.id, mock.client, {
+      model: MODEL_ID,
+      now: () => NOW,
+    });
+    expect(fetched.freshnessStatus).toBe('CURRENT');
+    expect(fetched.staleReasons).toEqual([]);
+
+    const listedCurrent = await listUserMatches(
+      user.id,
+      { freshnessStatus: 'CURRENT' },
+      mock.client,
+      { model: MODEL_ID, now: () => NOW },
+    );
+    expect(listedCurrent.pagination.total).toBe(1);
+
+    const status = await getUserMatchingStatus(user.id, mock.client, {
+      model: MODEL_ID,
+      now: () => NOW,
+    });
+    expect(status.matchCounts.current).toBe(1);
+    expect(status.matchCounts.stale).toBe(0);
+
+    // 3. Genuinely different models MUST still mark both legacy alias and canonical rows STALE
+    for (const otherModel of [
+      'nvidia/nemotron-3.5-lightning-30b-a3b',
+      'private/nvidia/nemotron-3.5-lightning-30b-a3b',
+      'nvidia/different-model-v2',
+    ]) {
+      expect(canonicalizeSemanticModelId(otherModel)).toBe(otherModel);
+      const staleView = await getUserMatchForOpportunity(user.id, opp.id, mock.client, {
+        model: otherModel,
+        now: () => NOW,
+      });
+      expect(staleView.freshnessStatus).toBe('STALE');
+      expect(staleView.staleReasons).toContain('MODEL_CHANGED');
+
+      const unitCheck = assessMatchFreshness({
+        stored: {
+          eligibilityStatus: 'ELIGIBILITY_UNKNOWN',
+          scoringVersion: HYBRID_SCORING_VERSION,
+          promptVersion: SEMANTIC_PROMPT_VERSION,
+          modelId: 'private/nvidia/nemotron-3.5-super-120b-a12b',
+          profileDigest: fetched.profileDigest,
+          opportunityDigest: fetched.opportunityDigest,
+          verifiedEvidence: [],
+          aiEvaluationStatus: 'EVALUATED',
+        },
+        currentProfileDigest: fetched.profileDigest,
+        currentOpportunityDigest: fetched.opportunityDigest,
+        opportunity: { status: 'OPEN', applicationDeadline: new Date('2026-07-01T00:00:00.000Z') },
+        activeModelId: otherModel,
+        now: NOW,
+      });
+      expect(unitCheck.freshnessStatus).toBe('STALE');
+      expect(unitCheck.staleReasons).toEqual(['MODEL_CHANGED']);
+    }
+
+    // 4. Null stored modelId while activeModelId is configured also produces MODEL_CHANGED
+    const missingStoredModel = assessMatchFreshness({
+      stored: {
+        eligibilityStatus: 'ELIGIBILITY_UNKNOWN',
+        scoringVersion: HYBRID_SCORING_VERSION,
+        promptVersion: SEMANTIC_PROMPT_VERSION,
+        modelId: null,
+        profileDigest: fetched.profileDigest,
+        opportunityDigest: fetched.opportunityDigest,
+        verifiedEvidence: [],
+        aiEvaluationStatus: 'EVALUATED',
+      },
+      currentProfileDigest: fetched.profileDigest,
+      currentOpportunityDigest: fetched.opportunityDigest,
+      opportunity: { status: 'OPEN', applicationDeadline: new Date('2026-07-01T00:00:00.000Z') },
+      activeModelId: MODEL_ID,
+      now: NOW,
+    });
+    expect(missingStoredModel.freshnessStatus).toBe('STALE');
+    expect(missingStoredModel.staleReasons).toEqual(['MODEL_CHANGED']);
+  });
+
+  it('inMemoryPrisma evaluates om."modelId" = ANY(...) across multi-element arrays, unknown IDs, empty arrays, and null modelId', async () => {
+    const mock = createInMemoryPrismaMock();
+    const { user, profile } = await seedUserWithProfile(mock, 'sql-any-array@example.com');
+    const opp = await seedOpportunity(mock, 'sql-any-opp-1', {
+      applicationDeadline: new Date('2026-07-01T00:00:00.000Z'),
+    });
+    const opp2 = await seedOpportunity(mock, 'sql-any-opp-2', {
+      applicationDeadline: new Date('2026-07-01T00:00:00.000Z'),
+    });
+    const opp3 = await seedOpportunity(mock, 'sql-any-opp-3', {
+      applicationDeadline: new Date('2026-07-01T00:00:00.000Z'),
+    });
+
+    const profileDigest = computeProfileContentDigest(
+      (await mock.client.profile.findUnique({
+        where: { id: profile.id },
+        include: {
+          preference: true,
+          educations: true,
+          skills: true,
+          projects: true,
+          experiences: true,
+          researchWorks: true,
+          leadershipRoles: true,
+          extracurriculars: true,
+          achievements: true,
+          interests: true,
+          competitiveProfiles: true,
+        },
+      }))!,
+    );
+
+    const { gateway } = createGatewayWithFetch(async () => chatEnvelope(createValidModelJson()));
+    await recomputeUserMatchForOpportunity(
+      user.id,
+      opp.id,
+      { gateway, model: MODEL_ID, now: () => NOW },
+      mock.client,
+    );
+
+    // Seed an INELIGIBLE row and a NO_SEMANTIC_COMPONENTS_AVAILABLE row as control cases
+    const opp2Full = await mock.client.opportunity.findUnique({
+      where: { id: opp2.id },
+      include: { skills: true },
+    });
+    const opp3Full = await mock.client.opportunity.findUnique({
+      where: { id: opp3.id },
+      include: { skills: true },
+    });
+
+    await mock.client.opportunityMatch.create({
+      data: {
+        profileId: profile.id,
+        opportunityId: opp2.id,
+        eligibilityStatus: 'INELIGIBLE',
+        eligibilityChecks: [],
+        overallScore: 0,
+        componentScores: Prisma.JsonNull,
+        confidence: 'HIGH',
+        evidenceCoverage: 1,
+        matchingSkills: [],
+        missingSkills: [],
+        strengths: [],
+        weaknesses: [],
+        explanation: 'Closed deadline.',
+        verifiedEvidence: { aiEvaluationStatus: 'SKIPPED_INELIGIBLE' },
+        scoringVersion: DETERMINISTIC_SCORING_VERSION,
+        promptVersion: null,
+        modelId: null,
+        aiEvaluationStatus: 'SKIPPED_INELIGIBLE',
+        profileDigest,
+        opportunityDigest: computeOpportunityContentDigest(opp2Full!),
+        computedAt: NOW,
+      },
+    });
+    await mock.client.opportunityMatch.create({
+      data: {
+        profileId: profile.id,
+        opportunityId: opp3.id,
+        eligibilityStatus: 'ELIGIBLE',
+        eligibilityChecks: [],
+        overallScore: 55,
+        componentScores: Prisma.JsonNull,
+        confidence: 'MEDIUM',
+        evidenceCoverage: 0.5,
+        matchingSkills: [],
+        missingSkills: [],
+        strengths: [],
+        weaknesses: [],
+        explanation: 'No semantic components available.',
+        verifiedEvidence: {
+          aiEvaluationStatus: 'FALLBACK_DETERMINISTIC',
+          aiFallback: {
+            used: true,
+            reasonCode: 'NO_SEMANTIC_COMPONENTS_AVAILABLE',
+            failureCategory: 'semantic_unavailable',
+            mode: 'resilient',
+          },
+        },
+        scoringVersion: DETERMINISTIC_SCORING_VERSION,
+        promptVersion: null,
+        modelId: null,
+        aiEvaluationStatus: 'FALLBACK_DETERMINISTIC',
+        profileDigest,
+        opportunityDigest: computeOpportunityContentDigest(opp3Full!),
+        computedAt: NOW,
+      },
+    });
+
+    // Update opp1 match to use the second element in a multi-element array
+    const storedOpp1Match = await mock.client.opportunityMatch.update({
+      where: { profileId_opportunityId: { profileId: profile.id, opportunityId: opp.id } },
+      data: { modelId: 'private/nvidia/nemotron-3.5-super-120b-a12b' },
+    });
+
+    const queryCurrentCountWithModelArray = async (
+      activeModelIsNull: boolean,
+      modelArray: string[],
+    ) => {
+      const rows = await mock.client.$queryRaw<Array<{ total: number }>>(Prisma.sql`
+        SELECT /* match:list_count */ COUNT(*)::int AS total
+        FROM "OpportunityMatch" om
+        JOIN "Opportunity" o ON o."id" = om."opportunityId"
+        WHERE om."profileId" = ${profile.id}
+          AND (
+            om."profileDigest" = ${profileDigest}
+            AND o."applicationDeadline" > ${NOW}
+            AND (${activeModelIsNull}::boolean OR om."modelId" = ANY(${modelArray}::text[]))
+          )
+      `);
+      return rows[0]?.total ?? 0;
+    };
+
+    const queryCurrentIdsWithModelArray = async (
+      activeModelIsNull: boolean,
+      modelArray: string[],
+    ) => {
+      const rows = await mock.client.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+        SELECT /* match:list_ids */ om."id"
+        FROM "OpportunityMatch" om
+        JOIN "Opportunity" o ON o."id" = om."opportunityId"
+        WHERE om."profileId" = ${profile.id}
+          AND (
+            om."profileDigest" = ${profileDigest}
+            AND o."applicationDeadline" > ${NOW}
+            AND (${activeModelIsNull}::boolean OR om."modelId" = ANY(${modelArray}::text[]))
+          )
+        LIMIT ${20}
+        OFFSET ${0}
+      `);
+      return rows.map((r) => r.id);
+    };
+
+    // 1. Multi-element array matches index >= 1 (previously dropped when taking val[0] only)
+    const multiElementIds = await queryCurrentIdsWithModelArray(false, [
+      'nvidia/some-other-first-element',
+      'private/nvidia/nemotron-3.5-super-120b-a12b',
+    ]);
+    expect(multiElementIds).toContain(storedOpp1Match.id);
+    expect(multiElementIds).toHaveLength(3);
+
+    // 2. Non-member / unknown model IDs fail array membership for EVALUATED match, while deterministic controls remain CURRENT
+    const nonMatchingIds = await queryCurrentIdsWithModelArray(false, [
+      'nvidia/unknown-model-1',
+      'nvidia/unknown-model-2',
+    ]);
+    expect(nonMatchingIds).not.toContain(storedOpp1Match.id);
+    expect(nonMatchingIds).toHaveLength(2);
+
+    // 3. Empty array with activeModelIsNull=false matches zero EVALUATED rows
+    const emptyArrayCount = await queryCurrentCountWithModelArray(false, []);
+    expect(emptyArrayCount).toBe(2);
+
+    // 4. Null stored modelId on EVALUATED match fails array membership when !activeModelIsNull, passes when activeModelIsNull=true
+    await mock.client.opportunityMatch.update({
+      where: { profileId_opportunityId: { profileId: profile.id, opportunityId: opp.id } },
+      data: { modelId: null },
+    });
+    expect(await queryCurrentIdsWithModelArray(false, [MODEL_ID])).not.toContain(storedOpp1Match.id);
+    expect(await queryCurrentIdsWithModelArray(true, [])).toContain(storedOpp1Match.id);
   });
 });

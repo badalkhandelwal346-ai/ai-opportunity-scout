@@ -1935,6 +1935,54 @@ export function createInMemoryPrismaMock(): {
     const fullText = sqlObj.strings.join(' ? ');
     const { strings, values } = sqlObj;
 
+    const assessRowFreshnessForSql = (input: {
+      om: StoredOpportunityMatchRecord;
+      opp: StoredOpportunityRecord;
+      currentProfileDigest: string;
+      nowDate: Date;
+      activeModelIsNull: boolean;
+      activeModelId: string | null;
+      activeModelIds: string[] | null;
+    }) => {
+      const oppDigest =
+        input.opp.contentDigest ?? computeOpportunityContentDigest(hydrateOpportunity(input.opp));
+      const baseAssessment = assessMatchFreshness({
+        stored: {
+          ...input.om,
+          eligibilityStatus: input.om.eligibilityStatus as MatchEligibilityStatus,
+          aiEvaluationStatus:
+            (input.om.aiEvaluationStatus as MatchAiEvaluationStatus | null | undefined) ?? null,
+        },
+        currentProfileDigest: input.currentProfileDigest,
+        currentOpportunityDigest: oppDigest,
+        opportunity: {
+          status: input.opp.status as OpportunityStatus,
+          applicationDeadline: input.opp.applicationDeadline,
+        },
+        activeModelId: input.activeModelIds !== null ? null : input.activeModelId,
+        now: input.nowDate,
+      });
+
+      if (
+        !input.activeModelIsNull &&
+        input.activeModelIds !== null &&
+        input.om.eligibilityStatus !== 'INELIGIBLE' &&
+        baseAssessment.parsedEvidence.aiEvaluationStatus === 'EVALUATED'
+      ) {
+        const matchesModelArray =
+          input.om.modelId !== null && input.activeModelIds.includes(input.om.modelId);
+        if (!matchesModelArray) {
+          return {
+            ...baseAssessment,
+            freshnessStatus: 'STALE' as const,
+            staleReasons: [...baseAssessment.staleReasons, 'MODEL_CHANGED' as const],
+          };
+        }
+      }
+
+      return baseAssessment;
+    };
+
     const parseFreshnessAndFilters = () => {
       let profileId: string | undefined;
       let eligibilityStatus: string | undefined;
@@ -1950,6 +1998,7 @@ export function createInMemoryPrismaMock(): {
       let nowDate = new Date();
       let activeModelIsNull = true;
       let activeModelId: string | null = null;
+      let activeModelIds: string[] | null = null;
       let freshnessFilter: 'CURRENT' | 'STALE' | undefined;
       let limit = 20;
       let offset = 0;
@@ -2000,7 +2049,19 @@ export function createInMemoryPrismaMock(): {
         } else if (trimmedAcc.endsWith('AND (')) {
           activeModelIsNull = Boolean(val);
         } else if (trimmedAcc.endsWith('om."modelId" =')) {
+          activeModelIds = null;
           activeModelId = activeModelIsNull || val === null ? null : String(val);
+        } else if (trimmedAcc.endsWith('om."modelId" = ANY(')) {
+          if (activeModelIsNull) {
+            activeModelIds = null;
+            activeModelId = null;
+          } else if (Array.isArray(val)) {
+            activeModelIds = val.filter((v): v is string => typeof v === 'string');
+            activeModelId = activeModelIds.length > 0 ? activeModelIds[0]! : null;
+          } else {
+            activeModelIds = [];
+            activeModelId = null;
+          }
         } else if (/\bLIMIT$/.test(trimmedAcc)) {
           limit = Number(val);
         } else if (/\bOFFSET$/.test(trimmedAcc)) {
@@ -2035,29 +2096,30 @@ export function createInMemoryPrismaMock(): {
           if (!haystack.includes(searchTerm)) return false;
         }
         if (freshnessFilter !== undefined) {
-          const oppDigest = opp.contentDigest ?? computeOpportunityContentDigest(hydrateOpportunity(opp));
-          const assessment = assessMatchFreshness({
-            stored: {
-              ...om,
-              eligibilityStatus: om.eligibilityStatus as MatchEligibilityStatus,
-              aiEvaluationStatus:
-                (om.aiEvaluationStatus as MatchAiEvaluationStatus | null | undefined) ?? null,
-            },
+          const assessment = assessRowFreshnessForSql({
+            om,
+            opp,
             currentProfileDigest,
-            currentOpportunityDigest: oppDigest,
-            opportunity: {
-              status: opp.status as OpportunityStatus,
-              applicationDeadline: opp.applicationDeadline,
-            },
+            nowDate,
+            activeModelIsNull,
             activeModelId,
-            now: nowDate,
+            activeModelIds,
           });
           if (assessment.freshnessStatus !== freshnessFilter) return false;
         }
         return true;
       });
 
-      return { matching, currentProfileDigest, nowDate, activeModelId, limit, offset };
+      return {
+        matching,
+        currentProfileDigest,
+        nowDate,
+        activeModelIsNull,
+        activeModelId,
+        activeModelIds,
+        limit,
+        offset,
+      };
     };
 
     if (fullText.includes('/* match:list_count */')) {
@@ -2094,8 +2156,14 @@ export function createInMemoryPrismaMock(): {
     }
 
     if (fullText.includes('/* match:status_agg */')) {
-      const { matching, currentProfileDigest, nowDate, activeModelId } =
-        parseFreshnessAndFilters();
+      const {
+        matching,
+        currentProfileDigest,
+        nowDate,
+        activeModelIsNull,
+        activeModelId,
+        activeModelIds,
+      } = parseFreshnessAndFilters();
       let current = 0;
       let eligible = 0;
       let eligibilityUnknown = 0;
@@ -2113,22 +2181,14 @@ export function createInMemoryPrismaMock(): {
 
         const opp = opportunities.find((o) => o.id === om.opportunityId);
         if (!opp) continue;
-        const oppDigest = opp.contentDigest ?? computeOpportunityContentDigest(hydrateOpportunity(opp));
-        const assessment = assessMatchFreshness({
-          stored: {
-            ...om,
-            eligibilityStatus: om.eligibilityStatus as MatchEligibilityStatus,
-            aiEvaluationStatus:
-              (om.aiEvaluationStatus as MatchAiEvaluationStatus | null | undefined) ?? null,
-          },
+        const assessment = assessRowFreshnessForSql({
+          om,
+          opp,
           currentProfileDigest,
-          currentOpportunityDigest: oppDigest,
-          opportunity: {
-            status: opp.status as OpportunityStatus,
-            applicationDeadline: opp.applicationDeadline,
-          },
+          nowDate,
+          activeModelIsNull,
           activeModelId,
-          now: nowDate,
+          activeModelIds,
         });
         if (assessment.freshnessStatus === 'CURRENT') {
           current += 1;

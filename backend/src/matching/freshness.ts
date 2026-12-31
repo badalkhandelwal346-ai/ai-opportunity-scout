@@ -25,10 +25,55 @@ export type MatchStaleReason =
   | 'MODEL_CHANGED'
   | 'AI_FALLBACK_PENDING';
 
-export function resolveConfiguredModelId(explicitModel?: string): string | null {
-  const candidate = explicitModel ?? process.env.NVIDIA_MODEL;
-  const trimmed = candidate?.trim();
-  return trimmed && trimmed.length > 0 ? trimmed : null;
+export const VERIFIED_PROVIDER_MODEL_ALIASES: Readonly<Record<string, string>> = {
+  // NVIDIA NIM echoes this internal serving deployment ID in chat-completion envelopes
+  // when invoked with the official public model `nvidia/nemotron-3.5-super-vl-120b-a12b`.
+  'private/nvidia/nemotron-3.5-super-120b-a12b': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+};
+
+export function canonicalizeSemanticModelId(
+  modelId: string | null | undefined,
+): string | null {
+  const trimmed = modelId?.trim();
+  if (!trimmed) {
+    return null;
+  }
+  return VERIFIED_PROVIDER_MODEL_ALIASES[trimmed] ?? trimmed;
+}
+
+export function getEquivalentSemanticModelIds(
+  modelId: string | null | undefined,
+): string[] {
+  const canonical = canonicalizeSemanticModelId(modelId);
+  if (!canonical) {
+    return [];
+  }
+  const equivalent = new Set<string>([canonical]);
+  for (const [alias, target] of Object.entries(VERIFIED_PROVIDER_MODEL_ALIASES)) {
+    if (target === canonical) {
+      equivalent.add(alias);
+    }
+  }
+  return Array.from(equivalent);
+}
+
+export function areSemanticModelIdsEquivalent(
+  storedModelId: string | null | undefined,
+  activeModelId: string | null | undefined,
+): boolean {
+  const canonicalStored = canonicalizeSemanticModelId(storedModelId);
+  const canonicalActive = canonicalizeSemanticModelId(activeModelId);
+  return (
+    canonicalStored !== null &&
+    canonicalActive !== null &&
+    canonicalStored === canonicalActive
+  );
+}
+
+export function resolveConfiguredModelId(explicitModel?: string | null): string | null {
+  return explicitModel !== undefined
+    ? canonicalizeSemanticModelId(explicitModel)
+    : canonicalizeSemanticModelId(process.env.NVIDIA_MODEL);
 }
 
 export function deserializePersistedVerifiedEvidence(
@@ -177,7 +222,10 @@ export function assessMatchFreshness(input: {
     if (stored.promptVersion !== SEMANTIC_PROMPT_VERSION) {
       staleReasons.push('PROMPT_VERSION_CHANGED');
     }
-    if (activeModelId !== null && stored.modelId !== activeModelId) {
+    if (
+      activeModelId !== null &&
+      !areSemanticModelIdsEquivalent(stored.modelId, activeModelId)
+    ) {
       staleReasons.push('MODEL_CHANGED');
     }
   }

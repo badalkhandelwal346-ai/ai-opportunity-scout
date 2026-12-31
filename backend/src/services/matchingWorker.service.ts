@@ -25,6 +25,7 @@ import {
   isTransientDbConflictError,
   DEFAULT_MATCHING_CONFIG_VERSION,
 } from '../matching/dbTransaction.js';
+import { resolveConfiguredModelId } from '../matching/freshness.js';
 import {
   evaluateHybridMatch,
   type NemotronGatewayLike,
@@ -78,6 +79,7 @@ export interface MatchingWorkerConfig {
   maxStaleDeferrals: number;
   maxAttempts: number;
   matchingConfigVersion: string;
+  model: string | null;
   workerId: string;
   shutdownTimeoutMs: number;
 }
@@ -98,6 +100,7 @@ export interface CreateMatchingWorkerDeps {
   maxStaleDeferrals?: number;
   maxAttempts?: number;
   matchingConfigVersion?: string;
+  model?: string | null;
   workerId?: string;
   shutdownTimeoutMs?: number;
   keepEventLoopAlive?: boolean;
@@ -181,6 +184,7 @@ export async function executeClaimedMatchJob(
     gateway?: NemotronGatewayLike;
     providerBudgetCoordinator?: ProviderBudgetCoordinator | null;
     evaluateHybridMatchImpl?: typeof evaluateHybridMatch;
+    model?: string | null;
     leaseDurationMs: number;
     heartbeatIntervalMs: number;
     suppressionTtlMs: number;
@@ -300,13 +304,15 @@ export async function executeClaimedMatchJob(
       return 'CANCELLED';
     }
 
+    const activeModelId = resolveConfiguredModelId(deps.model);
+
     if (existingMatch) {
       const freshness = assessMatchFreshness({
         stored: existingMatch,
         currentProfileDigest: claim.snapshotProfileDigest,
         currentOpportunityDigest: claim.snapshotOpportunityDigest,
         opportunity,
-        activeModelId: null,
+        activeModelId,
         now: evalNow,
       });
       if (
@@ -375,6 +381,7 @@ export async function executeClaimedMatchJob(
         opportunityDigest: claim.snapshotOpportunityDigest,
         aiFailureMode: 'resilient',
         gateway: coordinatedGateway,
+        ...(activeModelId !== null ? { model: activeModelId } : {}),
         signal: jobController.signal,
         logger,
       });
@@ -601,6 +608,7 @@ export function createMatchingWorker(deps: CreateMatchingWorkerDeps = {}): Match
     maxStaleDeferrals: Math.max(1, deps.maxStaleDeferrals ?? DEFAULT_MAX_STALE_DEFERRALS),
     maxAttempts: Math.max(1, deps.maxAttempts ?? DEFAULT_MAX_JOB_ATTEMPTS),
     matchingConfigVersion: deps.matchingConfigVersion ?? DEFAULT_MATCHING_CONFIG_VERSION,
+    model: resolveConfiguredModelId(deps.model),
     workerId: deps.workerId ?? `matching-worker-${process.pid}-${randomUUID().slice(0, 8)}`,
     shutdownTimeoutMs: shutdownCfg.shutdownTimeoutMs,
   };
@@ -659,6 +667,7 @@ export function createMatchingWorker(deps: CreateMatchingWorkerDeps = {}): Match
         if (lastReconcileAtMs === 0 || now.getTime() - lastReconcileAtMs >= config.reconcileIntervalMs) {
           result.reconcileStats = await reconcileMatchingState(db, {
             matchingConfigVersion: config.matchingConfigVersion,
+            activeModelId: config.model,
             batchLimit: config.reconcileBatchLimit,
             maxAttempts: config.maxAttempts,
           });
@@ -705,6 +714,7 @@ export function createMatchingWorker(deps: CreateMatchingWorkerDeps = {}): Match
               gateway: deps.gateway,
               providerBudgetCoordinator: deps.providerBudgetCoordinator,
               evaluateHybridMatchImpl: deps.evaluateHybridMatchImpl,
+              model: config.model,
               leaseDurationMs: config.leaseDurationMs,
               heartbeatIntervalMs: config.heartbeatIntervalMs,
               suppressionTtlMs: config.suppressionTtlMs,

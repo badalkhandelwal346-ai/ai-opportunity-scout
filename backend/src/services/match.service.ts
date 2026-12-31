@@ -24,6 +24,8 @@ import {
 } from '../matching/dbTransaction.js';
 import {
   assessMatchFreshness,
+  canonicalizeSemanticModelId,
+  getEquivalentSemanticModelIds,
   resolveConfiguredModelId,
   type MatchFreshnessStatus,
   type MatchStaleReason,
@@ -321,6 +323,9 @@ function buildMatchFreshnessIsCurrentSql(input: {
   now: Date;
 }): Prisma.Sql {
   const effectiveAiStatusSql = Prisma.sql`COALESCE(om."verifiedEvidence"->>'aiEvaluationStatus', om."aiEvaluationStatus"::text)`;
+  const canonicalActiveModel = canonicalizeSemanticModelId(input.activeModelId);
+  const equivalentModelIds =
+    canonicalActiveModel !== null ? getEquivalentSemanticModelIds(canonicalActiveModel) : [];
 
   return Prisma.sql`(
     om."profileDigest" = ${input.currentProfileDigest}
@@ -350,7 +355,7 @@ function buildMatchFreshnessIsCurrentSql(input: {
         AND ${effectiveAiStatusSql} = 'EVALUATED'
         AND om."scoringVersion" = ${HYBRID_SCORING_VERSION}
         AND om."promptVersion" = ${SEMANTIC_PROMPT_VERSION}
-        AND (${input.activeModelId === null}::boolean OR om."modelId" = ${input.activeModelId})
+        AND (${canonicalActiveModel === null}::boolean OR om."modelId" = ANY(${equivalentModelIds}::text[]))
       )
     )
   )`;

@@ -19,6 +19,7 @@ import {
 } from '../utils/matchingDigests.js';
 import { serializeSafeError } from '../utils/redaction.js';
 import { evaluateEligibility } from './eligibility.js';
+import { canonicalizeSemanticModelId } from './freshness.js';
 import { assertValidClock } from './normalization.js';
 import { evaluateDeterministicScore } from './scoring.js';
 import {
@@ -653,7 +654,7 @@ export async function evaluateHybridMatch(
     semanticEvaluation: verifiedSemantic,
     scoringVersion: HYBRID_SCORING_VERSION,
     promptVersion: SEMANTIC_PROMPT_VERSION,
-    modelId: completion.model,
+    modelId: canonicalizeSemanticModelId(completion.model),
     profileDigest,
     opportunityDigest,
     aiEvaluationStatus: 'EVALUATED',

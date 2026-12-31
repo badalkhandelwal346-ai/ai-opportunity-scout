@@ -984,5 +984,41 @@ describe('M4.2.3.3 Hybrid Matching Engine', () => {
         'INTERNAL_DIAGNOSTIC_RAW_MODEL_TEXT_SHOULD_NOT_REPLACE_EXPLANATION',
       );
     });
+
+    it('canonicalizes verified NVIDIA NIM serving model alias while preserving distinct models untouched', async () => {
+      const aliasSpy = vi.fn(async () =>
+        chatEnvelope(createValidModelJson(), 'private/nvidia/nemotron-3.5-super-120b-a12b'),
+      );
+      const { gateway: aliasGateway } = createGatewayWithFetch(
+        aliasSpy as unknown as NemotronFetchLike,
+      );
+
+      const aliasResult = await evaluateHybridMatch({
+        profile: createSampleProfile(),
+        opportunity: createSampleOpportunity(),
+        now: NOW,
+        gateway: aliasGateway,
+      });
+
+      expect(aliasResult.aiEvaluationStatus).toBe('EVALUATED');
+      expect(aliasResult.modelId).toBe(MODEL_ID);
+
+      const distinctSpy = vi.fn(async () =>
+        chatEnvelope(createValidModelJson(), 'nvidia/nemotron-3.5-lightning-30b-a3b'),
+      );
+      const { gateway: distinctGateway } = createGatewayWithFetch(
+        distinctSpy as unknown as NemotronFetchLike,
+      );
+
+      const distinctResult = await evaluateHybridMatch({
+        profile: createSampleProfile(),
+        opportunity: createSampleOpportunity(),
+        now: NOW,
+        gateway: distinctGateway,
+      });
+
+      expect(distinctResult.aiEvaluationStatus).toBe('EVALUATED');
+      expect(distinctResult.modelId).toBe('nvidia/nemotron-3.5-lightning-30b-a3b');
+    });
   });
 });
